@@ -1,13 +1,15 @@
 // ============================================================================
 // src/app/ApplicationEnvironment.cpp
 //
-// Sky of PBRT scenes: skybox, image-based lighting maps and flat ambient color.
-// Leaving such a scene restores the default environment and view settings.
+// Sky and camera of PBRT scenes: skybox, image-based lighting maps, flat ambient color
+// and field of view. Leaving such a scene restores the defaults and the view settings.
 // ============================================================================
 #include "Application.h"
 #include "metagfx/core/Logger.h"
 #include "metagfx/rhi/GraphicsDevice.h"
 #include "metagfx/rhi/Texture.h"
+#include "metagfx/scene/Camera.h"
+#include "metagfx/scene/Model.h"
 #include "metagfx/scene/pbrt/PbrtLoader.h"
 #include "metagfx/utils/TextureUtils.h"
 
@@ -44,6 +46,28 @@ void Application::LeavePbrtView() {
     m_ShowGroundPlane = m_ViewBeforePbrt->groundPlane;
     m_ShowSkybox      = m_ViewBeforePbrt->skybox;
     m_ViewBeforePbrt.reset();
+}
+
+void Application::ApplyPbrtCamera(const PbrtCameraParams& camera) {
+    m_LensBeforePbrt = CameraLens{ m_Camera->GetFOV(), m_Camera->GetNearPlane(), m_Camera->GetFarPlane() };
+
+    const float aspect = static_cast<float>(m_Config.width) / static_cast<float>(m_Config.height);
+    const float farPlane = glm::length(camera.eye - camera.look) * 100.0f;
+    m_Camera->SetPerspective(camera.fov, aspect, 0.1f, farPlane);
+
+    // Orbit around the model center so the user can orbit freely around the scene
+    const glm::vec3 orbitCenter = m_Model->GetCenter();
+    m_Camera->SetPosition(camera.eye);
+    m_Camera->LookAt(orbitCenter, camera.up);
+    m_Camera->SetOrbitTarget(orbitCenter);
+}
+
+void Application::RestoreCameraLens() {
+    if (!m_LensBeforePbrt) return;
+    const float aspect = static_cast<float>(m_Config.width) / static_cast<float>(m_Config.height);
+    m_Camera->SetPerspective(m_LensBeforePbrt->fov, aspect,
+                             m_LensBeforePbrt->nearPlane, m_LensBeforePbrt->farPlane);
+    m_LensBeforePbrt.reset();
 }
 
 void Application::LoadPbrtEnvironment(const PbrtLoadResult& scene) {

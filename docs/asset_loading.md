@@ -352,7 +352,7 @@ for (auto& v : vertices) {
 }
 ```
 
-When `N` is absent, flat normals are computed from triangle cross-products.
+When `N` is absent, flat normals are computed from triangle cross-products, and each triangle gets its own vertices.
 When `st` is absent, UVs default to `{0, 0}`.
 
 #### PLYMesh (external file)
@@ -363,8 +363,8 @@ Shape "plymesh"
 ```
 
 The path is resolved relative to the `.pbrt` file's directory. Assimp loads the `.ply`
-file with the same post-processing flags as regular models (`Triangulate`,
-`GenSmoothNormals`, `CalcTangentSpace`). The CTM is then baked into the resulting vertices.
+file with `Triangulate`, `CalcTangentSpace`, `JoinIdenticalVertices` and `GenNormals`. Regular
+models use `GenSmoothNormals` instead, but PBRT shades meshes without normals flat. The CTM is then baked into the resulting vertices.
 
 ### Texture loading (PBRT)
 
@@ -521,7 +521,8 @@ The skybox is automatically shown; IBL is prepared but left off by default so th
 scene's direct lights dominate. IBL can be enabled at any time via the ImGui panel.
 
 Loading another model restores the default environment maps. The ground plane and skybox
-settings from before the PBRT scene come back with the next non-PBRT model.
+settings from before the PBRT scene come back with the next non-PBRT model, and so does the
+camera's field of view.
 
 While IBL is off, the sky's average color becomes the scene's flat ambient light, in place of
 the default 3% (see [Sky Ambient](ibl_system.md#sky-ambient)).
@@ -956,6 +957,10 @@ Float16 is filterable on all backends, while WebGPU needs an optional feature to
   spiral: `E(n) = (π / N) × Σ L(ωᵢ)`.
 - **`ComputePrefilteredCubemap()`** averages 128 GGX-distributed samples per texel. Roughness goes
   from 0 at mip 0 to 1 at mip 5, matching `MAX_REFLECTION_LOD` in `model.frag`.
+
+Sky images are often black below the horizon. For the irradiance and prefiltered maps, that half
+is at least as bright as ground with an albedo of 0.3 lit by the sky, so surfaces facing down are
+not left black. The skybox shows the image unchanged.
 
 ### IBL integration with PBRT scenes
 

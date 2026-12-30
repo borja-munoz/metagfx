@@ -172,7 +172,7 @@ ImGui::SliderFloat("IBL Intensity", &m_IBLIntensity, 0.0f, 2.0f);
 
 **Default settings:**
 - `m_EnableIBL = false`
-- `m_IBLIntensity = 0.05f` (very subtle)
+- `m_IBLIntensity = 0.5f` (same as the sky ambient strength)
 
 These values are passed to the shader via push constants:
 

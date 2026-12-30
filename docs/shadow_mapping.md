@@ -4,7 +4,7 @@ Up to four directional and spot lights cast shadows at once. Each light's depth 
 
 ## Frame order
 
-1. **Shadow pass**: one depth-only pass over the 4096x4096 atlas, with a viewport and scissor for each 2048x2048 tile
+1. **Shadow pass**: one depth-only pass over the 4096x4096 atlas, with a viewport and scissor for each 2048x2048 tile. A light that is the only one casting shadows uses the whole atlas as its tile
 2. **Reflection pass**, if a mirror is active (see [Planar Reflections](planar_reflections.md))
 3. **Main pass**: `model.frag` calculates one shadow factor per tile and applies it only to the light in that tile
 
@@ -43,7 +43,7 @@ The point being shaded is moved before it is projected:
 - toward the light, by `bias`
 - along the surface normal, by up to `3 * bias` at grazing angles, where coarse meshes with smooth normals would otherwise shadow themselves
 
-Working in world space gives the same result for orthographic and perspective depth, so one setting suits both light types. The UI value is a fraction of the fitted radius (default 0.002). The pipeline also applies a slope-scaled depth bias.
+Working in world space gives the same result for orthographic and perspective depth, so one setting suits both light types. The UI value is a fraction of the fitted radius (default 0.002). Lower values reduce light leaking through thin gaps, such as the classroom's ceiling seams, but coarse smooth meshes then start to shadow themselves. The pipeline also applies a slope-scaled depth bias.
 
 The shadow pipeline does not cull faces, so single-sided meshes cast shadows from both sides.
 
