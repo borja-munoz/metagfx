@@ -101,7 +101,7 @@ This ensures the application always uses the same frame index as the swap chain'
    - Swap chain creation and management
    - Image acquisition and presentation
    - Synchronization primitives
-   - Resize handling
+   - Resize handling (the old swap chain is destroyed before the new one is created, as MoltenVK shrinks the layer to 1x1 on destruction)
 
 3. **VulkanBuffer** - GPU buffers
    - Buffer creation and memory allocation

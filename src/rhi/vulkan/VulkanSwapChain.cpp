@@ -112,7 +112,7 @@ void VulkanSwapChain::CreateSwapChain() {
     createInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     createInfo.presentMode = presentMode;
     createInfo.clipped = VK_TRUE;
-    createInfo.oldSwapchain = m_OldSwapChain;
+    createInfo.oldSwapchain = VK_NULL_HANDLE;
     
     VK_CHECK(vkCreateSwapchainKHR(m_Context.device, &createInfo, nullptr, &m_SwapChain));
     
@@ -167,6 +167,9 @@ void VulkanSwapChain::CreateSyncObjects() {
         VK_CHECK(vkCreateSemaphore(m_Context.device, &semaphoreInfo, nullptr, &m_RenderFinishedSemaphores[i]));
         VK_CHECK(vkCreateFence(m_Context.device, &fenceInfo, nullptr, &m_InFlightFences[i]));
     }
+
+    // Between frames the current slot's fence is always unsignaled: the next submit signals it
+    vkResetFences(m_Context.device, 1, &m_InFlightFences[m_CurrentFrame]);
 }
 
 void VulkanSwapChain::Cleanup() {
@@ -243,17 +246,16 @@ void VulkanSwapChain::Resize(uint32 width, uint32 height) {
     m_Width = width;
     m_Height = height;
 
-    // Wait for in-flight frames to complete (don't use vkDeviceWaitIdle as it can timeout on MoltenVK)
+    // Wait for in-flight frames to complete (don't use vkDeviceWaitIdle as it can timeout on MoltenVK).
+    // Present() already waited for the current slot and reset its fence; nothing has been submitted
+    // with it since, so waiting on it here would never return.
     for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
-        if (m_InFlightFences[i] != VK_NULL_HANDLE) {
+        if (i != m_CurrentFrame && m_InFlightFences[i] != VK_NULL_HANDLE) {
             vkWaitForFences(m_Context.device, 1, &m_InFlightFences[i], VK_TRUE, UINT64_MAX);
         }
     }
 
-    // Save old swap chain for proper recreation
-    VkSwapchainKHR oldSwapChain = m_SwapChain;
-
-    // Clean up old resources (except swap chain itself, we'll pass it to creation)
+    // Clean up old resources
     for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
         if (m_ImageAvailableSemaphores[i] != VK_NULL_HANDLE) {
             vkDestroySemaphore(m_Context.device, m_ImageAvailableSemaphores[i], nullptr);
@@ -276,16 +278,14 @@ void VulkanSwapChain::Resize(uint32 width, uint32 height) {
     }
     m_ImageViews.clear();
 
-    // Recreate swap chain (passing old one for efficient recreation)
-    m_OldSwapChain = oldSwapChain;
-    CreateSwapChain();
-    m_OldSwapChain = VK_NULL_HANDLE;
-
-    // Destroy old swap chain after new one is created
-    if (oldSwapChain != VK_NULL_HANDLE) {
-        vkDestroySwapchainKHR(m_Context.device, oldSwapChain, nullptr);
+    // Destroy the old swap chain before creating the new one. MoltenVK shrinks the surface's
+    // layer to 1x1 when a swap chain is destroyed, which would also affect a replacement
+    // that already exists.
+    if (m_SwapChain != VK_NULL_HANDLE) {
+        vkDestroySwapchainKHR(m_Context.device, m_SwapChain, nullptr);
+        m_SwapChain = VK_NULL_HANDLE;
     }
-
+    CreateSwapChain();
     CreateImageViews();
     CreateSyncObjects();
 

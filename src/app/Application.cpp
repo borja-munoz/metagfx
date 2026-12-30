@@ -1481,17 +1481,23 @@ void Application::ProcessEvents() {
             case SDL_EVENT_WINDOW_RESIZED:
                 METAGFX_INFO << "Window resized: " << event.window.data1 << "x" << event.window.data2;
                 if (m_Device) {
-                    // Destroy old ImGui framebuffers before resizing swap chain
-                    auto vkDevice = std::static_pointer_cast<rhi::VulkanDevice>(m_Device);
-                    auto& context = vkDevice->GetContext();
-                    for (auto framebuffer : m_ImGuiFramebuffers) {
-                        if (framebuffer != VK_NULL_HANDLE) {
-                            vkDestroyFramebuffer(context.device, framebuffer, nullptr);
-                        }
-                    }
-                    m_ImGuiFramebuffers.clear();
-
                     m_Device->GetSwapChain()->Resize(event.window.data1, event.window.data2);
+
+#ifdef METAGFX_USE_VULKAN
+                    // Resize() has waited for the frames using the old ImGui framebuffers.
+                    // RenderImGui recreates them on demand.
+                    if (m_Device->GetDeviceInfo().api == rhi::GraphicsAPI::Vulkan) {
+                        auto vkDevice = std::static_pointer_cast<rhi::VulkanDevice>(m_Device);
+                        auto& context = vkDevice->GetContext();
+                        for (auto framebuffer : m_ImGuiFramebuffers) {
+                            if (framebuffer != VK_NULL_HANDLE) {
+                                vkDestroyFramebuffer(context.device, framebuffer, nullptr);
+                            }
+                        }
+                        m_ImGuiFramebuffers.clear();
+                    }
+#endif
+
                     m_Camera->SetAspectRatio(
                         static_cast<float>(event.window.data1) /
                         static_cast<float>(event.window.data2)
@@ -2849,6 +2855,9 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
 
     // Create framebuffer if needed (lazy creation)
     // METAGFX_INFO << "RenderImGui: Checking framebuffer[" << imageIndex << "]";
+    if (imageIndex >= m_ImGuiFramebuffers.size()) {
+        m_ImGuiFramebuffers.resize(imageIndex + 1, VK_NULL_HANDLE);
+    }
     if (m_ImGuiFramebuffers[imageIndex] == VK_NULL_HANDLE) {
         // METAGFX_INFO << "RenderImGui: Creating framebuffer";
         VkImageView attachments[] = { vkTexture->GetImageView() };
