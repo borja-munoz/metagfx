@@ -1,6 +1,6 @@
 # Milestone 5.3: Multi-Light Shadows, Mirrors, Subdivision – Implementation Plan
 
-**Status**: Phases 0 and 1 complete. Phase 2 next
+**Status**: Phases 0, 1 and 2 complete. Phase 3 next
 
 ## Context
 

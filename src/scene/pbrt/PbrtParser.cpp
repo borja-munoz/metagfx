@@ -660,6 +660,7 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
     glm::vec3 albedo    { 0.5f, 0.5f, 0.5f };
     float     roughness = 0.5f;
     float     metallic  = 0.0f;
+    bool      isMirror  = false;
 
     if (typeStr == "diffuse" || typeStr == "coateddiffuse") {
         // GetVec3 returns default when reflectance is a texture ref (string) — handled below
@@ -679,6 +680,13 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
             float vr = GetFloat(params, "vroughness", ur);
             roughness = (ur + vr) * 0.5f;
         }
+        // Decided from the file's values, before clamping. PBRT's default roughness is 0.
+        // Coated or textured conductors do not qualify.
+        isMirror = typeStr == "conductor" &&
+                   GetString(params, "roughness", "").empty() &&
+                   GetFloat(params, "roughness",
+                            std::max(GetFloat(params, "uroughness", 0.0f),
+                                     GetFloat(params, "vroughness", 0.0f))) <= 0.0f;
         roughness = std::max(roughness, 0.02f);
         metallic  = 1.0f;
 
@@ -698,6 +706,7 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
         albedo    = glm::vec3(1.0f);
         roughness = 0.0f;
         metallic  = 1.0f;
+        isMirror  = true;
 
     } else if (typeStr == "mix") {
         // Blend two named materials by 'amount' (PBRT v4: namedmaterial1/namedmaterial2)
@@ -745,6 +754,7 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
     }
 
     Material mat(albedo, roughness, metallic);
+    mat.SetMirror(isMirror);
 
     // ── Texture map application ───────────────────────────────────────────────
     // Albedo: reflectance may be a texture reference (stored as string in params)

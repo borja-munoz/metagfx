@@ -370,12 +370,12 @@ ImGui renders into a `WGPURenderPassEncoder` provided by the application's comma
 
 ## Coordinate System
 
-WebGPU uses the same clip space as Vulkan:
-- **Y axis**: points down in NDC
+WebGPU clip space matches Metal, not Vulkan:
+- **Y axis**: points up in NDC
 - **Depth range**: [0, 1]
 - **Winding**: Front face configurable
 
-The existing GLSL shaders and projection matrices require **no modification** when targeting WebGPU — unlike Metal which requires a Y-flip.
+The GLSL shaders need no changes. The projection matrix is not Y-flipped as it is on Vulkan, and passes that render to a texture sampled later (shadow map, reflections) flip Y on the CPU; see [Planar Reflections](planar_reflections.md).
 
 ---
 
@@ -446,7 +446,7 @@ RenderDoc 1.26+ supports WebGPU captures on supported platforms.
 | Synchronization | Fences + semaphores | Semaphores | Promises (async API) |
 | Surface | VkSurface | CAMetalLayer | WGPUSurface |
 | Presentation | vkQueuePresentKHR | presentDrawable | surface.Present() |
-| Clip space Y | Down | Up (Y-flip required) | Down (no adjustment) |
+| Clip space Y | Down | Up | Up |
 
 ---
 

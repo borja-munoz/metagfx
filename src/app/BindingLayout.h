@@ -103,6 +103,14 @@ namespace ShadowBindings {
 #define BINDING(api, binding) \
     ((api) == metagfx::rhi::GraphicsAPI::WebGPU ? WebGPUBindings::binding : VulkanMetalBindings::binding)
 
+// Mirror bindings: the only texture comes last, so one layout fits every backend
+namespace MirrorBindings {
+    constexpr uint32_t TRANSFORMS = 0;  // mat4 mvp + mat4 reflectionMVP
+    constexpr uint32_t PARAMS     = 1;  // vec4 tint + vec4 baseColor
+    constexpr uint32_t REFLECTION = 2;  // Reflection pass color
+    // 3: reflection sampler (auto-inserted by Tint for WebGPU)
+}
+
 // For now, default to Vulkan/Metal bindings for backwards compatibility
 // Code that needs WebGPU bindings should use BINDING() macro or explicitly use WebGPUBindings::
 using namespace VulkanMetalBindings;

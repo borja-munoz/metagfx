@@ -330,6 +330,7 @@ Key documentation files:
 - `docs/light_system.md` - Light system design and implementation
 - `docs/pbr_rendering.md` - PBR rendering with Cook-Torrance BRDF
 - `docs/shadow_mapping.md` - Shadow mapping with PCF, Vulkan depth convention, ground plane shadows
+- `docs/planar_reflections.md` - Planar mirrors: reflection pass, scene mirror detection, floor mirror
 - `docs/resource_management.md` - GPU resource lifetimes, deferred deletion, and per-frame buffer double-buffering
 - `docs/imgui_integration.md` - ImGui GUI system integration and usage
 - `docs/webgpu.md` - WebGPU backend implementation (Dawn, SPIRV-Cross WGSL, bind groups)

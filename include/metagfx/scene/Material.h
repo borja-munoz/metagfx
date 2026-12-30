@@ -88,6 +88,10 @@ public:
 
     uint32 GetTextureFlags() const { return m_TextureFlags; }
 
+    // Perfectly smooth, uncoated metal: can be rendered with a planar reflection if flat
+    void SetMirror(bool mirror) { m_IsMirror = mirror; }
+    bool IsMirror() const { return m_IsMirror; }
+
 private:
     MaterialProperties m_Properties;
 
@@ -101,6 +105,7 @@ private:
     Ref<rhi::Texture> m_EmissiveMap;
 
     uint32 m_TextureFlags = 0;
+    bool m_IsMirror = false;
 };
 
 } // namespace metagfx

@@ -4,6 +4,7 @@
 set(APP_SOURCES
     main.cpp
     Application.cpp
+    ApplicationMirror.cpp
 )
 
 set(APP_HEADERS

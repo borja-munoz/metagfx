@@ -11,6 +11,7 @@
 #include "metagfx/scene/Camera.h"
 #include "metagfx/scene/Model.h"
 #include "metagfx/scene/Scene.h"
+#include "metagfx/scene/PlanarMirror.h"
 #include <SDL3/SDL.h>
 #include <glm/glm.hpp>
 #ifdef METAGFX_USE_VULKAN
@@ -89,8 +90,9 @@ private:
     Ref<rhi::Buffer> m_VertexBuffer;
     Ref<rhi::Pipeline> m_Pipeline;
     Ref<rhi::Pipeline> m_ModelPipeline;
-    Ref<rhi::Pipeline> m_SkyboxPipeline;  // Pipeline for skybox rendering
-    Ref<rhi::Pipeline> m_ShadowPipeline;  // Pipeline for shadow map rendering
+    Ref<rhi::Pipeline> m_SkyboxPipeline;   // Pipeline for skybox rendering
+    Ref<rhi::Pipeline> m_ShadowPipeline;   // Pipeline for shadow map rendering
+    Ref<rhi::Pipeline> m_MirrorPipeline;   // Pipeline for the mirror surface quad
     Ref<rhi::Buffer> m_SkyboxVertexBuffer;  // Cube vertices for skybox
     Ref<rhi::Buffer> m_SkyboxIndexBuffer;   // Cube indices for skybox
 
@@ -108,6 +110,20 @@ private:
         glm::mat4 view;
         glm::mat4 projection;
     };
+
+    // Settings for the model shader's PushConstants block (std140, 64 bytes)
+    struct ModelPushConstants {
+        glm::vec4 cameraPosition{ 0.0f, 0.0f, 0.0f, 1.0f };
+        uint32 materialFlags = 0;  // Unused, kept for alignment
+        float exposure = 1.0f;
+        uint32 enableIBL = 0;
+        float iblIntensity = 1.0f;
+        uint32 shadowDebugMode = 0;
+        uint32 enableShadows = 0;
+        float padding[2] = { 0.0f, 0.0f };
+        glm::vec4 clipPlane{ 0.0f };  // All zero = no clipping
+    };
+    static_assert(sizeof(ModelPushConstants) == 64, "Must match PushConstants in model.frag");
     
     Ref<rhi::Buffer> m_UniformBuffers[2];  // Double buffering for MVP
     Ref<rhi::Buffer> m_MaterialBuffers[2];  // Double buffering for material
@@ -115,21 +131,63 @@ private:
     Ref<rhi::Buffer> m_ShadowUniformBuffer[2];      // Shadow lookup in the model shader (per-frame)
     Ref<rhi::Buffer> m_ShadowPassUniformBuffer[2];  // Light clip-space matrix for the depth pass (per-frame)
 
+    // Mirror buffers (per-frame). The reflection pass needs its own copies: buffers shared
+    // with the main pass would only hold the last values written.
+    Ref<rhi::Buffer> m_ReflectionUniformBuffers[2];      // Reflected camera
+    Ref<rhi::Buffer> m_ReflectionPushConstantBuffer[2];  // Model shader settings + clip plane
+    Ref<rhi::Buffer> m_MirrorTransformsBuffer[2];
+    Ref<rhi::Buffer> m_MirrorParamsBuffer[2];
+
     // Push constant buffers (WebGPU requires these as uniform buffers)
     // Double-buffered to prevent race conditions: CPU writes frame N while GPU reads frame N-1
     Ref<rhi::Buffer> m_ModelPushConstantBuffer[2];  // Push constants for model shader (per-frame)
     Ref<rhi::Buffer> m_SkyboxPushConstantBuffer;    // Push constants for skybox shader
     Ref<rhi::DescriptorSet> m_DescriptorSet[2];  // Double-buffered (frame 0/1 use different uniform buffers)
     Ref<rhi::DescriptorSet> m_SkyboxDescriptorSet[2];  // Double-buffered for skybox
-    Ref<rhi::DescriptorSet> m_ShadowDescriptorSet[2];  // Double-buffered for shadow pass
-    Ref<rhi::DescriptorSet> m_GroundPlaneDescriptorSet[2];  // Double-buffered for ground plane
+    Ref<rhi::DescriptorSet> m_ShadowDescriptorSet[2];        // Double-buffered for shadow pass
+    Ref<rhi::DescriptorSet> m_GroundPlaneDescriptorSet[2];   // Double-buffered for ground plane
+    Ref<rhi::DescriptorSet> m_MirrorDescriptorSet[2];        // Double-buffered for mirror surface
 
     // Per-mesh material support: each mesh gets its own material buffer and descriptor set pair.
     // This prevents the "last material wins" GPU race when a single shared buffer is overwritten
     // once per mesh during command recording but only read by the GPU after all writes are done.
     std::vector<Ref<rhi::Buffer>> m_MeshMaterialBuffers;         // One per mesh
-    std::vector<std::array<Ref<rhi::DescriptorSet>, 2>> m_MeshDescriptorSets; // [mesh][frame]
+    using MeshDescriptorSets = std::vector<std::array<Ref<rhi::DescriptorSet>, 2>>;  // [mesh][frame]
+    MeshDescriptorSets m_MeshDescriptorSets;
+    MeshDescriptorSets m_ReflectionMeshDescriptorSets;  // Reflection pass (created on first use)
+    Ref<rhi::DescriptorSet> m_ReflectionSkyboxDescriptorSet[2];
     uint32 m_CurrentFrame = 0;
+
+    // Drawing shared by the main and reflection passes
+    static constexpr size_t NO_MESH = static_cast<size_t>(-1);
+    ModelPushConstants MakeModelPushConstants() const;
+    void BuildMeshDescriptorSets(MeshDescriptorSets& outSets,
+                                 const Ref<rhi::Buffer> (&cameraBuffers)[2],
+                                 const Ref<rhi::Buffer> (&pushConstantBuffers)[2]);
+    void BuildSkyboxDescriptorSets(Ref<rhi::DescriptorSet> (&outSets)[2],
+                                   const Ref<rhi::Buffer> (&cameraBuffers)[2]);
+    void DrawModelMeshes(Ref<rhi::CommandBuffer> cmd, const MeshDescriptorSets& sets,
+                         int instanceCount, size_t skipMesh);
+    void DrawSkybox(Ref<rhi::CommandBuffer> cmd, const Ref<rhi::DescriptorSet>& descriptorSet);
+
+    // Planar mirrors (ApplicationMirror.cpp)
+    struct ActiveMirror {
+        bool active = false;
+        bool fromScene = false;   // Scene mesh rather than the floor quad
+        glm::vec4 plane{ 0.0f };  // Faces the camera
+    };
+    ActiveMirror ResolveActiveMirror() const;
+    void CreateMirrorMesh();
+    void CreateMirrorBuffers();
+    void CreateMirrorDescriptorSets();
+    void CreateMirrorPipeline();
+    void UpdateMirrorPlacement();
+    void EnsureMirrorResources();
+    void RenderReflectionPass(Ref<rhi::CommandBuffer> cmd, const ActiveMirror& mirror,
+                              const UniformBufferObject& mainCamera);
+    void DrawMirrorSurface(Ref<rhi::CommandBuffer> cmd, const ActiveMirror& mirror,
+                           const UniformBufferObject& mainCamera);
+    void ReleaseMirrorResources();
 
     // Texture resources
     Ref<rhi::Sampler> m_LinearRepeatSampler;
@@ -150,6 +208,7 @@ private:
     std::unique_ptr<Scene> m_Scene;
     std::unique_ptr<Model> m_Model;
     std::unique_ptr<Model> m_GroundPlane;  // Ground plane to visualize shadows
+    std::unique_ptr<Mesh> m_MirrorMesh;    // Unit quad for the floor mirror
 
     // Shadow mapping
     std::unique_ptr<ShadowMap> m_ShadowMap;
@@ -159,6 +218,16 @@ private:
     int m_ShadowDebugMode = 0;  // 0=normal, 1=shadow factor, 2=depth coords
     bool m_ShowGroundPlane = true;  // Show/hide ground plane
     glm::vec3 m_LightDirection = glm::vec3(0.5f, -1.0f, -0.3f);  // Direction for main shadow-casting light
+
+    // Planar mirror reflections
+    Ref<rhi::Texture> m_ReflectionColorTexture;  // Swap chain format and size
+    Ref<rhi::Texture> m_ReflectionDepthTexture;
+    PlanarMirror m_SceneMirror;           // Flat mirror mesh in the loaded scene, if any
+    bool  m_EnableSceneMirror  = true;
+    bool  m_EnableMirror       = false;   // Floor mirror (replaces the ground plane)
+    float m_MirrorY            = 0.0f;    // Floor mirror height, reset for each model
+    float m_MirrorSize         = 10.0f;   // Floor mirror half-extent, reset for each model
+    float m_MirrorReflectivity = 0.85f;
 
     // Model management
     std::vector<std::string> m_AvailableModels;

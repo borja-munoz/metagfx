@@ -213,10 +213,8 @@ void Application::InitGPUResources() {
     }
 
     // Create push constant buffers (for WebGPU compatibility)
-    // Model push constants: cameraPosition (vec4) + materialFlags (uint) + exposure (float) + enableIBL (uint) + iblIntensity (float) + shadowDebugMode (uint) + enableShadows (uint)
-    // Total: 16 + 4 + 4 + 4 + 4 + 4 + 4 = 40 bytes
     BufferDesc modelPushConstDesc{};
-    modelPushConstDesc.size = 64;  // Aligned to 64 bytes for safety
+    modelPushConstDesc.size = sizeof(ModelPushConstants);
     modelPushConstDesc.usage = BufferUsage::Uniform;
     modelPushConstDesc.memoryUsage = MemoryUsage::CPUToGPU;
     // Create double-buffered push constant buffers (one per frame in flight)
@@ -224,25 +222,7 @@ void Application::InitGPUResources() {
     m_ModelPushConstantBuffer[0] = m_Device->CreateBuffer(modelPushConstDesc);
     m_ModelPushConstantBuffer[1] = m_Device->CreateBuffer(modelPushConstDesc);
 
-    // Initialize model push constants with default values
-    // NOTE: Must match shader layout exactly (40 bytes, no padding)
-    struct ModelPushConstants {
-        glm::vec4 cameraPosition;    // 16 bytes
-        uint32_t materialFlags;      // 4 bytes
-        float exposure;              // 4 bytes
-        uint32_t enableIBL;          // 4 bytes
-        float iblIntensity;          // 4 bytes
-        uint32_t shadowDebugMode;    // 4 bytes
-        uint32_t enableShadows;      // 4 bytes
-    };  // Total: 40 bytes
-    ModelPushConstants initialModelPushConst{};
-    initialModelPushConst.cameraPosition = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-    initialModelPushConst.materialFlags = 0;
-    initialModelPushConst.exposure = 1.0f;
-    initialModelPushConst.enableIBL = 0;
-    initialModelPushConst.iblIntensity = 1.0f;
-    initialModelPushConst.shadowDebugMode = 0;  // No debug mode
-    initialModelPushConst.enableShadows = 0;
+    const ModelPushConstants initialModelPushConst{};
     m_ModelPushConstantBuffer[0]->CopyData(&initialModelPushConst, sizeof(ModelPushConstants));
     m_ModelPushConstantBuffer[1]->CopyData(&initialModelPushConst, sizeof(ModelPushConstants));
 
@@ -519,6 +499,10 @@ void Application::InitGPUResources() {
     // Create skybox cube geometry
     CreateSkyboxCube();
 
+    // Create mirror geometry and buffers (the rest is created on first use)
+    CreateMirrorMesh();
+    CreateMirrorBuffers();
+
     // Load model (m_AvailableModels and m_CurrentModelIndex set by caller)
     if (!m_AvailableModels.empty()) {
         LoadModel(m_AvailableModels[m_CurrentModelIndex]);
@@ -639,6 +623,7 @@ void Application::LoadModel(const std::string& path) {
         }
 
         UpdateGroundPlanePosition();
+        UpdateMirrorPlacement();
 
         m_Device->WaitIdle();
         if (m_Config.graphicsAPI != rhi::GraphicsAPI::WebGPU && m_DescriptorSet[0]) {
@@ -685,6 +670,7 @@ void Application::LoadModel(const std::string& path) {
 
     // Update ground plane position based on model bounds
     UpdateGroundPlanePosition();
+    UpdateMirrorPlacement();
 
     METAGFX_INFO << "Camera framed at position: ("
                  << m_Camera->GetPosition().x << ", "
@@ -760,14 +746,10 @@ void Application::CreateMeshDescriptorSets() {
     // Release any previously allocated per-mesh resources
     m_MeshMaterialBuffers.clear();
     m_MeshDescriptorSets.clear();
+    m_ReflectionMeshDescriptorSets.clear();  // Rebuilt on demand by EnsureMirrorResources
 
     const auto& meshes = m_Model->GetMeshes();
     if (meshes.empty()) return;
-
-    auto api = m_Config.graphicsAPI;
-    // Use uniform buffer for lights on all backends - must match the shared
-    // descriptor set layout (used for pipeline layout) which also uses UniformBuffer.
-    auto lightBufferType = rhi::DescriptorType::UniformBuffer;
 
     rhi::BufferDesc matDesc{};
     matDesc.size        = sizeof(MaterialProperties);
@@ -775,7 +757,6 @@ void Application::CreateMeshDescriptorSets() {
     matDesc.memoryUsage = rhi::MemoryUsage::CPUToGPU;
 
     m_MeshMaterialBuffers.resize(meshes.size());
-    m_MeshDescriptorSets.resize(meshes.size());
 
     for (size_t i = 0; i < meshes.size(); ++i) {
         const auto& mesh = meshes[i];
@@ -793,6 +774,30 @@ void Application::CreateMeshDescriptorSets() {
             def.metallic  = 0.0f;
             m_MeshMaterialBuffers[i]->CopyData(&def, sizeof(def));
         }
+    }
+
+    BuildMeshDescriptorSets(m_MeshDescriptorSets, m_UniformBuffers, m_ModelPushConstantBuffer);
+
+    METAGFX_INFO << "CreateMeshDescriptorSets: created " << meshes.size()
+                 << " per-mesh descriptor set pair(s)";
+}
+
+// Descriptor sets for every mesh of the model, for a pass with its own camera and settings
+void Application::BuildMeshDescriptorSets(MeshDescriptorSets& outSets,
+                                          const Ref<rhi::Buffer> (&cameraBuffers)[2],
+                                          const Ref<rhi::Buffer> (&pushConstantBuffers)[2]) {
+    auto api = m_Config.graphicsAPI;
+    // Use uniform buffer for lights on all backends - must match the shared
+    // descriptor set layout (used for pipeline layout) which also uses UniformBuffer.
+    auto lightBufferType = rhi::DescriptorType::UniformBuffer;
+
+    const auto& meshes = m_Model->GetMeshes();
+    outSets.clear();
+    outSets.resize(meshes.size());
+
+    for (size_t i = 0; i < meshes.size(); ++i) {
+        const auto& mesh = meshes[i];
+        Material* mat = (mesh && mesh->GetMaterial()) ? mesh->GetMaterial() : nullptr;
 
         // Resolve per-mesh texture bindings
         Ref<rhi::Texture> albedoMap      = mat ? mat->GetAlbedoMap()              : nullptr;
@@ -809,7 +814,7 @@ void Application::CreateMeshDescriptorSets() {
         for (uint32 frame = 0; frame < 2; ++frame) {
             using rhi::DescriptorBindingDesc;
             std::vector<DescriptorBindingDesc> bindings = {
-                { BINDING(api, ModelBindings::MVP),           rhi::DescriptorType::UniformBuffer,  rhi::ShaderStage::Vertex,   m_UniformBuffers[frame],                nullptr,                                      nullptr                },
+                { BINDING(api, ModelBindings::MVP),           rhi::DescriptorType::UniformBuffer,  rhi::ShaderStage::Vertex,   cameraBuffers[frame],                   nullptr,                                      nullptr                },
                 { BINDING(api, ModelBindings::MATERIAL),      rhi::DescriptorType::UniformBuffer,  rhi::ShaderStage::Fragment, m_MeshMaterialBuffers[i],               nullptr,                                      nullptr                },
                 { BINDING(api, ModelBindings::ALBEDO),        rhi::DescriptorType::SampledTexture, rhi::ShaderStage::Fragment, nullptr,                                albedoMap ? albedoMap : m_DefaultTexture,     m_LinearRepeatSampler  },
                 { BINDING(api, ModelBindings::LIGHTS),        lightBufferType,                     rhi::ShaderStage::Fragment, m_Scene->GetLightBuffer(),              nullptr,                                      nullptr                },
@@ -823,16 +828,13 @@ void Application::CreateMeshDescriptorSets() {
                 { BINDING(api, ModelBindings::EMISSIVE),      rhi::DescriptorType::SampledTexture, rhi::ShaderStage::Fragment, nullptr,                                emissiveMap ? emissiveMap : m_DefaultBlackTexture, m_LinearRepeatSampler },
                 { BINDING(api, ModelBindings::SHADOWMAP),     rhi::DescriptorType::SampledTexture, rhi::ShaderStage::Fragment, nullptr,                                m_ShadowMap->GetDepthTexture(),               m_ShadowMap->GetSampler() },
                 { BINDING(api, ModelBindings::SHADOW_UBO),    rhi::DescriptorType::UniformBuffer,  rhi::ShaderStage::Fragment, m_ShadowUniformBuffer[frame],           nullptr,                                      nullptr                },
-                { BINDING(api, ModelBindings::PUSH_CONSTANTS),rhi::DescriptorType::UniformBuffer,  rhi::ShaderStage::Fragment, m_ModelPushConstantBuffer[frame],        nullptr,                                      nullptr                },
+                { BINDING(api, ModelBindings::PUSH_CONSTANTS),rhi::DescriptorType::UniformBuffer,  rhi::ShaderStage::Fragment, pushConstantBuffers[frame],              nullptr,                                      nullptr                },
             };
             rhi::DescriptorSetDesc desc{};
             desc.bindings = bindings;
-            m_MeshDescriptorSets[i][frame] = m_Device->CreateDescriptorSet(desc);
+            outSets[i][frame] = m_Device->CreateDescriptorSet(desc);
         }
     }
-
-    METAGFX_INFO << "CreateMeshDescriptorSets: created " << meshes.size()
-                 << " per-mesh descriptor set pair(s)";
 }
 
 void Application::RecreateSkyboxDescriptorSets() {
@@ -841,13 +843,21 @@ void Application::RecreateSkyboxDescriptorSets() {
 
     m_Device->WaitIdle();
 
-    for (uint32 frameIndex = 0; frameIndex < 2; ++frameIndex) {
-        m_SkyboxDescriptorSet[frameIndex].reset();
+    BuildSkyboxDescriptorSets(m_SkyboxDescriptorSet, m_UniformBuffers);
+    for (auto& set : m_ReflectionSkyboxDescriptorSet) set.reset();  // Rebuilt on demand
+    METAGFX_INFO << "Skybox descriptor sets recreated with new environment map";
+}
 
-        std::vector<DescriptorBindingDesc> skyboxBindings = {
+void Application::BuildSkyboxDescriptorSets(Ref<rhi::DescriptorSet> (&outSets)[2],
+                                            const Ref<rhi::Buffer> (&cameraBuffers)[2]) {
+    using namespace rhi;
+
+    for (uint32 frameIndex = 0; frameIndex < 2; ++frameIndex) {
+        DescriptorSetDesc desc;
+        desc.bindings = {
             { BINDING(m_Config.graphicsAPI, SkyboxBindings::MVP),
               DescriptorType::UniformBuffer, ShaderStage::Vertex,
-              m_UniformBuffers[frameIndex], nullptr, nullptr },
+              cameraBuffers[frameIndex], nullptr, nullptr },
             { BINDING(m_Config.graphicsAPI, SkyboxBindings::ENVIRONMENT),
               DescriptorType::SampledTexture, ShaderStage::Fragment,
               nullptr, m_EnvironmentMap, m_CubemapSampler },
@@ -855,13 +865,9 @@ void Application::RecreateSkyboxDescriptorSets() {
               DescriptorType::UniformBuffer, ShaderStage::Fragment,
               m_SkyboxPushConstantBuffer, nullptr, nullptr }
         };
-
-        rhi::DescriptorSetDesc desc;
-        desc.bindings  = skyboxBindings;
         desc.debugName = "SkyboxDescriptorSet";
-        m_SkyboxDescriptorSet[frameIndex] = m_Device->CreateDescriptorSet(desc);
+        outSets[frameIndex] = m_Device->CreateDescriptorSet(desc);
     }
-    METAGFX_INFO << "Skybox descriptor sets recreated with new environment map";
 }
 
 void Application::LoadNextModel() {
@@ -1537,6 +1543,66 @@ void Application::Update(float deltaTime) {
         m_Camera->ProcessKeyboard(SDLK_E, deltaTime);
 }
 
+Application::ModelPushConstants Application::MakeModelPushConstants() const {
+    ModelPushConstants constants;
+    constants.cameraPosition  = glm::vec4(m_Camera->GetPosition(), 1.0f);
+    constants.exposure        = m_Exposure;
+    constants.enableIBL       = m_EnableIBL ? 1u : 0u;
+    constants.iblIntensity    = m_IBLIntensity;
+    constants.shadowDebugMode = static_cast<uint32>(m_ShadowDebugMode);
+    constants.enableShadows   = m_EnableShadows ? 1u : 0u;
+    return constants;
+}
+
+// Each mesh's descriptor set carries its material plus the pass's camera and settings
+void Application::DrawModelMeshes(Ref<rhi::CommandBuffer> cmd, const MeshDescriptorSets& sets,
+                                  int instanceCount, size_t skipMesh) {
+    // LOD selection based on camera distance
+    int lod = 0;
+    if (m_EnableLOD) {
+        float dist = glm::length(m_Camera->GetPosition() - m_Model->GetCenter());
+        if (dist > m_LOD2Distance) lod = 2;
+        else if (dist > m_LOD1Distance) lod = 1;
+    }
+
+    cmd->BindPipeline(m_ModelPipeline);
+
+    const auto& meshes = m_Model->GetMeshes();
+    for (size_t i = 0; i < meshes.size() && i < sets.size(); ++i) {
+        const auto& mesh = meshes[i];
+        if (i == skipMesh || !mesh || !mesh->IsValid() || !mesh->GetMaterial()) continue;
+
+        cmd->BindDescriptorSet(m_ModelPipeline, sets[i][m_CurrentFrame], 0);
+        cmd->BindVertexBuffer(mesh->GetVertexBuffer(), 0);
+        cmd->BindVertexBuffer(m_InstanceBuffer, 1);
+        cmd->BindIndexBuffer(mesh->GetIndexBuffer(lod));
+        cmd->DrawIndexed(mesh->GetIndexCount(lod), instanceCount);
+
+        m_Metrics.drawCalls++;
+        m_Metrics.triangles += mesh->GetIndexCount(lod) / 3 * instanceCount;
+    }
+}
+
+void Application::DrawSkybox(Ref<rhi::CommandBuffer> cmd, const Ref<rhi::DescriptorSet>& descriptorSet) {
+    if (!m_EnvironmentMap || !m_SkyboxPipeline || !m_SkyboxVertexBuffer || !m_SkyboxIndexBuffer ||
+        !descriptorSet) {
+        return;
+    }
+
+    struct SkyboxPushConstants {
+        float exposure;
+        float lod;
+    } constants{ m_Exposure, m_SkyboxLOD };
+    m_SkyboxPushConstantBuffer->CopyData(&constants, sizeof(constants));
+
+    cmd->BindPipeline(m_SkyboxPipeline);
+    cmd->BindDescriptorSet(m_SkyboxPipeline, descriptorSet, 0);
+    cmd->BindVertexBuffer(m_SkyboxVertexBuffer);
+    cmd->BindIndexBuffer(m_SkyboxIndexBuffer);
+    cmd->DrawIndexed(36);  // 36 indices for the cube
+    m_Metrics.drawCalls++;
+}
+
 // In Render():
 void Application::Render() {
     using namespace rhi;
@@ -1606,33 +1672,14 @@ void Application::Render() {
     // Create command buffer
     auto cmd = m_Device->CreateCommandBuffer();
 
-    // Update push constant buffers BEFORE beginning command encoding
-    // (WebGPU queue.WriteBuffer must complete before commands execute)
-    #ifdef METAGFX_USE_WEBGPU
-    {
-        struct ModelPushConstants {
-            glm::vec4 cameraPosition;
-            uint32_t materialFlags;
-            float exposure;
-            uint32_t enableIBL;
-            float iblIntensity;
-            uint32_t shadowDebugMode;
-            uint32_t enableShadows;
-        };
+    // Written before encoding: the values apply to every draw in the main pass
+    const ModelPushConstants modelPushConst = MakeModelPushConstants();
+    m_ModelPushConstantBuffer[m_CurrentFrame]->CopyData(&modelPushConst, sizeof(modelPushConst));
 
-        ModelPushConstants modelPushConst{};
-        modelPushConst.cameraPosition = glm::vec4(m_Camera->GetPosition(), 1.0f);
-        modelPushConst.materialFlags = 0;
-        modelPushConst.exposure = m_Exposure;
-        modelPushConst.enableIBL = m_EnableIBL ? 1u : 0u;
-        modelPushConst.iblIntensity = m_IBLIntensity;
-        modelPushConst.shadowDebugMode = m_ShadowDebugMode;
-        modelPushConst.enableShadows = m_EnableShadows ? 1u : 0u;
-
-        // Write the actual data (40 bytes) to the current frame's buffer
-        m_ModelPushConstantBuffer[m_CurrentFrame]->CopyData(&modelPushConst, sizeof(ModelPushConstants));
+    const ActiveMirror mirror = ResolveActiveMirror();
+    if (mirror.active) {
+        EnsureMirrorResources();
     }
-    #endif
 
     cmd->Begin();
 
@@ -1793,6 +1840,13 @@ void Application::Render() {
     }
 
     // =============================================================================
+    // Reflection Pass: Render scene from the reflected camera for the active mirror
+    // =============================================================================
+    if (mirror.active) {
+        RenderReflectionPass(cmd, mirror, ubo);
+    }
+
+    // =============================================================================
     // Main Pass: Render scene with shadow sampling
     // =============================================================================
 
@@ -1832,35 +1886,6 @@ void Application::Render() {
 
     // Draw the model FIRST - now enabled for Metal testing
     if (enableWebGPUDrawing && m_Model && m_Model->IsValid()) {
-        // Bind model pipeline
-        // METAGFX_INFO << "Binding MODEL pipeline (ptr=" << m_ModelPipeline.get() << ")";
-        cmd->BindPipeline(m_ModelPipeline);
-        // METAGFX_INFO << "Pipeline bound, now binding descriptor set with frameIndex=" << m_CurrentFrame;
-
-        // Per-mesh descriptor sets are bound inside the mesh loop below.
-        // (Binding the shared set here would be overridden anyway.)
-
-        // Prepare push constant data structure for all backends
-        // The shader uses layout(binding = 14) uniform, so we need this uniform buffer
-        // NOTE: Must match shader layout exactly (40 bytes, no padding)
-        struct ModelPushConstants {
-            glm::vec4 cameraPosition;    // 16 bytes
-            uint32_t materialFlags;      // 4 bytes
-            float exposure;              // 4 bytes
-            uint32_t enableIBL;          // 4 bytes
-            float iblIntensity;          // 4 bytes
-            uint32_t shadowDebugMode;    // 4 bytes
-            uint32_t enableShadows;      // 4 bytes
-        };  // Total: 40 bytes
-        ModelPushConstants modelPushConst{};
-        modelPushConst.cameraPosition = glm::vec4(m_Camera->GetPosition(), 1.0f);
-        // Material-specific fields will be updated per-mesh below
-
-        // Push camera position for specular lighting
-        glm::vec4 cameraPos(m_Camera->GetPosition(), 1.0f);
-        cmd->PushConstants(m_ModelPipeline, ShaderStage::Fragment,
-                           0, sizeof(glm::vec4), &cameraPos);
-
         // Frustum culling + instance count resolution
         //
         // • Instancing ON  → per-instance sphere test; upload only visible transforms.
@@ -1870,7 +1895,8 @@ void Application::Render() {
         int  instanceCount = 1;
 
         if (m_EnableInstancing && !m_InstanceTransforms.empty()) {
-            if (m_EnableFrustumCulling) {
+            // The reflection pass shares this buffer and can see instances the camera cannot
+            if (m_EnableFrustumCulling && !mirror.active) {
                 Frustum cameraFrustum = m_Camera->GetFrustum();
                 float   sphereRadius  = m_Model->GetBoundingSphereRadius() * 1.2f;
                 glm::vec3 modelCenter = m_Model->GetCenter();
@@ -1893,7 +1919,10 @@ void Application::Render() {
                 else
                     modelVisible = false;
             } else {
+                // Upload everything: the buffer may still hold a culled subset
                 instanceCount = static_cast<int>(m_InstanceTransforms.size());
+                m_InstanceBuffer->CopyData(m_InstanceTransforms.data(),
+                                           instanceCount * sizeof(glm::mat4));
             }
         } else {
             // Non-instanced: model-level sphere test
@@ -1906,134 +1935,15 @@ void Application::Render() {
             }
         }
 
-        // Draw all meshes in the model
-        const auto& allMeshes = m_Model->GetMeshes();
-        for (size_t meshIdx = 0; meshIdx < allMeshes.size(); ++meshIdx) {
-            const auto& mesh = allMeshes[meshIdx];
-            if (!modelVisible) break;
-            if (mesh && mesh->IsValid() && mesh->GetMaterial()) {
-                Material* material = mesh->GetMaterial();
-
-                // Bind the per-mesh descriptor set so each mesh carries its own material
-                // (albedo, roughness, metallic) and texture bindings to the GPU.
-                // This avoids the "last material wins" race where a single shared buffer
-                // is overwritten once per mesh during recording but read only after all
-                // writes are done at GPU execution time.
-                if (meshIdx < m_MeshDescriptorSets.size() && m_MeshDescriptorSets[meshIdx][m_CurrentFrame]) {
-                    cmd->BindDescriptorSet(m_ModelPipeline, m_MeshDescriptorSets[meshIdx][m_CurrentFrame], 0);
-                } else {
-                    // Fallback: shared descriptor set (single-material models / WebGPU rebuild)
-                    if (m_Config.graphicsAPI == rhi::GraphicsAPI::WebGPU) {
-                        UpdateModelDescriptorTextures(material);
-                    }
-                    // Also update the shared material buffer for the fallback path
-                    MaterialProperties matProps = material->GetProperties();
-                    m_MaterialBuffers[m_CurrentFrame]->CopyData(&matProps, sizeof(matProps));
-                    cmd->BindDescriptorSet(m_ModelPipeline, m_DescriptorSet[m_CurrentFrame], 0);
-                }
-
-                // Push material flags and exposure (offset 16 bytes after cameraPosition vec4)
-                uint32_t flags = material->GetTextureFlags();
-
-                // Debug: Log flags on first frame
-                static bool loggedOnce = false;
-                if (!loggedOnce) {
-                    METAGFX_INFO << "Material texture flags: 0x" << std::hex << flags << std::dec
-                                 << " (HasAlbedo=" << ((flags & 0x1) != 0)
-                                 << ", HasNormal=" << ((flags & 0x2) != 0)
-                                 << ", HasMetallic=" << ((flags & 0x4) != 0)
-                                 << ", HasRoughness=" << ((flags & 0x8) != 0)
-                                 << ", HasMetallicRoughness=" << ((flags & 0x10) != 0)
-                                 << ", HasAO=" << ((flags & 0x20) != 0)
-                                 << ", HasEmissive=" << ((flags & 0x40) != 0) << ")";
-                    loggedOnce = true;
-                }
-
-                // Push flags (offset 16, size 4)
-                cmd->PushConstants(m_ModelPipeline, ShaderStage::Fragment,
-                                   16, sizeof(uint32_t), &flags);
-
-                // Push exposure (offset 20, size 4)
-                cmd->PushConstants(m_ModelPipeline, ShaderStage::Fragment,
-                                   20, sizeof(float), &m_Exposure);
-
-                // Push IBL enable flag (offset 24, size 4)
-                uint32_t enableIBL = m_EnableIBL ? 1u : 0u;
-                cmd->PushConstants(m_ModelPipeline, ShaderStage::Fragment,
-                                   24, sizeof(uint32_t), &enableIBL);
-
-                // Push IBL intensity (offset 28, size 4)
-                cmd->PushConstants(m_ModelPipeline, ShaderStage::Fragment,
-                                   28, sizeof(float), &m_IBLIntensity);
-
-                // Push shadow debug mode (offset 32, size 4)
-                uint32_t shadowDebugMode = static_cast<uint32_t>(m_ShadowDebugMode);
-
-                // Debug: Log shadow debug mode on first frame
-                static bool loggedDebugMode = false;
-                if (!loggedDebugMode) {
-                    METAGFX_INFO << "Shadow debug mode being pushed to shader: " << shadowDebugMode;
-                    loggedDebugMode = true;
-                }
-
-                cmd->PushConstants(m_ModelPipeline, ShaderStage::Fragment,
-                                   32, sizeof(uint32_t), &shadowDebugMode);
-
-                // Push shadow enable flag (offset 36, size 4)
-                uint32_t enableShadows = m_EnableShadows ? 1u : 0u;
-
-                // Debug: Log shadow enable state on first frame
-                static bool loggedShadowState = false;
-                if (!loggedShadowState) {
-                    METAGFX_INFO << "Shadow enable flag being pushed to shader: " << enableShadows;
-                    loggedShadowState = true;
-                }
-
-                cmd->PushConstants(m_ModelPipeline, ShaderStage::Fragment,
-                                   36, sizeof(uint32_t), &enableShadows);
-
-                // Update push constant uniform buffer for all backends
-                // The shader now uses layout(binding = 14) uniform instead of layout(push_constant)
-                // so we need to update the uniform buffer, not just call PushConstants()
-                modelPushConst.materialFlags = flags;
-                modelPushConst.exposure = m_Exposure;
-                modelPushConst.enableIBL = enableIBL;
-                modelPushConst.iblIntensity = m_IBLIntensity;
-                modelPushConst.shadowDebugMode = shadowDebugMode;
-                modelPushConst.enableShadows = enableShadows;
-
-                m_ModelPushConstantBuffer[m_CurrentFrame]->CopyData(&modelPushConst, sizeof(ModelPushConstants));
-
-                #ifdef METAGFX_USE_WEBGPU
-                // Re-bind after updating the push constant buffer (WebGPU requires this)
-                if (meshIdx < m_MeshDescriptorSets.size() && m_MeshDescriptorSets[meshIdx][m_CurrentFrame]) {
-                    cmd->BindDescriptorSet(m_ModelPipeline, m_MeshDescriptorSets[meshIdx][m_CurrentFrame], 0);
-                } else {
-                    cmd->BindDescriptorSet(m_ModelPipeline, m_DescriptorSet[m_CurrentFrame], 0);
-                }
-                #endif
-
-                // LOD selection based on camera distance
-                int lod = 0;
-                if (m_EnableLOD) {
-                    float dist = glm::length(m_Camera->GetPosition() - m_Model->GetCenter());
-                    if (dist > m_LOD2Distance) lod = 2;
-                    else if (dist > m_LOD1Distance) lod = 1;
-                }
-
-                cmd->BindVertexBuffer(mesh->GetVertexBuffer(), 0);
-                cmd->BindVertexBuffer(m_InstanceBuffer, 1);
-                cmd->BindIndexBuffer(mesh->GetIndexBuffer(lod));
-                cmd->DrawIndexed(mesh->GetIndexCount(lod), instanceCount);
-
-                m_Metrics.drawCalls++;
-                m_Metrics.triangles += mesh->GetIndexCount(lod) / 3 * instanceCount;
-            }
+        if (modelVisible) {
+            DrawModelMeshes(cmd, m_MeshDescriptorSets, instanceCount,
+                            mirror.fromScene ? m_SceneMirror.meshIndex : NO_MESH);
         }
     }
 
     // Render ground plane with simple grey material (if enabled)
-    if (!debugDisableAdvancedFeatures && m_ShowGroundPlane && m_GroundPlane && m_GroundPlane->IsValid()) {
+    const bool floorMirrorActive = mirror.active && !mirror.fromScene;
+    if (!debugDisableAdvancedFeatures && m_ShowGroundPlane && !floorMirrorActive && m_GroundPlane && m_GroundPlane->IsValid()) {
         // Create a simple grey material for the ground
         // Use darker grey to make shadows more visible
         MaterialProperties groundMat{};
@@ -2048,11 +1958,8 @@ void Application::Render() {
         // causes issues. Just bind the pre-configured descriptor set.
 
         // Bind ground plane's dedicated descriptor set (use current frame for double buffering)
+        cmd->BindPipeline(m_ModelPipeline);
         cmd->BindDescriptorSet(m_ModelPipeline, m_GroundPlaneDescriptorSet[m_CurrentFrame], 0);
-
-        // Push material flags (no textures)
-        uint32_t flags = 0;
-        cmd->PushConstants(m_ModelPipeline, ShaderStage::Fragment, 16, sizeof(uint32_t), &flags);
 
         // Draw ground plane (non-instanced: bind identity matrix to slot 1 so Vulkan is satisfied)
         if (enableWebGPUDrawing) {
@@ -2068,38 +1975,13 @@ void Application::Render() {
         }
     }
 
+    if (mirror.active) {
+        DrawMirrorSurface(cmd, mirror, ubo);
+    }
+
     // Render skybox LAST (only where depth >= model depth)
-    if (enableWebGPUDrawing && !debugDisableAdvancedFeatures && m_ShowSkybox && m_EnvironmentMap && m_SkyboxPipeline && m_SkyboxVertexBuffer && m_SkyboxIndexBuffer && m_SkyboxDescriptorSet[m_CurrentFrame]) {
-        cmd->BindPipeline(m_SkyboxPipeline);
-
-        // Bind skybox descriptor set (binding 0: MVP, binding 1: environment cubemap)
-        // Each frame's descriptor set already points to the correct per-frame uniform buffer
-        cmd->BindDescriptorSet(m_SkyboxPipeline, m_SkyboxDescriptorSet[m_CurrentFrame], 0);
-
-        // Push constants: exposure and LOD
-        struct SkyboxPushConstants {
-            float exposure;
-            float lod;
-        } skyboxPushConstants;
-
-        skyboxPushConstants.exposure = m_Exposure;
-        skyboxPushConstants.lod = m_SkyboxLOD;
-
-        cmd->PushConstants(m_SkyboxPipeline, ShaderStage::Fragment,
-                           0, sizeof(SkyboxPushConstants), &skyboxPushConstants);
-
-        // For WebGPU, update the push constant buffer (binding 3)
-        #ifdef METAGFX_USE_WEBGPU
-        m_SkyboxPushConstantBuffer->CopyData(&skyboxPushConstants, sizeof(SkyboxPushConstants));
-        // Re-bind descriptor set to ensure push constant buffer is bound
-        cmd->BindDescriptorSet(m_SkyboxPipeline, m_SkyboxDescriptorSet[m_CurrentFrame], 0);
-        #endif
-
-        // Draw the skybox cube
-        cmd->BindVertexBuffer(m_SkyboxVertexBuffer);
-        cmd->BindIndexBuffer(m_SkyboxIndexBuffer);
-        cmd->DrawIndexed(36);  // 36 indices for the cube
-        m_Metrics.drawCalls++;
+    if (enableWebGPUDrawing && !debugDisableAdvancedFeatures && m_ShowSkybox) {
+        DrawSkybox(cmd, m_SkyboxDescriptorSet[m_CurrentFrame]);
     }
 
     // ImGui rendering order depends on backend:
@@ -2162,6 +2044,8 @@ void Application::ShutdownGPUResources() {
         m_GroundPlane->Cleanup();
         m_GroundPlane.reset();
     }
+
+    ReleaseMirrorResources();
 
     // Clean up pipelines
     m_ModelPipeline.reset();
@@ -2718,6 +2602,29 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
 
         if (m_ShowSkybox) {
             ImGui::SliderFloat("Skybox Blur", &m_SkyboxLOD, 0.0f, 5.0f);
+        }
+    }
+    ImGui::Spacing();
+
+    // ── Mirrors ───────────────────────────────────────────────────────────────
+    if (ImGui::CollapsingHeader("Mirrors")) {
+        if (m_SceneMirror.valid) {
+            ImGui::Checkbox("Scene Mirror", &m_EnableSceneMirror);
+            if (m_EnableSceneMirror && m_EnableInstancing) {
+                ImGui::TextDisabled("Off while instancing is enabled");
+            }
+        } else {
+            ImGui::TextDisabled("No flat mirror in this scene");
+        }
+
+        ImGui::Checkbox("Floor Mirror", &m_EnableMirror);
+        if (m_EnableMirror) {
+            if (m_SceneMirror.valid && m_EnableSceneMirror && !m_EnableInstancing) {
+                ImGui::TextDisabled("Turn off Scene Mirror to use the floor");
+            }
+            ImGui::SliderFloat("Reflectivity", &m_MirrorReflectivity, 0.0f, 1.0f);
+            ImGui::DragFloat("Height", &m_MirrorY, 0.01f);
+            ImGui::DragFloat("Size", &m_MirrorSize, 0.1f, 0.1f, 1000.0f);
         }
     }
     ImGui::Spacing();

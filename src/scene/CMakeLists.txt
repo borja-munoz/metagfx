@@ -8,6 +8,7 @@ set(SCENE_SOURCES
     Material.cpp
     Mesh.cpp
     Model.cpp
+    PlanarMirror.cpp
     Scene.cpp
     ShadowMap.cpp
     pbrt/PbrtLexer.cpp
@@ -22,6 +23,7 @@ set(SCENE_HEADERS
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/Material.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/Mesh.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/Model.h
+    ${CMAKE_SOURCE_DIR}/include/metagfx/scene/PlanarMirror.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/Scene.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/ShadowMap.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/pbrt/PbrtLexer.h

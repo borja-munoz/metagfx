@@ -74,6 +74,7 @@ layout(binding = 14) uniform PushConstants {
     float iblIntensity;  // IBL contribution multiplier
     uint shadowDebugMode;  // 0 = normal, 1 = shadow factor, 2 = depth coords
     uint enableShadows;  // 0 = disabled, 1 = enabled
+    vec4 clipPlane;  // Reflection pass: discard where dot(plane, position) < 0 (all zero = off)
 } pushConstants;
 
 // Output color
@@ -325,6 +326,11 @@ void main() {
     // CRITICAL: Calculate shadow factor FIRST, before any conditional branches
     // WGSL requires textureSampleCompare to be in uniform control flow
     float shadowFactor = calculateShadow(fragPosition);
+
+    // Reflection pass: hide geometry behind the mirror
+    if (dot(pushConstants.clipPlane, vec4(fragPosition, 1.0)) < 0.0) {
+        discard;
+    }
 
     // Sample albedo (texture or material property)
     vec3 albedo;
