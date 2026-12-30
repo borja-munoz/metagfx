@@ -1,6 +1,6 @@
 # Milestone 5.3: Multi-Light Shadows, Mirrors, Subdivision – Implementation Plan
 
-**Status**: Phases 0, 1 and 2 complete. Phase 3 next
+**Status**: All phases complete
 
 ## Context
 
@@ -140,7 +140,7 @@ An atlas uses 64 MB of depth memory, against 16 MB today.
 - **Directional fit**: replace the fixed 30-unit box centered on the origin with an orthographic fit around the scene bounding sphere. The fixed box clips large or off-center scenes and wastes resolution on small ones.
 - **Spot lights**: perspective projection with a [0,1] depth range, FOV of twice the outer cone angle, and the far plane at the light range. Reject fragments with `w <= 0`.
 - **Culling**: the shadow pipeline culls one side of each triangle, so single-sided or inconsistently wound PBRT meshes can lose their shadows. Compare against `CullMode::None`, which the model pipeline already uses.
-- **Bias**: separate values for directional and spot, because perspective depth is not linear.
+- **Bias**: applied in world space before projecting, so one value suits both light types (changed from separate values).
 - **Light selection**: the first 4 eligible lights in scene order, so the choice is stable between frames.
 - **`m_LightDirection`**: the shadow pass currently overwrites the first directional light's direction with the UI value, including lights loaded from PBRT files. Initialize the UI value from the scene instead.
 
@@ -150,7 +150,7 @@ An atlas uses 64 MB of depth memory, against 16 MB today.
 2. Move the single light into atlas tile 0.
 3. Add more directional lights.
 4. Add spot lights.
-5. Add UI: per-light shadow toggle, tile selector for the debug modes, atlas preview.
+5. Add UI: per-light shadow toggle, tile selector for the debug modes. The atlas preview was left out: showing a depth texture in ImGui needs separate work on each backend.
 
 **Exit criteria**: toggling one light's shadow changes only that light's contribution; no light bleeding at tile edges; matching shadows across backends in every test scene.
 

@@ -196,21 +196,7 @@ void Application::InitGPUResources() {
     // Create ground plane material buffer (dedicated to avoid conflicts)
     m_GroundPlaneMaterialBuffer = m_Device->CreateBuffer(materialBufferDesc);
 
-    // Create shadow uniform buffer
-    struct ShadowUBO {
-        glm::mat4 lightSpaceMatrix;
-        glm::mat4 model;  // Model matrix
-        float shadowBias;
-        float padding[3];
-    };
-    BufferDesc shadowBufferDesc{};
-    shadowBufferDesc.size = sizeof(ShadowUBO);
-    shadowBufferDesc.usage = BufferUsage::Uniform;
-    shadowBufferDesc.memoryUsage = MemoryUsage::CPUToGPU;
-    for (uint32 frameIndex = 0; frameIndex < 2; frameIndex++) {
-        m_ShadowUniformBuffer[frameIndex] = m_Device->CreateBuffer(shadowBufferDesc);
-        m_ShadowPassUniformBuffer[frameIndex] = m_Device->CreateBuffer(shadowBufferDesc);
-    }
+    CreateShadowBuffers();
 
     // Create push constant buffers (for WebGPU compatibility)
     BufferDesc modelPushConstDesc{};
@@ -382,8 +368,8 @@ void Application::InitGPUResources() {
     // Upload light data to GPU before creating descriptor sets
     m_Scene->UpdateLightBuffer();
 
-    // Create shadow map (2048x2048 default resolution)
-    m_ShadowMap = std::make_unique<ShadowMap>(m_Device, 2048, 2048);
+    // Create shadow atlas (2048x2048 per light)
+    m_ShadowMap = std::make_unique<ShadowMap>(m_Device, 2048);
 
     // Create descriptor set with 15 bindings for model rendering
     // WebGPU uses sparse layout with gaps for auto-inserted samplers
@@ -449,16 +435,6 @@ void Application::InitGPUResources() {
         m_GroundPlaneDescriptorSet[frameIndex] = m_Device->CreateDescriptorSet(groundPlaneDescriptorSetDesc);
     }
 
-    // Create shadow descriptor sets (for shadow pass rendering, double buffered)
-    for (uint32 frameIndex = 0; frameIndex < 2; frameIndex++) {
-        rhi::DescriptorSetDesc shadowDescriptorSetDesc;
-        shadowDescriptorSetDesc.bindings = {
-            { ShadowBindings::SHADOW_UBO, DescriptorType::UniformBuffer, ShaderStage::Vertex, m_ShadowPassUniformBuffer[frameIndex], nullptr, nullptr }
-        };
-        shadowDescriptorSetDesc.debugName = "ShadowDescriptorSet";
-        m_ShadowDescriptorSet[frameIndex] = m_Device->CreateDescriptorSet(shadowDescriptorSetDesc);
-    }
-
     // Create skybox descriptor sets (double buffered)
     // Use BINDING() macro to get correct binding numbers per backend
     // WebGPU uses sparse layout: 0(MVP), 1(env texture), 2(env sampler by Tint), 3(push constants)
@@ -490,7 +466,7 @@ void Application::InitGPUResources() {
     CreateSkyboxPipeline();
 
     // Create shadow pipeline with shadow descriptor set layout
-    m_Device->SetActiveDescriptorSetLayout(m_ShadowDescriptorSet[0]);
+    m_Device->SetActiveDescriptorSetLayout(m_ShadowDescriptorSet[0][0]);
     CreateShadowPipeline();
 
     // Restore main descriptor set layout (use frame 0)
@@ -624,6 +600,7 @@ void Application::LoadModel(const std::string& path) {
 
         UpdateGroundPlanePosition();
         UpdateMirrorPlacement();
+        OnShadowSceneLoaded();
 
         m_Device->WaitIdle();
         if (m_Config.graphicsAPI != rhi::GraphicsAPI::WebGPU && m_DescriptorSet[0]) {
@@ -671,6 +648,7 @@ void Application::LoadModel(const std::string& path) {
     // Update ground plane position based on model bounds
     UpdateGroundPlanePosition();
     UpdateMirrorPlacement();
+    OnShadowSceneLoaded();
 
     METAGFX_INFO << "Camera framed at position: ("
                  << m_Camera->GetPosition().x << ", "
@@ -882,10 +860,9 @@ void Application::LoadPreviousModel() {
 
 void Application::CreateTestLights() {
     // Key light: Front-top directional light (main illumination)
-    // Modified to cast more obvious shadows - light comes from above-left-front
-    // This is the shadow-casting light, direction controlled by m_LightDirection
+    // Comes from above-left-front to cast obvious shadows
     auto keyLight = std::make_unique<DirectionalLight>(
-        m_LightDirection,                  // Direction: controlled via UI
+        glm::vec3(0.5f, -1.0f, -0.3f),     // Direction (adjustable in the UI)
         glm::vec3(1.0f, 1.0f, 1.0f),      // Pure white for neutral lighting
         5.0f                               // High intensity for main light
     );
@@ -1243,7 +1220,7 @@ void Application::CreateShadowPipeline() {
     };
 
     pipelineDesc.topology = PrimitiveTopology::TriangleList;
-    pipelineDesc.rasterization.cullMode = CullMode::Back;
+    pipelineDesc.rasterization.cullMode = CullMode::None;  // Single-sided meshes cast shadows too
     pipelineDesc.rasterization.frontFace = FrontFace::CounterClockwise;
     pipelineDesc.rasterization.depthBiasEnable = true;  // Enable depth bias to reduce shadow acne
     pipelineDesc.rasterization.depthBiasConstantFactor = 1.25f;
@@ -1254,7 +1231,7 @@ void Application::CreateShadowPipeline() {
     pipelineDesc.depthStencil.depthWriteEnable = true;
     pipelineDesc.depthStencil.depthCompareOp = CompareOp::Less;  // Standard: closer fragments win
     pipelineDesc.depthOnly = true;  // The shadow pass has no color attachment
-    pipelineDesc.descriptorSetLayout = m_ShadowDescriptorSet[0];  // WebGPU requires explicit pipeline layout
+    pipelineDesc.descriptorSetLayout = m_ShadowDescriptorSet[0][0];  // WebGPU requires explicit pipeline layout
 
     m_ShadowPipeline = m_Device->CreateGraphicsPipeline(pipelineDesc);
 
@@ -1344,6 +1321,11 @@ void Application::CreateInstanceBuffer() {
     desc.size        = static_cast<uint32>(transforms.size() * sizeof(glm::mat4));
     desc.usage       = BufferUsage::Vertex | BufferUsage::TransferDst;
     desc.memoryUsage = MemoryUsage::CPUToGPU;
+
+    m_ShadowInstanceBuffer = m_Device->CreateBuffer(desc);
+    if (m_ShadowInstanceBuffer) {
+        m_ShadowInstanceBuffer->CopyData(transforms.data(), desc.size);
+    }
 
     m_InstanceBuffer = m_Device->CreateBuffer(desc);
     if (m_InstanceBuffer) {
@@ -1620,6 +1602,7 @@ void Application::Render() {
     // buffer that the previous frame's command buffer is still referencing)
     if (m_InstanceBufferDirty) {
         m_InstanceBufferDirty = false;
+        m_Device->WaitIdle();  // The previous frame may still be reading the old buffers
         CreateInstanceBuffer();
     }
 
@@ -1700,144 +1683,9 @@ void Application::Render() {
     }
 
     // =============================================================================
-    // Shadow Pass: Render scene from light's perspective to shadow map
+    // Shadow Pass: Render scene depth from each shadow-casting light
     // =============================================================================
-
-    // Debug: Log shadow pass conditions
-    static bool loggedConditions = false;
-    if (!loggedConditions) {
-        METAGFX_INFO << "Shadow pass conditions: EnableShadows=" << m_EnableShadows
-                     << ", ShadowMap=" << (m_ShadowMap ? "valid" : "null")
-                     << ", Model=" << (m_Model ? "valid" : "null")
-                     << ", ModelIsValid=" << (m_Model && m_Model->IsValid() ? "true" : "false");
-        if (debugDisableAdvancedFeatures) {
-            METAGFX_INFO << "DEBUG: Advanced features DISABLED for Metal debugging";
-        }
-        loggedConditions = true;
-    }
-
-    if (enableWebGPUDrawing && !debugDisableAdvancedFeatures && m_EnableShadows && m_ShadowMap && m_Model && m_Model->IsValid()) {
-        // Debug: Log shadow pass execution
-        static bool loggedShadowPass = false;
-        if (!loggedShadowPass) {
-            METAGFX_INFO << "Executing shadow pass - rendering " << m_Model->GetMeshes().size() << " meshes";
-            loggedShadowPass = true;
-        }
-
-        // Get the first directional light for shadow casting
-        DirectionalLight* shadowLight = nullptr;
-        for (const auto& light : m_Scene->GetLights()) {
-            if (auto* dirLight = dynamic_cast<DirectionalLight*>(light.get())) {
-                shadowLight = dirLight;
-                break;
-            }
-        }
-
-        if (shadowLight) {
-            // Update the light direction from UI control
-            shadowLight->SetDirection(m_LightDirection);
-
-            // Update shadow map light matrix
-            m_ShadowMap->UpdateLightMatrix(shadowLight->GetDirection(), *m_Camera);
-
-            // Update shadow uniform buffer
-            struct ShadowUBO {
-                glm::mat4 lightSpaceMatrix;
-                glm::mat4 model;  // Model matrix (identity for now)
-                float shadowBias;
-                float padding[3];
-            };
-            ShadowUBO shadowUBO{};
-            shadowUBO.lightSpaceMatrix = m_ShadowMap->GetLightSpaceMatrix();
-            shadowUBO.model = glm::mat4(1.0f);  // Identity matrix
-            shadowUBO.shadowBias = m_ShadowBias;
-
-            // Debug: Log light space matrix (ALL rows)
-            static bool loggedMatrix = false;
-            if (!loggedMatrix) {
-                const auto& m = shadowUBO.lightSpaceMatrix;
-                METAGFX_INFO << "LightSpaceMatrix row 0: (" << m[0][0] << ", " << m[1][0] << ", " << m[2][0] << ", " << m[3][0] << ")";
-                METAGFX_INFO << "LightSpaceMatrix row 1: (" << m[0][1] << ", " << m[1][1] << ", " << m[2][1] << ", " << m[3][1] << ")";
-                METAGFX_INFO << "LightSpaceMatrix row 2: (" << m[0][2] << ", " << m[1][2] << ", " << m[2][2] << ", " << m[3][2] << ")";
-                METAGFX_INFO << "LightSpaceMatrix row 3: (" << m[0][3] << ", " << m[1][3] << ", " << m[2][3] << ", " << m[3][3] << ")";
-                loggedMatrix = true;
-            }
-
-            m_ShadowUniformBuffer[m_CurrentFrame]->CopyData(&shadowUBO, sizeof(shadowUBO));
-
-            // The depth pass uses its own buffer: its matrix follows the backend's clip space
-            ShadowUBO shadowPassUBO = shadowUBO;
-            shadowPassUBO.lightSpaceMatrix = m_ShadowMap->GetDepthPassMatrix();
-            m_ShadowPassUniformBuffer[m_CurrentFrame]->CopyData(&shadowPassUBO, sizeof(shadowPassUBO));
-
-            // Begin shadow rendering pass (depth-only)
-            // Note: BeginRendering will handle layout transitions via the render pass
-            ClearValue shadowDepthClear{};
-            shadowDepthClear.depthStencil.depth = 1.0f;  // Standard: far plane
-            shadowDepthClear.depthStencil.stencil = 0;
-
-            cmd->BeginRendering({}, m_ShadowMap->GetDepthTexture(), { shadowDepthClear });
-
-            // Set viewport and scissor for shadow map
-            Viewport shadowViewport{};
-            shadowViewport.width = static_cast<float>(m_ShadowMap->GetWidth());
-            shadowViewport.height = static_cast<float>(m_ShadowMap->GetHeight());
-            shadowViewport.minDepth = 0.0f;
-            shadowViewport.maxDepth = 1.0f;
-            cmd->SetViewport(shadowViewport);
-
-            Rect2D shadowScissor{};
-            shadowScissor.width = m_ShadowMap->GetWidth();
-            shadowScissor.height = m_ShadowMap->GetHeight();
-            cmd->SetScissor(shadowScissor);
-
-            // Bind shadow pipeline
-            // METAGFX_INFO << "Binding SHADOW pipeline (ptr=" << m_ShadowPipeline.get() << ")";
-            cmd->BindPipeline(m_ShadowPipeline);
-
-            // Bind shadow descriptor set
-            cmd->BindDescriptorSet(m_ShadowPipeline, m_ShadowDescriptorSet[m_CurrentFrame], 0);
-
-            // Render all meshes from light's perspective (with instancing)
-            uint32 meshesRendered = 0;
-            const int instanceCount = m_EnableInstancing
-                ? (m_InstanceGridSize * m_InstanceGridSize)
-                : 1;
-
-            // Build light-space frustum for culling
-            Frustum lightFrustum = Frustum::FromViewProjection(shadowUBO.lightSpaceMatrix);
-
-            // Cull model against light frustum
-            bool modelVisible = true;
-            if (m_EnableFrustumCulling) {
-                modelVisible = lightFrustum.IntersectsSphere(
-                    m_Model->GetCenter(), m_Model->GetBoundingSphereRadius() * 1.2f);
-            }
-
-            if (modelVisible) {
-                for (const auto& mesh : m_Model->GetMeshes()) {
-                    if (mesh && mesh->IsValid()) {
-                        // Shadow pass always uses LOD0 (full geometry)
-                        cmd->BindVertexBuffer(mesh->GetVertexBuffer(), 0);
-                        cmd->BindVertexBuffer(m_InstanceBuffer, 1);
-                        cmd->BindIndexBuffer(mesh->GetIndexBuffer(0));
-                        cmd->DrawIndexed(mesh->GetIndexCount(0), instanceCount);
-                        m_Metrics.drawCalls++;
-                        meshesRendered++;
-                    }
-                }
-            }
-
-            // NOTE: Do NOT render ground plane in shadow pass!
-            // The ground plane should RECEIVE shadows, not CAST them.
-            // Rendering it here would write its depth to the shadow map and interfere
-            // with shadow calculations.
-
-            cmd->EndRendering();
-
-            // EndRendering makes the shadow map readable by the main pass on every backend
-        }
-    }
+    RenderShadowPass(cmd);
 
     // =============================================================================
     // Reflection Pass: Render scene from the reflected camera for the active mirror
@@ -2046,11 +1894,11 @@ void Application::ShutdownGPUResources() {
     }
 
     ReleaseMirrorResources();
+    ReleaseShadowResources();
 
     // Clean up pipelines
     m_ModelPipeline.reset();
     m_SkyboxPipeline.reset();
-    m_ShadowPipeline.reset();
     m_Pipeline.reset();
 
     // Clean up buffers
@@ -2062,10 +1910,6 @@ void Application::ShutdownGPUResources() {
     m_MaterialBuffers[0].reset();
     m_MaterialBuffers[1].reset();
     m_GroundPlaneMaterialBuffer.reset();
-    for (uint32 frameIndex = 0; frameIndex < 2; frameIndex++) {
-        m_ShadowUniformBuffer[frameIndex].reset();
-        m_ShadowPassUniformBuffer[frameIndex].reset();
-    }
     m_ModelPushConstantBuffer[0].reset();
     m_ModelPushConstantBuffer[1].reset();
     m_SkyboxPushConstantBuffer.reset();
@@ -2081,8 +1925,6 @@ void Application::ShutdownGPUResources() {
     m_DescriptorSet[1].reset();
     m_SkyboxDescriptorSet[0].reset();
     m_SkyboxDescriptorSet[1].reset();
-    m_ShadowDescriptorSet[0].reset();
-    m_ShadowDescriptorSet[1].reset();
     m_GroundPlaneDescriptorSet[0].reset();
     m_GroundPlaneDescriptorSet[1].reset();
 
@@ -2102,9 +1944,6 @@ void Application::ShutdownGPUResources() {
     // Clean up samplers
     m_LinearRepeatSampler.reset();
     m_CubemapSampler.reset();
-
-    // Clean up shadow map
-    m_ShadowMap.reset();
 
     // Destroy device last (after all resources that depend on it)
     m_Device.reset();
@@ -2137,6 +1976,11 @@ void Application::SwitchBackend(rhi::GraphicsAPI newAPI) {
 
     // m_CurrentModelIndex and m_AvailableModels are CPU-only — preserved through the switch
 
+    // Reloading the model below recreates the lights, so keep the shadow settings made in the UI
+    const glm::vec3 lightDirection = m_LightDirection;
+    std::vector<bool> castsShadows;
+    for (const auto& light : m_Scene->GetLights()) castsShadows.push_back(light->GetCastsShadows());
+
     // Tear down all GPU resources (WaitIdle + all resources + device)
     ShutdownGPUResources();
 
@@ -2158,6 +2002,15 @@ void Application::SwitchBackend(rhi::GraphicsAPI newAPI) {
     // Rebuild all GPU resources (device, buffers, textures, pipelines, ImGui, loads model)
     // m_CurrentModelIndex is still set to the model that was active before the switch
     InitGPUResources();
+
+    const auto& lights = m_Scene->GetLights();
+    for (size_t i = 0; i < lights.size() && i < castsShadows.size(); ++i) {
+        lights[i]->SetCastsShadows(castsShadows[i]);
+    }
+    if (DirectionalLight* light = GetMainDirectionalLight(); light && glm::length(lightDirection) > 1e-3f) {
+        m_LightDirection = lightDirection;
+        light->SetDirection(lightDirection);
+    }
 
     METAGFX_INFO << "Backend switch to " << newApiName << " complete";
 }
@@ -2631,57 +2484,7 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
 
     // ── Shadow Mapping ────────────────────────────────────────────────────────
     if (ImGui::CollapsingHeader("Shadow Mapping")) {
-        if (ImGui::Checkbox("Enable Shadows", &m_EnableShadows)) {
-            METAGFX_INFO << "Shadow enabled state changed to: " << (m_EnableShadows ? "ENABLED" : "DISABLED");
-        }
-
-        ImGui::Checkbox("Show Ground Plane", &m_ShowGroundPlane);
-
-        if (m_EnableShadows) {
-            ImGui::Spacing();
-
-            if (ImGui::SliderFloat("Shadow Bias", &m_ShadowBias, 0.0f, 0.01f, "%.5f")) {
-                // Shadow bias will be updated in the next frame's render pass
-            }
-
-            ImGui::Text("Light Direction:");
-            ImGui::SliderFloat("Light X", &m_LightDirection.x, -2.0f, 2.0f);
-            ImGui::SliderFloat("Light Y", &m_LightDirection.y, -2.0f, 2.0f);
-            ImGui::SliderFloat("Light Z", &m_LightDirection.z, -2.0f, 2.0f);
-            if (ImGui::Button("Reset Light Direction")) {
-                m_LightDirection = glm::vec3(0.5f, -1.0f, -0.3f);
-            }
-
-            ImGui::Spacing();
-
-            const char* debugModes[] = {
-                "Off",
-                "Shadow Factor",
-                "Normals",
-                "Depth & Factor",
-                "Depth Color",
-                "Shadow Grayscale",
-                "Depth vs Sample"
-            };
-            if (ImGui::Combo("Debug Mode", &m_ShadowDebugMode, debugModes, 7)) {
-                m_VisualizeShadowMap = (m_ShadowDebugMode > 0);
-            }
-
-            if (m_ShadowDebugMode == 1) {
-                ImGui::TextColored(ImVec4(1.0f, 1.0f, 0.0f, 1.0f), "  White = lit, Black = shadowed");
-            } else if (m_ShadowDebugMode == 2) {
-                ImGui::TextColored(ImVec4(1.0f, 1.0f, 0.0f, 1.0f), "  RGB = vertex normals");
-            } else if (m_ShadowDebugMode == 3) {
-                ImGui::TextColored(ImVec4(1.0f, 1.0f, 0.0f, 1.0f), "  Split: world pos | light space pos");
-            } else if (m_ShadowDebugMode == 4) {
-                ImGui::TextColored(ImVec4(1.0f, 1.0f, 0.0f, 1.0f), "  RGB = proj XY + depth");
-            } else if (m_ShadowDebugMode == 5) {
-                ImGui::TextColored(ImVec4(1.0f, 1.0f, 0.0f, 1.0f), "  Grayscale shadow factor");
-            } else if (m_ShadowDebugMode == 6) {
-                ImGui::TextColored(ImVec4(1.0f, 1.0f, 0.0f, 1.0f), "  R = depth, G = comparison result");
-            }
-
-        }
+        DrawShadowControls();
     }
 
     // Demo window toggle

@@ -9,7 +9,7 @@ MetaGFX is a backend-agnostic physically-based renderer implementing a common ab
 **Current Status**: Milestone 5.2 completed (Advanced PBRT Features). The renderer supports:
 - **Multi-Backend Rendering**: Vulkan (Windows, Linux, macOS), Metal (macOS), and WebGPU (Windows, macOS, Linux, Web)
 - Physically-Based Rendering (PBR) with Cook-Torrance BRDF
-- Real-time shadow mapping with PCF filtering from directional lights
+- Real-time shadow mapping with PCF filtering for up to 4 directional and spot lights (shadow atlas)
 - Model loading from various formats (OBJ, FBX, glTF, COLLADA)
 - **PBRT v4 scene loading**: trianglemesh, plymesh, all material types, lights, camera, object instancing, procedural shapes (sphere, disk), spot lights, infinite lights (HDR env maps), normal/roughness/metallic texture maps, mix and measured materials, TransformBegin/End
 - **HDR environment map pipeline**: PFM loader, equirectangular-to-cubemap (R16F), irradiance cubemap via Fibonacci Monte Carlo (R16F)
@@ -329,7 +329,7 @@ Key documentation files:
 - `docs/textures_and_samplers.md` - Texture loading, sampling, and material integration
 - `docs/light_system.md` - Light system design and implementation
 - `docs/pbr_rendering.md` - PBR rendering with Cook-Torrance BRDF
-- `docs/shadow_mapping.md` - Shadow mapping with PCF, Vulkan depth convention, ground plane shadows
+- `docs/shadow_mapping.md` - Shadow atlas for multiple lights, fitting, bias, PCF
 - `docs/planar_reflections.md` - Planar mirrors: reflection pass, scene mirror detection, floor mirror
 - `docs/resource_management.md` - GPU resource lifetimes, deferred deletion, and per-frame buffer double-buffering
 - `docs/imgui_integration.md` - ImGui GUI system integration and usage

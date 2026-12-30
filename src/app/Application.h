@@ -12,6 +12,7 @@
 #include "metagfx/scene/Model.h"
 #include "metagfx/scene/Scene.h"
 #include "metagfx/scene/PlanarMirror.h"
+#include "metagfx/scene/ShadowMap.h"
 #include <SDL3/SDL.h>
 #include <glm/glm.hpp>
 #ifdef METAGFX_USE_VULKAN
@@ -33,7 +34,7 @@ namespace rhi {
     class DescriptorSet;
 }
 class Material;
-class ShadowMap;
+class DirectionalLight;
 
 struct ApplicationConfig {
     std::string title = "MetaGFX";
@@ -129,7 +130,7 @@ private:
     Ref<rhi::Buffer> m_MaterialBuffers[2];  // Double buffering for material
     Ref<rhi::Buffer> m_GroundPlaneMaterialBuffer;  // Dedicated material buffer for ground plane
     Ref<rhi::Buffer> m_ShadowUniformBuffer[2];      // Shadow lookup in the model shader (per-frame)
-    Ref<rhi::Buffer> m_ShadowPassUniformBuffer[2];  // Light clip-space matrix for the depth pass (per-frame)
+    Ref<rhi::Buffer> m_ShadowPassUniformBuffer[2][ShadowMap::MAX_TILES];  // Depth pass light matrices [frame][tile]
 
     // Mirror buffers (per-frame). The reflection pass needs its own copies: buffers shared
     // with the main pass would only hold the last values written.
@@ -144,7 +145,7 @@ private:
     Ref<rhi::Buffer> m_SkyboxPushConstantBuffer;    // Push constants for skybox shader
     Ref<rhi::DescriptorSet> m_DescriptorSet[2];  // Double-buffered (frame 0/1 use different uniform buffers)
     Ref<rhi::DescriptorSet> m_SkyboxDescriptorSet[2];  // Double-buffered for skybox
-    Ref<rhi::DescriptorSet> m_ShadowDescriptorSet[2];        // Double-buffered for shadow pass
+    Ref<rhi::DescriptorSet> m_ShadowDescriptorSet[2][ShadowMap::MAX_TILES];  // Shadow pass [frame][tile]
     Ref<rhi::DescriptorSet> m_GroundPlaneDescriptorSet[2];   // Double-buffered for ground plane
     Ref<rhi::DescriptorSet> m_MirrorDescriptorSet[2];        // Double-buffered for mirror surface
 
@@ -169,6 +170,14 @@ private:
     void DrawModelMeshes(Ref<rhi::CommandBuffer> cmd, const MeshDescriptorSets& sets,
                          int instanceCount, size_t skipMesh);
     void DrawSkybox(Ref<rhi::CommandBuffer> cmd, const Ref<rhi::DescriptorSet>& descriptorSet);
+
+    // Shadows (ApplicationShadows.cpp)
+    void CreateShadowBuffers();
+    void ReleaseShadowResources();
+    void RenderShadowPass(Ref<rhi::CommandBuffer> cmd);
+    DirectionalLight* GetMainDirectionalLight() const;
+    void OnShadowSceneLoaded();
+    void DrawShadowControls();
 
     // Planar mirrors (ApplicationMirror.cpp)
     struct ActiveMirror {
@@ -213,11 +222,13 @@ private:
     // Shadow mapping
     std::unique_ptr<ShadowMap> m_ShadowMap;
     bool m_EnableShadows = true;
-    float m_ShadowBias = 0.005f;
-    bool m_VisualizeShadowMap = false;  // Debug: Show shadow map directly
-    int m_ShadowDebugMode = 0;  // 0=normal, 1=shadow factor, 2=depth coords
+    float m_ShadowBias = 0.002f;  // Fraction of the shadow bounds radius
+    ShadowBounds m_ShadowBounds;
+    int m_ShadowDebugMode = 0;  // 0 = off, 1 = shadow factor, 2 = normals, 3 = tile coordinates
+    int m_ShadowDebugTile = -1;  // Atlas tile shown by the debug modes, -1 = all
     bool m_ShowGroundPlane = true;  // Show/hide ground plane
-    glm::vec3 m_LightDirection = glm::vec3(0.5f, -1.0f, -0.3f);  // Direction for main shadow-casting light
+    glm::vec3 m_LightDirection{ 0.0f };       // UI value for the first directional light
+    glm::vec3 m_SceneLightDirection{ 0.0f };  // Its direction when the scene was loaded
 
     // Planar mirror reflections
     Ref<rhi::Texture> m_ReflectionColorTexture;  // Swap chain format and size
@@ -266,6 +277,7 @@ private:
     int               m_InstanceGridSize = 3;     // N×N grid
     float             m_InstanceSpacing  = 2.0f;
     Ref<rhi::Buffer>         m_InstanceBuffer;            // N×N mat4 transforms (sized for max instances)
+    Ref<rhi::Buffer>         m_ShadowInstanceBuffer;      // All transforms: m_InstanceBuffer only holds what the camera sees
     Ref<rhi::Buffer>         m_SingleInstanceBuffer;      // 1 identity mat4 — always bound to slot 1 for non-instanced draws
     bool                     m_InstanceBufferDirty = false;  // Recreate at start of next frame (not mid-frame)
     std::vector<glm::mat4>   m_InstanceTransforms;        // CPU-side full set of instance transforms

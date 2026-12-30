@@ -279,7 +279,7 @@ Per-milestone implementation notes and artifacts:
 3. [Material System](material_system.md) - Materials and lighting
 4. [Textures and Samplers](textures_and_samplers.md) - Texture system
 5. [Light System](light_system.md) - Dynamic lighting
-6. [Shadow Mapping](shadow_mapping.md) - PCF shadow maps
+6. [Shadow Mapping](shadow_mapping.md) - Shadow atlas for directional and spot lights, with PCF
    - [Planar Reflections](planar_reflections.md) - Scene and floor mirrors
 7. [PBR Rendering](pbr_rendering.md) - Cook-Torrance BRDF
 8. [IBL System](ibl_system.md) - Image-Based Lighting

@@ -5,6 +5,7 @@ set(APP_SOURCES
     main.cpp
     Application.cpp
     ApplicationMirror.cpp
+    ApplicationShadows.cpp
 )
 
 set(APP_HEADERS
