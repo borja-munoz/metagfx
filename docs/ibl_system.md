@@ -165,7 +165,7 @@ ImGui::SliderFloat("IBL Intensity", &m_IBLIntensity, 0.0f, 2.0f);
 ```
 
 **Default settings:**
-- `m_EnableIBL = true`
+- `m_EnableIBL = false`
 - `m_IBLIntensity = 0.05f` (very subtle)
 
 These values are passed to the shader via push constants:
@@ -178,8 +178,16 @@ struct PushConstants {
     float exposure;
     uint enableIBL;      // 0 = disabled, 1 = enabled
     float iblIntensity;  // 0.0 to 2.0 range
+    // ... shadow settings ...
+    vec4 ambientLight;   // rgb = flat ambient, used when IBL is off
 };
 ```
+
+### Sky Ambient
+
+With IBL off, surfaces get a flat ambient light: `ambientLight * albedo * ao`. It is normally 3%. If a PBRT scene has an infinite light with a `.pfm` map, it is the average color of that map times `m_SkyAmbientStrength` (default 0.5, **Sky Ambient** in the UI). This keeps interiors such as the classroom readable, where walls block the sun.
+
+`AverageEnvironmentColor()` caps very bright texels, so a sun in the map does not dominate. It is only an approximation: the light has no direction and ignores walls.
 
 ## Debugging Tips
 

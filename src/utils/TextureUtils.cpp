@@ -712,6 +712,42 @@ Ref<rhi::Texture> LoadCubemapFromEquirectangular(
     return texture;
 }
 
+glm::vec3 AverageEnvironmentColor(const HDRImageData& image) {
+    const size_t texelCount = static_cast<size_t>(image.width) * image.height;
+    if (!image.pixels || texelCount == 0 || image.channels < 3) {
+        return glm::vec3(0.0f);
+    }
+
+    auto texel = [&](size_t i) {
+        const float* p = image.pixels + i * image.channels;
+        return glm::max(glm::vec3(p[0], p[1], p[2]), glm::vec3(0.0f));
+    };
+    auto brightness = [](const glm::vec3& c) { return glm::max(c.r, glm::max(c.g, c.b)); };
+
+    std::vector<float> values(texelCount);
+    for (size_t i = 0; i < texelCount; ++i) values[i] = brightness(texel(i));
+    auto middle = values.begin() + static_cast<std::ptrdiff_t>(texelCount / 2);
+    std::nth_element(values.begin(), middle, values.end());
+    const float cap = glm::max(20.0f * *middle, 1.0f);
+
+    const bool equalArea = image.width == image.height;
+    glm::dvec3 sum(0.0);
+    double totalWeight = 0.0;
+    for (uint32 y = 0; y < image.height; ++y) {
+        // Equirectangular rows cover less of the sphere toward the poles
+        const double weight = equalArea
+            ? 1.0 : std::sin(3.14159265358979 * (y + 0.5) / image.height);
+        for (uint32 x = 0; x < image.width; ++x) {
+            glm::vec3 color = texel(static_cast<size_t>(y) * image.width + x);
+            const float b = brightness(color);
+            if (b > cap) color *= cap / b;  // Keeps the hue
+            sum += glm::dvec3(color) * weight;
+            totalWeight += weight;
+        }
+    }
+    return glm::vec3(sum / totalWeight);
+}
+
 Ref<rhi::Texture> ComputeIrradianceCubemap(
     rhi::GraphicsDevice* device,
     const HDRImageData&  equirectangular,

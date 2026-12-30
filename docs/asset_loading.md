@@ -519,6 +519,9 @@ cubemap for the skybox and an irradiance cubemap for IBL ambient lighting (see
 The skybox is automatically shown; IBL is prepared but left off by default so that the
 scene's direct lights dominate — IBL can be enabled at any time via the ImGui panel.
 
+While IBL is off, the sky's average color becomes the scene's flat ambient light, in place of
+the default 3% (see [Sky Ambient](ibl_system.md#sky-ambient)).
+
 Lights are added directly to the `Scene` object passed to `PbrtLoader::Load()`. If a
 scene is provided, `scene->ClearLights()` is called first so PBRT-defined lights replace
 the default test lights.

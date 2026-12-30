@@ -522,6 +522,8 @@ void Application::InitGPUResources() {
 void Application::LoadModel(const std::string& path) {
     METAGFX_INFO << "Loading model: " << path;
 
+    m_HasSkyAmbient = false;  // Set again below if the scene has a sky
+
     // ── PBRT v4 scene files ───────────────────────────────────────────────────
     if (path.size() > 5 && path.rfind(".pbrt") == path.size() - 5) {
         auto result = PbrtLoader::Load(m_Device.get(), path, m_Scene.get());
@@ -573,6 +575,10 @@ void Application::LoadModel(const std::string& path) {
                 if (hdr.pixels) {
                     auto cubemap    = utils::LoadCubemapFromEquirectangular(m_Device.get(), hdr, 256);
                     auto irradiance = utils::ComputeIrradianceCubemap(m_Device.get(), hdr, 32);
+                    m_SkyColor      = utils::AverageEnvironmentColor(hdr) * result.envMapScale;
+                    m_HasSkyAmbient = true;
+                    METAGFX_INFO << "Sky ambient color: (" << m_SkyColor.r << ", "
+                                 << m_SkyColor.g << ", " << m_SkyColor.b << ")";
                     utils::FreeHDRImage(hdr);
                     if (cubemap) {
                         m_EnvironmentMap = std::move(cubemap);
@@ -1531,6 +1537,8 @@ Application::ModelPushConstants Application::MakeModelPushConstants() const {
     constants.exposure        = m_Exposure;
     constants.enableIBL       = m_EnableIBL ? 1u : 0u;
     constants.iblIntensity    = m_IBLIntensity;
+    constants.ambientLight    = glm::vec4(
+        m_HasSkyAmbient ? m_SkyColor * m_SkyAmbientStrength : glm::vec3(0.03f), 0.0f);
     constants.shadowDebugMode = static_cast<uint32>(m_ShadowDebugMode);
     constants.enableShadows   = m_EnableShadows ? 1u : 0u;
     return constants;
@@ -2445,6 +2453,8 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
 
         if (m_EnableIBL) {
             ImGui::SliderFloat("IBL Intensity", &m_IBLIntensity, 0.0f, 2.0f);
+        } else if (m_HasSkyAmbient) {
+            ImGui::SliderFloat("Sky Ambient", &m_SkyAmbientStrength, 0.0f, 2.0f);
         }
     }
     ImGui::Spacing();

@@ -112,7 +112,7 @@ private:
         glm::mat4 projection;
     };
 
-    // Settings for the model shader's PushConstants block (std140, 64 bytes)
+    // Settings for the model shader's PushConstants block (std140, 80 bytes)
     struct ModelPushConstants {
         glm::vec4 cameraPosition{ 0.0f, 0.0f, 0.0f, 1.0f };
         uint32 materialFlags = 0;  // Unused, kept for alignment
@@ -122,9 +122,10 @@ private:
         uint32 shadowDebugMode = 0;
         uint32 enableShadows = 0;
         float padding[2] = { 0.0f, 0.0f };
+        glm::vec4 ambientLight{ 0.0f };  // rgb, used when IBL is off
         glm::vec4 clipPlane{ 0.0f };  // All zero = no clipping
     };
-    static_assert(sizeof(ModelPushConstants) == 64, "Must match PushConstants in model.frag");
+    static_assert(sizeof(ModelPushConstants) == 80, "Must match PushConstants in model.frag");
     
     Ref<rhi::Buffer> m_UniformBuffers[2];  // Double buffering for MVP
     Ref<rhi::Buffer> m_MaterialBuffers[2];  // Double buffering for material
@@ -304,6 +305,9 @@ private:
     // GUI parameters
     float m_Exposure = 1.0f;
     bool m_EnableIBL = false;  // Disable IBL by default for shadow visualization
+    glm::vec3 m_SkyColor{ 0.0f };  // Average color of the PBRT scene's sky
+    bool m_HasSkyAmbient = false;  // Use it as ambient light instead of the default 3%
+    float m_SkyAmbientStrength = 0.5f;  // Walls block part of the sky indoors
     float m_IBLIntensity = 0.05f;  // IBL contribution multiplier (default: very subtle)
     bool m_ShowSkybox = false;  // Hide skybox by default for shadow visualization
     float m_SkyboxLOD = 0.0f;  // Skybox mipmap LOD (0 = sharp, higher = blurred)

@@ -6,6 +6,7 @@
 #include "metagfx/core/Types.h"
 #include "metagfx/rhi/GraphicsDevice.h"
 #include "metagfx/rhi/Texture.h"
+#include <glm/glm.hpp>
 #include <string>
 
 namespace metagfx {
@@ -104,6 +105,11 @@ Ref<rhi::Texture> ComputeIrradianceCubemap(
     const HDRImageData& equirectangular,
     uint32 faceSize = 32
 );
+
+// Average color of an environment map over the whole sphere, for flat ambient lighting.
+// Very bright texels (a sun disk) are capped so they do not dominate the result.
+// Square maps are treated as PBRT v4's equal-area layout, others as equirectangular.
+glm::vec3 AverageEnvironmentColor(const HDRImageData& image);
 
 } // namespace utils
 } // namespace metagfx

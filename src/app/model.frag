@@ -74,6 +74,7 @@ layout(binding = 14) uniform PushConstants {
     float iblIntensity;  // IBL contribution multiplier
     uint shadowDebugMode;  // 0 = off, 1 = shadow factor, 2 = normals, 3 = tile coordinates
     uint enableShadows;  // 0 = disabled, 1 = enabled
+    vec4 ambientLight;  // rgb = flat ambient, used when IBL is off
     vec4 clipPlane;  // Reflection pass: discard where dot(plane, position) < 0 (all zero = off)
 } pushConstants;
 
@@ -477,8 +478,8 @@ void main() {
         // Scale by user-controlled intensity
         ambient = (diffuseIBL + specularIBL) * pushConstants.iblIntensity;
     } else {
-        // IBL disabled: use simple constant ambient lighting
-        ambient = vec3(0.03) * albedo * ao;
+        // IBL disabled: flat ambient, from the sky's average color if the scene has one
+        ambient = pushConstants.ambientLight.rgb * albedo * ao;
     }
 
     // Final color: IBL ambient + direct lighting
