@@ -6,13 +6,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 MetaGFX is a backend-agnostic physically-based renderer implementing a common abstract core with multiple graphics API backends (Vulkan, Direct3D 12, Metal, WebGPU). The project is organized around a phased roadmap with milestones tracked in `claude/metagfx_roadmap.md`.
 
-**Current Status**: Milestone 5.2 completed (Advanced PBRT Features). The renderer supports:
+**Current Status**: Milestone 5.3 completed (Multi-Light Shadows, Mirrors, Subdivision). The renderer supports:
 - **Multi-Backend Rendering**: Vulkan (Windows, Linux, macOS), Metal (macOS), and WebGPU (Windows, macOS, Linux, Web)
 - Physically-Based Rendering (PBR) with Cook-Torrance BRDF
 - Real-time shadow mapping with PCF filtering for up to 4 directional and spot lights (shadow atlas)
 - Model loading from various formats (OBJ, FBX, glTF, COLLADA)
-- **PBRT v4 scene loading**: trianglemesh, plymesh, all material types, lights, camera, object instancing, procedural shapes (sphere, disk), spot lights, infinite lights (HDR env maps), normal/roughness/metallic texture maps, mix and measured materials, TransformBegin/End
-- **HDR environment map pipeline**: PFM loader, equirectangular-to-cubemap (R16F), irradiance cubemap via Fibonacci Monte Carlo (R16F)
+- **PBRT v4 scene loading**: trianglemesh, plymesh, all material types, lights, camera, object instancing, procedural shapes (sphere, disk), Loop subdivision surfaces, spot lights, infinite lights (HDR env maps), normal/roughness/metallic texture maps, mix and measured materials, TransformBegin/End
+- Planar mirrors: flat mirrors in PBRT scenes and an optional floor mirror
+- **HDR environment map pipeline**: PFM loader, PBRT v4 equal-area and equirectangular images to skybox, irradiance and prefiltered cubemaps (R16F)
 - Full material system (albedo, roughness, metallic, emissive, normal maps)
 - Image-Based Lighting (IBL) with environment maps and cubemap skybox
 - Skybox rendering with LOD control (all 6 cubemap faces)
