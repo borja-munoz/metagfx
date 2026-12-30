@@ -169,7 +169,7 @@ ShadowUniforms ShadowMap::GetUniforms(float bias, int debugTile) const {
     for (uint32 i = 0; i < m_Tiles.size(); ++i) {
         uniforms.lightSpace[i] = m_Tiles[i].lightSpace;
         uniforms.lightIndex[i] = static_cast<int>(m_Tiles[i].lightIndex);
-        uniforms.atlasRect[i] = glm::vec4(glm::vec2(GetTileOrigin(i)), glm::vec2(m_TileSize)) /
+        uniforms.atlasRect[i] = glm::vec4(glm::vec2(GetTileOrigin(i)), glm::vec2(static_cast<float>(GetTileSize()))) /
                                 static_cast<float>(m_TileSize * TILES_PER_ROW);
     }
     return uniforms;

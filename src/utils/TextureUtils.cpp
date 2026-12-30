@@ -729,6 +729,42 @@ static glm::vec2 FibonacciSample(int i, int count) {
                      2.0f * 3.14159265358979f * std::fmod(static_cast<float>(i) / GOLDEN_RATIO, 1.0f));
 }
 
+// Direction i of N, cosine-weighted around the normal
+static glm::vec3 CosineSample(int i, int count, const glm::vec3& normal,
+                              const glm::vec3& tangent, const glm::vec3& bitangent) {
+    const glm::vec2 xi = FibonacciSample(i, count);
+    const float cosTheta = std::sqrt(1.0f - xi.x), sinTheta = std::sqrt(xi.x);
+    return sinTheta * std::cos(xi.y) * tangent + sinTheta * std::sin(xi.y) * bitangent + cosTheta * normal;
+}
+
+// The environment as a light source. Sky images are often black below the horizon, which
+// would leave surfaces facing down unlit, so the ground reflects part of the sky's light.
+class LightingEnvironment {
+public:
+    LightingEnvironment(const HDRImageData& image, const glm::mat3& worldToLight)
+        : m_Image(image), m_WorldToLight(worldToLight) {
+        constexpr float GROUND_ALBEDO = 0.3f;
+        constexpr int SAMPLES = 1024;
+        const glm::vec3 up(0.0f, 1.0f, 0.0f);
+        glm::vec3 tangent, bitangent, sum(0.0f);
+        BuildTangentFrame(up, tangent, bitangent);
+        for (int i = 0; i < SAMPLES; ++i) {
+            sum += SampleEnvironment(image, worldToLight, CosineSample(i, SAMPLES, up, tangent, bitangent));
+        }
+        m_GroundRadiance = GROUND_ALBEDO * sum / static_cast<float>(SAMPLES);
+    }
+
+    glm::vec3 Sample(const glm::vec3& dir) const {
+        const glm::vec3 color = SampleEnvironment(m_Image, m_WorldToLight, dir);
+        return dir.y < 0.0f ? glm::max(color, m_GroundRadiance) : color;
+    }
+
+private:
+    const HDRImageData& m_Image;
+    glm::mat3 m_WorldToLight;
+    glm::vec3 m_GroundRadiance;
+};
+
 // Fills an RGBA16F cubemap by calling evaluate(direction, mip) for every texel
 template <typename Evaluate>
 static Ref<rhi::Texture> BuildCubemap(rhi::GraphicsDevice* device, uint32 faceSize, uint32 mipLevels,
@@ -789,6 +825,7 @@ Ref<rhi::Texture> ComputeIrradianceCubemap(rhi::GraphicsDevice* device, const HD
                                            const glm::mat3& worldToLight, uint32 faceSize) {
     if (!IsValidEnvironment(image)) return nullptr;
     constexpr int SAMPLES = 128;
+    const LightingEnvironment environment(image, worldToLight);
 
     return BuildCubemap(device, faceSize, 1, "IrradianceCubemap",
         [&](const glm::vec3& normal, uint32) {
@@ -797,12 +834,7 @@ Ref<rhi::Texture> ComputeIrradianceCubemap(rhi::GraphicsDevice* device, const HD
 
             glm::vec3 sum(0.0f);
             for (int i = 0; i < SAMPLES; ++i) {
-                // Cosine-weighted, so every sample counts the same
-                const glm::vec2 xi = FibonacciSample(i, SAMPLES);
-                const float cosTheta = std::sqrt(1.0f - xi.x), sinTheta = std::sqrt(xi.x);
-                sum += SampleEnvironment(image, worldToLight,
-                    sinTheta * std::cos(xi.y) * tangent + sinTheta * std::sin(xi.y) * bitangent +
-                    cosTheta * normal);
+                sum += environment.Sample(CosineSample(i, SAMPLES, normal, tangent, bitangent));
             }
             return sum * (3.14159265358979f / static_cast<float>(SAMPLES));
         });
@@ -813,10 +845,11 @@ Ref<rhi::Texture> ComputePrefilteredCubemap(rhi::GraphicsDevice* device, const H
     if (!IsValidEnvironment(image)) return nullptr;
     constexpr int SAMPLES = 128;
     constexpr uint32 MIP_LEVELS = 6;
+    const LightingEnvironment environment(image, worldToLight);
 
     return BuildCubemap(device, faceSize, MIP_LEVELS, "PrefilteredCubemap",
         [&](const glm::vec3& normal, uint32 mip) {
-            if (mip == 0) return SampleEnvironment(image, worldToLight, normal);
+            if (mip == 0) return environment.Sample(normal);
 
             const float roughness = static_cast<float>(mip) / static_cast<float>(MIP_LEVELS - 1);
             const float a2 = roughness * roughness * roughness * roughness;
@@ -835,7 +868,7 @@ Ref<rhi::Texture> ComputePrefilteredCubemap(rhi::GraphicsDevice* device, const H
                 const glm::vec3 light = 2.0f * cosTheta * halfway - normal;
                 const float weight = glm::dot(normal, light);
                 if (weight > 0.0f) {
-                    sum += SampleEnvironment(image, worldToLight, light) * weight;
+                    sum += environment.Sample(light) * weight;
                     totalWeight += weight;
                 }
             }

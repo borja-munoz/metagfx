@@ -106,7 +106,7 @@ struct PushConstants {
 
 **IBL Parameters**:
 - `enableIBL` - Toggle Image-Based Lighting on/off
-- `iblIntensity` - Scale IBL contribution (default: 0.05 for subtle effect)
+- `iblIntensity` - Scale IBL contribution (default: 0.5)
 
 The shader conditionally samples textures based on these flags.
 

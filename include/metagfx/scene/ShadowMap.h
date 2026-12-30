@@ -38,7 +38,8 @@ struct ShadowUniforms {
 };
 static_assert(sizeof(ShadowUniforms) == 352, "Must match ShadowUBO in model.frag");
 
-// Depth atlas shared by up to four shadow-casting lights, one tile each.
+// Depth atlas shared by up to four shadow-casting lights, one tile each. A single light gets
+// the whole atlas.
 // Directional and spot lights are supported; point lights would need six views.
 class ShadowMap {
 public:
@@ -63,7 +64,7 @@ public:
 
     // Pixel rectangle of a tile, for the depth pass viewport
     glm::uvec2 GetTileOrigin(uint32 tile) const;
-    uint32 GetTileSize() const { return m_TileSize; }
+    uint32 GetTileSize() const { return m_Tiles.size() == 1 ? m_TileSize * TILES_PER_ROW : m_TileSize; }
 
     // World space -> clip space for rendering the depth pass. Flips Y on backends whose
     // NDC points up, so a tile's contents match Vulkan's.
@@ -78,7 +79,7 @@ private:
     Ref<rhi::GraphicsDevice> m_Device;
     Ref<rhi::Texture> m_DepthTexture;
     Ref<rhi::Sampler> m_Sampler;  // Comparison sampler for PCF
-    uint32 m_TileSize;
+    uint32 m_TileSize;  // With more than one light
     std::vector<Tile> m_Tiles;
 };
 

@@ -1006,20 +1006,26 @@ void PbrtParser::BuildTriangleMesh(const ParamMap& params) {
 
     // ── Flat normals fallback ─────────────────────────────────────────────────
     if (!normFloats || normFloats->empty()) {
-        // Compute per-face normals and assign to each vertex
+        // Every triangle gets its own vertices: a shared vertex can only hold one normal
+        std::vector<Vertex> flatVertices;
+        flatVertices.reserve(indices.size());
         for (size_t i = 0; i + 2 < indices.size(); i += 3) {
-            uint32_t i0 = indices[i + 0];
-            uint32_t i1 = indices[i + 1];
-            uint32_t i2 = indices[i + 2];
-            if (i0 >= vertices.size() || i1 >= vertices.size() || i2 >= vertices.size())
+            if (indices[i] >= vertices.size() || indices[i + 1] >= vertices.size() ||
+                indices[i + 2] >= vertices.size())
                 continue;
-            glm::vec3 e1 = vertices[i1].position - vertices[i0].position;
-            glm::vec3 e2 = vertices[i2].position - vertices[i0].position;
-            glm::vec3 n  = glm::normalize(glm::cross(e1, e2));
-            vertices[i0].normal = n;
-            vertices[i1].normal = n;
-            vertices[i2].normal = n;
+            Vertex corners[3] = { vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]] };
+            const glm::vec3 cross = glm::cross(corners[1].position - corners[0].position,
+                                               corners[2].position - corners[0].position);
+            const float length = glm::length(cross);
+            if (length <= 0.0f) continue;  // Degenerate triangle
+            for (Vertex& corner : corners) {
+                corner.normal = cross / length;
+                flatVertices.push_back(corner);
+            }
         }
+        vertices = std::move(flatVertices);
+        indices.resize(vertices.size());
+        for (size_t i = 0; i < indices.size(); ++i) indices[i] = static_cast<uint32_t>(i);
     }
 
     // ── ReverseOrientation ────────────────────────────────────────────────────
@@ -1170,7 +1176,7 @@ void PbrtParser::BuildPlyMesh(const ParamMap& params) {
     Assimp::Importer importer;
     const aiScene* aiScene = importer.ReadFile(fullPath,
         aiProcess_Triangulate |
-        aiProcess_GenSmoothNormals |
+        aiProcess_GenNormals |  // PBRT shades meshes without normals flat
         aiProcess_CalcTangentSpace |
         aiProcess_JoinIdenticalVertices);
 

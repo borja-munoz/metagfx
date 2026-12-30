@@ -37,6 +37,7 @@ namespace rhi {
 class Material;
 class DirectionalLight;
 struct PbrtLoadResult;
+struct PbrtCameraParams;
 
 struct ApplicationConfig {
     std::string title = "MetaGFX";
@@ -178,6 +179,8 @@ private:
     void RestoreDefaultEnvironment();
     void EnterPbrtView();
     void LeavePbrtView();
+    void ApplyPbrtCamera(const PbrtCameraParams& camera);
+    void RestoreCameraLens();
     void LoadPbrtEnvironment(const PbrtLoadResult& scene);
 
     // Shadows (ApplicationShadows.cpp)
@@ -244,6 +247,10 @@ private:
         bool groundPlane, skybox;
     };
     std::optional<ViewSettings> m_ViewBeforePbrt;  // Set while a PBRT scene is loaded
+    struct CameraLens {
+        float fov, nearPlane, farPlane;
+    };
+    std::optional<CameraLens> m_LensBeforePbrt;  // Set while a PBRT scene's own camera is in use
     glm::vec3 m_LightDirection{ 0.0f };       // UI value for the first directional light
     glm::vec3 m_SceneLightDirection{ 0.0f };  // Its direction when the scene was loaded
 
@@ -324,7 +331,7 @@ private:
     glm::vec3 m_SkyColor{ 0.0f };  // Average color of the PBRT scene's sky
     bool m_HasSkyAmbient = false;  // Use it as ambient light instead of the default 3%
     float m_SkyAmbientStrength = 0.5f;  // Walls block part of the sky indoors
-    float m_IBLIntensity = 0.05f;  // IBL contribution multiplier (default: very subtle)
+    float m_IBLIntensity = 0.5f;  // Same default as the sky ambient, so toggling IBL keeps the brightness
     bool m_ShowSkybox = false;  // Hide skybox by default for shadow visualization
     float m_SkyboxLOD = 0.0f;  // Skybox mipmap LOD (0 = sharp, higher = blurred)
     bool m_ShowDemoWindow = false;

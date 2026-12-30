@@ -524,6 +524,7 @@ void Application::LoadModel(const std::string& path) {
     METAGFX_INFO << "Loading model: " << path;
 
     RestoreDefaultEnvironment();
+    RestoreCameraLens();
 
     // ── PBRT v4 scene files ───────────────────────────────────────────────────
     if (path.size() > 5 && path.rfind(".pbrt") == path.size() - 5) {
@@ -539,15 +540,7 @@ void Application::LoadModel(const std::string& path) {
 
         // Apply PBRT camera if defined; otherwise frame the bounding box normally
         if (result.camera.defined) {
-            float aspect  = static_cast<float>(m_Config.width) / static_cast<float>(m_Config.height);
-            float eyeDist = glm::length(result.camera.eye - result.camera.look);
-            float farPlane = eyeDist * 100.0f;
-            m_Camera->SetPerspective(result.camera.fov, aspect, 0.1f, farPlane);
-            // Orbit around the model center so the user can orbit freely around the scene
-            glm::vec3 orbitCenter = m_Model->GetCenter();
-            m_Camera->SetPosition(result.camera.eye);
-            m_Camera->LookAt(orbitCenter, result.camera.up);
-            m_Camera->SetOrbitTarget(orbitCenter);
+            ApplyPbrtCamera(result.camera);
         } else {
             glm::vec3 center = m_Model->GetCenter();
             glm::vec3 size   = m_Model->GetSize();
