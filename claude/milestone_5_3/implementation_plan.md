@@ -1,6 +1,6 @@
 # Milestone 5.3: Multi-Light Shadows, Mirrors, Subdivision – Implementation Plan
 
-**Status**: Approved. Phase 0 implemented, awaiting rendering validation
+**Status**: Phases 0 and 1 complete. Phase 2 next
 
 ## Context
 
@@ -60,8 +60,9 @@ Smallest and most isolated feature, so it lands first.
 1. **Parameter name**: PBRT v4 uses `"integer levels"` (default 3). The parser reads `nlevels` (default 2). Read `levels`, falling back to `nlevels` for older files.
 2. **Validation**: reject index counts that are not a multiple of 3 and indices outside `P`. Both currently risk out-of-bounds access.
 3. **Level cap**: triangle count grows by 4 per level. Clamp to 6 and log a warning.
-4. **Cleanup**: include `<algorithm>` for `std::min`/`std::max`.
-5. **Test scenes**: `contemporary-bathroom` already uses `loopsubdiv` for the bathtub and its water, both at `levels` 2 (the same as the current fallback, which hides the parameter bug). Also add `assets/scenes/milestone53-subdiv.pbrt` with a closed cage (cube), an open cage (boundary rules), and the same cage at levels 0, 1 and 3. Add it to the scene list in `Application.cpp`.
+4. **Normals**: calculate them once after the last level, including at level 0, which kept a placeholder normal before.
+5. **Cleanup**: include `<algorithm>` for `std::min`/`std::max`.
+6. **Test scenes**: `contemporary-bathroom` already uses `loopsubdiv` for the bathtub and its water, both at `levels` 2 (the same as the current fallback, which hides the parameter bug). Also add `assets/scenes/milestone53-subdiv.pbrt` with a closed cage (cube), an open cage (boundary rules), and the same cage at levels 0, 1 and 3. Add it to the scene list in `Application.cpp`.
 
 **Known limitation**: PBRT also projects vertices onto the limit surface and computes limit normals. We keep area-weighted normals, so silhouettes differ slightly at low levels. Meshes that duplicate vertices along UV seams will crack at the seam.
 

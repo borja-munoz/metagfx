@@ -126,6 +126,7 @@ void Application::Init() {
         "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/cornell-box/scene-v4.pbrt",
         "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/contemporary-bathroom/contemporary-bathroom.pbrt",
         "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/milestone52-test.pbrt",
+        "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/milestone53-subdiv.pbrt",
         "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/classroom/scene-v4.pbrt"
     };
     m_CurrentModelIndex = 4;  // Default: Cornell Box
@@ -2618,6 +2619,7 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
     // ── Rendering Controls ────────────────────────────────────────────────────
     if (ImGui::CollapsingHeader("Rendering Controls", ImGuiTreeNodeFlags_DefaultOpen)) {
         // Model selection
+        // Must match the order of m_AvailableModels (see Init)
         const char* modelNames[] = {
             "Antique Camera",
             "Bunny",
@@ -2627,6 +2629,7 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
             "Cornell Box Bitterli",
             "Contemporary Bathroom",
             "Milestone 5.2 Test",
+            "Milestone 5.3 Subdivision (PBRT)",
             "Classroom"
         };
         int currentModel = m_CurrentModelIndex;

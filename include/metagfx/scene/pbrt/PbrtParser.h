@@ -69,7 +69,7 @@ struct PbrtParseResult {
  *  - Material / MakeNamedMaterial / NamedMaterial
  *  - Texture "name" "spectrum"|"float" "imagemap" (albedo, normal, roughness, metallic)
  *  - Texture "name" "float"|"spectrum" "scale" (pass-through for color; skip for float/bump)
- *  - Shape "trianglemesh" + Shape "plymesh" + Shape "sphere" + Shape "disk"
+ *  - Shape "trianglemesh" + Shape "plymesh" + Shape "sphere" + Shape "disk" + Shape "loopsubdiv"
  *  - LightSource "distant" + LightSource "point" + LightSource "spot" + LightSource "infinite"
  *  - AreaLightSource "diffuse" (emissive proxy point lights)
  *  - ObjectBegin / ObjectEnd / ObjectInstance (geometry instancing)
@@ -151,6 +151,7 @@ private:
     void HandleLightSource(const std::string& typeStr, const ParamMap& params);
 
     void BuildTriangleMesh(const ParamMap& params);
+    void BuildLoopSubdiv(const ParamMap& params);
     void BuildPlyMesh(const ParamMap& params);
     void BuildSphere(const ParamMap& params);
     void BuildDisk(const ParamMap& params);

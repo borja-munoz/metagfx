@@ -314,6 +314,7 @@ pops back to the parent file transparently.
 | `Shape "plymesh"` | Load external `.ply` via Assimp |
 | `Shape "sphere"` | Generate UV sphere triangle mesh |
 | `Shape "disk"` | Generate circular fan triangle mesh |
+| `Shape "loopsubdiv"` | Subdivide a control cage with Loop's scheme |
 | `LightSource "distant"` | Add `DirectionalLight` to result |
 | `LightSource "point"` | Add `PointLight` to result |
 | `LightSource "spot"` | Add `SpotLight` to result |
@@ -558,6 +559,20 @@ Shape "disk"  "float radius" [ 1.0 ]  "float height" [ 0.0 ]
 A circular triangle fan with 64 sectors. The disk is centred at `(0, height, 0)` with
 the normal pointing up (+Y). The CTM is baked in.
 
+#### Loop subdivision
+
+```
+Shape "loopsubdiv"  "integer levels" [ 3 ]  "integer indices" [ ... ]  "point3 P" [ ... ]
+```
+
+`LoopSubdivision` splits each triangle of the control cage into 4 per level, on the CPU, and
+handles open boundaries. `levels` defaults to 3 (`nlevels` is accepted for older files) and is
+clamped to 6. Shapes with out-of-range indices or incomplete triangles are skipped with a warning.
+
+Differences from PBRT: vertices are not projected onto the limit surface, and normals are
+area-weighted averages, so silhouettes differ slightly at low levels. Cages that duplicate
+vertices along a seam will crack there.
+
 ### Object instancing
 
 `ObjectBegin` / `ObjectEnd` define a named object template; `ObjectInstance` stamps copies
@@ -593,7 +608,6 @@ mesh definitions.
 ### Remaining limitations
 
 - Procedural textures (`"checkerboard"`, `"fbm"`, `"windy"`, etc.) — not supported
-- `Shape "loopsubdiv"` (Loop subdivision surfaces) — not supported
 - Spectral rendering — colours approximated as RGB
 - Bump mapping / displacement — parsed but not rendered in the rasteriser
 
