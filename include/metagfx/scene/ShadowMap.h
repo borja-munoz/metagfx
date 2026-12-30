@@ -29,7 +29,13 @@ public:
     Ref<rhi::Texture> GetDepthTexture() const { return m_DepthTexture; }
     Ref<rhi::Framebuffer> GetFramebuffer() const { return m_Framebuffer; }
     Ref<rhi::Sampler> GetSampler() const { return m_Sampler; }
+
+    // World space -> shadow map lookup. uv = ndc.xy * 0.5 + 0.5 on every backend.
     const glm::mat4& GetLightSpaceMatrix() const { return m_LightSpaceMatrix; }
+
+    // World space -> clip space for rendering the depth pass. Flips Y on backends whose
+    // NDC points up, so the map's contents (and triangle winding) match Vulkan's.
+    glm::mat4 GetDepthPassMatrix() const;
 
 private:
     Ref<rhi::GraphicsDevice> m_Device;

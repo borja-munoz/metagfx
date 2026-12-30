@@ -206,7 +206,10 @@ void Application::InitGPUResources() {
     shadowBufferDesc.size = sizeof(ShadowUBO);
     shadowBufferDesc.usage = BufferUsage::Uniform;
     shadowBufferDesc.memoryUsage = MemoryUsage::CPUToGPU;
-    m_ShadowUniformBuffer = m_Device->CreateBuffer(shadowBufferDesc);
+    for (uint32 frameIndex = 0; frameIndex < 2; frameIndex++) {
+        m_ShadowUniformBuffer[frameIndex] = m_Device->CreateBuffer(shadowBufferDesc);
+        m_ShadowPassUniformBuffer[frameIndex] = m_Device->CreateBuffer(shadowBufferDesc);
+    }
 
     // Create push constant buffers (for WebGPU compatibility)
     // Model push constants: cameraPosition (vec4) + materialFlags (uint) + exposure (float) + enableIBL (uint) + iblIntensity (float) + shadowDebugMode (uint) + enableShadows (uint)
@@ -428,7 +431,7 @@ void Application::InitGPUResources() {
             { BINDING(m_Config.graphicsAPI, ModelBindings::BRDF_LUT), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_BRDF_LUT, m_LinearRepeatSampler },  // BRDF LUT
             { BINDING(m_Config.graphicsAPI, ModelBindings::EMISSIVE), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultBlackTexture, m_LinearRepeatSampler },  // Emissive
             { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOWMAP), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_ShadowMap->GetDepthTexture(), m_ShadowMap->GetSampler() },  // Shadow map
-            { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOW_UBO), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_ShadowUniformBuffer, nullptr, nullptr },  // Shadow UBO
+            { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOW_UBO), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_ShadowUniformBuffer[frameIndex], nullptr, nullptr },  // Shadow UBO
             { BINDING(m_Config.graphicsAPI, ModelBindings::PUSH_CONSTANTS), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_ModelPushConstantBuffer[frameIndex], nullptr, nullptr }  // Push constants (double-buffered per frame)
         };
 
@@ -455,7 +458,7 @@ void Application::InitGPUResources() {
             { BINDING(m_Config.graphicsAPI, ModelBindings::BRDF_LUT), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_BRDF_LUT, m_LinearRepeatSampler },  // BRDF LUT
             { BINDING(m_Config.graphicsAPI, ModelBindings::EMISSIVE), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultBlackTexture, m_LinearRepeatSampler },  // Emissive
             { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOWMAP), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_ShadowMap->GetDepthTexture(), m_ShadowMap->GetSampler() },  // Shadow map
-            { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOW_UBO), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_ShadowUniformBuffer, nullptr, nullptr },  // Shadow UBO
+            { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOW_UBO), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_ShadowUniformBuffer[frameIndex], nullptr, nullptr },  // Shadow UBO
             { BINDING(m_Config.graphicsAPI, ModelBindings::PUSH_CONSTANTS), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_ModelPushConstantBuffer[frameIndex], nullptr, nullptr }  // Push constants (double-buffered per frame)
         };
 
@@ -465,15 +468,15 @@ void Application::InitGPUResources() {
         m_GroundPlaneDescriptorSet[frameIndex] = m_Device->CreateDescriptorSet(groundPlaneDescriptorSetDesc);
     }
 
-    // Create shadow descriptor set (for shadow pass rendering)
-    std::vector<DescriptorBindingDesc> shadowBindings = {
-        { ShadowBindings::SHADOW_UBO, DescriptorType::UniformBuffer, ShaderStage::Vertex, m_ShadowUniformBuffer, nullptr, nullptr }  // Shadow UBO
-    };
-
-    rhi::DescriptorSetDesc shadowDescriptorSetDesc;
-    shadowDescriptorSetDesc.bindings = shadowBindings;
-    shadowDescriptorSetDesc.debugName = "ShadowDescriptorSet";
-    m_ShadowDescriptorSet = m_Device->CreateDescriptorSet(shadowDescriptorSetDesc);
+    // Create shadow descriptor sets (for shadow pass rendering, double buffered)
+    for (uint32 frameIndex = 0; frameIndex < 2; frameIndex++) {
+        rhi::DescriptorSetDesc shadowDescriptorSetDesc;
+        shadowDescriptorSetDesc.bindings = {
+            { ShadowBindings::SHADOW_UBO, DescriptorType::UniformBuffer, ShaderStage::Vertex, m_ShadowPassUniformBuffer[frameIndex], nullptr, nullptr }
+        };
+        shadowDescriptorSetDesc.debugName = "ShadowDescriptorSet";
+        m_ShadowDescriptorSet[frameIndex] = m_Device->CreateDescriptorSet(shadowDescriptorSetDesc);
+    }
 
     // Create skybox descriptor sets (double buffered)
     // Use BINDING() macro to get correct binding numbers per backend
@@ -506,7 +509,7 @@ void Application::InitGPUResources() {
     CreateSkyboxPipeline();
 
     // Create shadow pipeline with shadow descriptor set layout
-    m_Device->SetActiveDescriptorSetLayout(m_ShadowDescriptorSet);
+    m_Device->SetActiveDescriptorSetLayout(m_ShadowDescriptorSet[0]);
     CreateShadowPipeline();
 
     // Restore main descriptor set layout (use frame 0)
@@ -818,7 +821,7 @@ void Application::CreateMeshDescriptorSets() {
                 { BINDING(api, ModelBindings::BRDF_LUT),      rhi::DescriptorType::SampledTexture, rhi::ShaderStage::Fragment, nullptr,                                m_BRDF_LUT,                                   m_LinearRepeatSampler  },
                 { BINDING(api, ModelBindings::EMISSIVE),      rhi::DescriptorType::SampledTexture, rhi::ShaderStage::Fragment, nullptr,                                emissiveMap ? emissiveMap : m_DefaultBlackTexture, m_LinearRepeatSampler },
                 { BINDING(api, ModelBindings::SHADOWMAP),     rhi::DescriptorType::SampledTexture, rhi::ShaderStage::Fragment, nullptr,                                m_ShadowMap->GetDepthTexture(),               m_ShadowMap->GetSampler() },
-                { BINDING(api, ModelBindings::SHADOW_UBO),    rhi::DescriptorType::UniformBuffer,  rhi::ShaderStage::Fragment, m_ShadowUniformBuffer,                  nullptr,                                      nullptr                },
+                { BINDING(api, ModelBindings::SHADOW_UBO),    rhi::DescriptorType::UniformBuffer,  rhi::ShaderStage::Fragment, m_ShadowUniformBuffer[frame],           nullptr,                                      nullptr                },
                 { BINDING(api, ModelBindings::PUSH_CONSTANTS),rhi::DescriptorType::UniformBuffer,  rhi::ShaderStage::Fragment, m_ModelPushConstantBuffer[frame],        nullptr,                                      nullptr                },
             };
             rhi::DescriptorSetDesc desc{};
@@ -1243,7 +1246,8 @@ void Application::CreateShadowPipeline() {
     pipelineDesc.depthStencil.depthTestEnable = true;
     pipelineDesc.depthStencil.depthWriteEnable = true;
     pipelineDesc.depthStencil.depthCompareOp = CompareOp::Less;  // Standard: closer fragments win
-    pipelineDesc.descriptorSetLayout = m_ShadowDescriptorSet;  // WebGPU requires explicit pipeline layout
+    pipelineDesc.depthOnly = true;  // The shadow pass has no color attachment
+    pipelineDesc.descriptorSetLayout = m_ShadowDescriptorSet[0];  // WebGPU requires explicit pipeline layout
 
     m_ShadowPipeline = m_Device->CreateGraphicsPipeline(pipelineDesc);
 
@@ -1705,7 +1709,12 @@ void Application::Render() {
                 loggedMatrix = true;
             }
 
-            m_ShadowUniformBuffer->CopyData(&shadowUBO, sizeof(shadowUBO));
+            m_ShadowUniformBuffer[m_CurrentFrame]->CopyData(&shadowUBO, sizeof(shadowUBO));
+
+            // The depth pass uses its own buffer: its matrix follows the backend's clip space
+            ShadowUBO shadowPassUBO = shadowUBO;
+            shadowPassUBO.lightSpaceMatrix = m_ShadowMap->GetDepthPassMatrix();
+            m_ShadowPassUniformBuffer[m_CurrentFrame]->CopyData(&shadowPassUBO, sizeof(shadowPassUBO));
 
             // Begin shadow rendering pass (depth-only)
             // Note: BeginRendering will handle layout transitions via the render pass
@@ -1733,7 +1742,7 @@ void Application::Render() {
             cmd->BindPipeline(m_ShadowPipeline);
 
             // Bind shadow descriptor set
-            cmd->BindDescriptorSet(m_ShadowPipeline, m_ShadowDescriptorSet, 0);
+            cmd->BindDescriptorSet(m_ShadowPipeline, m_ShadowDescriptorSet[m_CurrentFrame], 0);
 
             // Render all meshes from light's perspective (with instancing)
             uint32 meshesRendered = 0;
@@ -1772,34 +1781,7 @@ void Application::Render() {
 
             cmd->EndRendering();
 
-            // Add pipeline barrier to ensure shadow map writes complete before sampling
-#ifdef METAGFX_USE_VULKAN
-            // Only execute Vulkan barrier if Vulkan is the active backend
-            if (m_Device->GetDeviceInfo().api == GraphicsAPI::Vulkan) {
-                auto vkCmd = std::static_pointer_cast<VulkanCommandBuffer>(cmd);
-                auto vkShadowTexture = std::static_pointer_cast<VulkanTexture>(m_ShadowMap->GetDepthTexture());
-                VkImageMemoryBarrier shadowBarrier{};
-                shadowBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-                shadowBarrier.oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-                shadowBarrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                shadowBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                shadowBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                shadowBarrier.image = vkShadowTexture->GetImage();
-                shadowBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-                shadowBarrier.subresourceRange.baseMipLevel = 0;
-                shadowBarrier.subresourceRange.levelCount = 1;
-                shadowBarrier.subresourceRange.baseArrayLayer = 0;
-                shadowBarrier.subresourceRange.layerCount = 1;
-                shadowBarrier.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-                shadowBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-
-                vkCmdPipelineBarrier(vkCmd->GetHandle(),
-                                    VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-                                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                                    0, 0, nullptr, 0, nullptr, 1, &shadowBarrier);
-            }
-#endif
-            // Note: Metal handles image layout transitions automatically
+            // EndRendering makes the shadow map readable by the main pass on every backend
         }
     }
 
@@ -2189,7 +2171,10 @@ void Application::ShutdownGPUResources() {
     m_MaterialBuffers[0].reset();
     m_MaterialBuffers[1].reset();
     m_GroundPlaneMaterialBuffer.reset();
-    m_ShadowUniformBuffer.reset();
+    for (uint32 frameIndex = 0; frameIndex < 2; frameIndex++) {
+        m_ShadowUniformBuffer[frameIndex].reset();
+        m_ShadowPassUniformBuffer[frameIndex].reset();
+    }
     m_ModelPushConstantBuffer[0].reset();
     m_ModelPushConstantBuffer[1].reset();
     m_SkyboxPushConstantBuffer.reset();
@@ -2205,7 +2190,8 @@ void Application::ShutdownGPUResources() {
     m_DescriptorSet[1].reset();
     m_SkyboxDescriptorSet[0].reset();
     m_SkyboxDescriptorSet[1].reset();
-    m_ShadowDescriptorSet.reset();
+    m_ShadowDescriptorSet[0].reset();
+    m_ShadowDescriptorSet[1].reset();
     m_GroundPlaneDescriptorSet[0].reset();
     m_GroundPlaneDescriptorSet[1].reset();
 

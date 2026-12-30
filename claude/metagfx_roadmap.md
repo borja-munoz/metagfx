@@ -297,6 +297,20 @@ Define abstract interfaces for:
 
 ---
 
+### Milestone 5.3: Multi-Light Shadows, Mirrors, Subdivision
+**Goal**: Close the main visual gaps in rasterized PBRT scenes
+
+- **Foundations**: consistent shadow map orientation across APIs, offscreen and depth-only render passes on Vulkan
+- **Loop subdivision**: PBRT `loopsubdiv` shape
+- **Planar mirror**: offscreen reflection pass, for flat mirrors in PBRT scenes and an optional floor mirror
+- **Multi-light shadows**: up to 4 directional and spot lights
+
+**Deliverable**: Matching shadows and reflections on Vulkan, Metal and WebGPU
+
+See `claude/milestone_5_3/implementation_plan.md` for the detailed plan.
+
+---
+
 ## PHASE 6: Hardware Ray Tracing and Hybrid Rendering
 
 ### Milestone 6.1: BVH (Bounding Volume Hierarchy)
@@ -716,15 +730,17 @@ This means:
 - **Shadow mapping** with PCF filtering
 - **Deliverable**: Full rasterization renderer (60-144 FPS)
 
-### Phase 4: Multi-API Support (Milestones 4.1-4.3)
+### Phase 4: Multi-API Support (Milestones 4.1-4.3) ✅ COMPLETED
 - Metal, WebGPU backends
 - Rendering optimizations (culling, LOD, instancing)
 - Cross-platform validation
 
-### Phase 5: PBRT Parser (Milestones 5.1-5.2)
+### Phase 5: PBRT Parser (Milestones 5.1-5.3)
 - Scene file format support
 - Advanced material and geometry types
+- Multi-light shadows, planar mirrors, Loop subdivision
 - Production-ready asset pipeline
+- **Current Status**: 5.1 and 5.2 complete, 5.3 in progress
 
 ### Phase 6: Hybrid Mode (Milestones 6.1-6.3)
 - CPU BVH and GPU acceleration structures
@@ -748,4 +764,4 @@ This means:
 - Production pipeline (asset management, denoising, editor)
 - Final optimization and documentation
 
-**Current Focus**: Milestone 4.1 - Metal Implementation
+**Current Focus**: Milestone 5.3 - Multi-Light Shadows, Mirrors, Subdivision

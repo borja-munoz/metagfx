@@ -40,7 +40,8 @@ VulkanDevice::VulkanDevice(SDL_Window* window) : m_Window(window) {
 
 VulkanDevice::~VulkanDevice() {
     WaitIdle();
-    
+
+    m_SubmittedCommandBuffers.clear();
     m_SwapChain.reset();
     
     if (m_CommandPool != VK_NULL_HANDLE) {
@@ -263,15 +264,20 @@ Ref<Pipeline> VulkanDevice::CreateGraphicsPipeline(const PipelineDesc& desc) {
     depthAttachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
     VkAttachmentReference depthAttachmentRef{};
-    depthAttachmentRef.attachment = 1;
+    depthAttachmentRef.attachment = desc.depthOnly ? 0 : 1;
     depthAttachmentRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
-    std::vector<VkAttachmentDescription> attachments = { colorAttachment, depthAttachment };
+    // Must match the render pass that VulkanCommandBuffer::BeginRendering creates
+    std::vector<VkAttachmentDescription> attachments;
+    if (!desc.depthOnly) {
+        attachments.push_back(colorAttachment);
+    }
+    attachments.push_back(depthAttachment);
 
     VkSubpassDescription subpass{};
     subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-    subpass.colorAttachmentCount = 1;
-    subpass.pColorAttachments = &colorAttachmentRef;
+    subpass.colorAttachmentCount = desc.depthOnly ? 0 : 1;
+    subpass.pColorAttachments = desc.depthOnly ? nullptr : &colorAttachmentRef;
     subpass.pDepthStencilAttachment = &depthAttachmentRef;
 
     VkRenderPassCreateInfo renderPassInfo{};
@@ -286,7 +292,12 @@ Ref<Pipeline> VulkanDevice::CreateGraphicsPipeline(const PipelineDesc& desc) {
     
     // Create pipeline with descriptor set layout
     // Note: m_DescriptorSetLayout should be set by the application before creating the pipeline
-    return CreateRef<VulkanPipeline>(m_Context, desc, renderPass, m_DescriptorSetLayout);
+    auto pipeline = CreateRef<VulkanPipeline>(m_Context, desc, renderPass, m_DescriptorSetLayout);
+
+    // Only needed to describe attachment compatibility during pipeline creation
+    vkDestroyRenderPass(m_Context.device, renderPass, nullptr);
+
+    return pipeline;
 }
 
 Ref<CommandBuffer> VulkanDevice::CreateCommandBuffer() {
@@ -321,6 +332,12 @@ void VulkanDevice::SubmitCommandBuffer(Ref<CommandBuffer> commandBuffer) {
     if (result != VK_SUCCESS) {
         METAGFX_ERROR << "Failed to submit command buffer: " << result;
     }
+
+    const uint32 frame = swapChain->GetCurrentFrame();
+    if (frame >= m_SubmittedCommandBuffers.size()) {
+        m_SubmittedCommandBuffers.resize(frame + 1);
+    }
+    m_SubmittedCommandBuffers[frame] = commandBuffer;
 }
 
 void VulkanDevice::WaitIdle() {

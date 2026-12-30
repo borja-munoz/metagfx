@@ -88,7 +88,9 @@ MetalPipeline::MetalPipeline(MetalContext& context, const PipelineDesc& desc)
     }
 
     // Set color attachments - use BGRA8 as default format (common swap chain format)
-    if (desc.colorAttachments.empty()) {
+    if (desc.depthOnly) {
+        // No color attachments: leave every pixel format as Invalid to match the pass
+    } else if (desc.colorAttachments.empty()) {
         // Default: one color attachment with BGRA8
         pipelineDesc->colorAttachments()->object(0)->setPixelFormat(MTL::PixelFormatBGRA8Unorm);
     } else {

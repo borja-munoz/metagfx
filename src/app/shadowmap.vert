@@ -7,7 +7,9 @@ layout(binding = 0) uniform ShadowUBO {
     mat4 lightSpaceMatrix;  // Light's view-projection matrix
     mat4 model;             // Kept for struct compatibility; unused for instanced draws
     float shadowBias;       // Padding to match fragment shader UBO
-    float padding[3];
+    float padding1;         // Separate floats: a std140 float array would use 16 bytes per element
+    float padding2;
+    float padding3;
 } ubo;
 
 // Per-vertex attributes (binding 0)

@@ -54,6 +54,13 @@ ShadowMap::~ShadowMap() {
     METAGFX_INFO << "Destroying shadow map";
 }
 
+glm::mat4 ShadowMap::GetDepthPassMatrix() const {
+    if (m_Device->GetDeviceInfo().api == rhi::GraphicsAPI::Vulkan) {
+        return m_LightSpaceMatrix;
+    }
+    return glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, -1.0f, 1.0f)) * m_LightSpaceMatrix;
+}
+
 void ShadowMap::UpdateLightMatrix(const glm::vec3& lightDir, const Camera& camera) {
     // For directional lights, we use an orthographic projection
     // The light "position" is along the light direction from the scene center

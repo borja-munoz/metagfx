@@ -112,7 +112,8 @@ private:
     Ref<rhi::Buffer> m_UniformBuffers[2];  // Double buffering for MVP
     Ref<rhi::Buffer> m_MaterialBuffers[2];  // Double buffering for material
     Ref<rhi::Buffer> m_GroundPlaneMaterialBuffer;  // Dedicated material buffer for ground plane
-    Ref<rhi::Buffer> m_ShadowUniformBuffer;  // Shadow UBO (light space matrix + bias)
+    Ref<rhi::Buffer> m_ShadowUniformBuffer[2];      // Shadow lookup in the model shader (per-frame)
+    Ref<rhi::Buffer> m_ShadowPassUniformBuffer[2];  // Light clip-space matrix for the depth pass (per-frame)
 
     // Push constant buffers (WebGPU requires these as uniform buffers)
     // Double-buffered to prevent race conditions: CPU writes frame N while GPU reads frame N-1
@@ -120,7 +121,7 @@ private:
     Ref<rhi::Buffer> m_SkyboxPushConstantBuffer;    // Push constants for skybox shader
     Ref<rhi::DescriptorSet> m_DescriptorSet[2];  // Double-buffered (frame 0/1 use different uniform buffers)
     Ref<rhi::DescriptorSet> m_SkyboxDescriptorSet[2];  // Double-buffered for skybox
-    Ref<rhi::DescriptorSet> m_ShadowDescriptorSet;  // Shadow pass (no double buffering needed)
+    Ref<rhi::DescriptorSet> m_ShadowDescriptorSet[2];  // Double-buffered for shadow pass
     Ref<rhi::DescriptorSet> m_GroundPlaneDescriptorSet[2];  // Double-buffered for ground plane
 
     // Per-mesh material support: each mesh gets its own material buffer and descriptor set pair.

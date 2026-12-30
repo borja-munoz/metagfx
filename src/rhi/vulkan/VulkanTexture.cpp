@@ -48,7 +48,7 @@ VulkanTexture::VulkanTexture(VulkanContext& context, VkImage image, VkImageView 
 VulkanTexture::VulkanTexture(VulkanContext& context, const TextureDesc& desc)
     : m_Context(context), m_Width(desc.width), m_Height(desc.height),
       m_MipLevels(desc.mipLevels), m_ArrayLayers(desc.arrayLayers),
-      m_Type(desc.type), m_Format(desc.format), m_OwnsImage(true) {
+      m_Type(desc.type), m_Usage(desc.usage), m_Format(desc.format), m_OwnsImage(true) {
 
     m_VkFormat = ToVulkanFormat(desc.format);
 

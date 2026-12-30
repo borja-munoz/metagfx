@@ -143,8 +143,9 @@ WebGPUPipeline::WebGPUPipeline(WebGPUContext& context, const PipelineDesc& desc)
 
         // Determine if this is a depth-only pass (no color outputs)
         // Depth-only passes have depth enabled but no color attachments
-        bool isDepthOnly = desc.colorAttachments.empty() &&
-                          (desc.depthStencil.depthTestEnable || desc.depthStencil.depthWriteEnable);
+        bool isDepthOnly = desc.depthOnly ||
+                          (desc.colorAttachments.empty() &&
+                           (desc.depthStencil.depthTestEnable || desc.depthStencil.depthWriteEnable));
 
         // Color targets
         if (isDepthOnly) {
