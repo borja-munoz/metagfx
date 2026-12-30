@@ -179,15 +179,15 @@ void WebGPUTexture::UploadData(const void* data, uint64 size) {
     const uint8* srcBase = static_cast<const uint8*>(data);
 
     if (m_Type == TextureType::TextureCube) {
-        // DDS cubemap data layout is face-major:
-        //   Face 0: mip0, mip1, mip2, ...
-        //   Face 1: mip0, mip1, mip2, ...
+        // Same layout as the other backends, and as written by tools/ibl_precompute:
+        //   Mip 0: face0, face1, ... face5
+        //   Mip 1: face0, face1, ... face5
         //   ...
-        // Upload each face × mip level separately using the correct array layer (z).
+        // Upload each mip level × face separately using the correct array layer (z).
         uint64 srcOffset = 0;
 
-        for (uint32 face = 0; face < m_ArrayLayers; ++face) {
-            for (uint32 mip = 0; mip < m_MipLevels; ++mip) {
+        for (uint32 mip = 0; mip < m_MipLevels; ++mip) {
+            for (uint32 face = 0; face < m_ArrayLayers; ++face) {
                 uint32 mipWidth  = std::max(1u, m_Width  >> mip);
                 uint32 mipHeight = std::max(1u, m_Height >> mip);
 

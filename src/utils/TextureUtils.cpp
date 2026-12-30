@@ -514,6 +514,18 @@ Ref<rhi::Texture> LoadDDSCubemap(
 
     file.close();
 
+    // Very bright texels (the sun) can overflow to infinity, which spreads when filtered
+    if (format == rhi::Format::R16G16B16A16_SFLOAT) {
+        uint16_t value;
+        for (uint64 i = 0; i + 1 < totalSize; i += sizeof(value)) {
+            memcpy(&value, &imageData[i], sizeof(value));
+            if ((value & 0x7C00u) == 0x7C00u) {
+                value = 0x7BFFu;  // Largest finite half
+                memcpy(&imageData[i], &value, sizeof(value));
+            }
+        }
+    }
+
     // Create texture descriptor
     rhi::TextureDesc desc;
     desc.type = rhi::TextureType::TextureCube;
@@ -660,37 +672,83 @@ static glm::vec3 CubemapFaceDir(int face, float u, float v) {
     }
 }
 
-} // anonymous namespace
+// Direction (Z up) -> UV in PBRT v4's equal-area octahedral layout
+static glm::vec2 EqualAreaSphereToSquare(const glm::vec3& d) {
+    const float x = std::abs(d.x), y = std::abs(d.y), z = std::abs(d.z);
+    const float r = std::sqrt(std::max(0.0f, 1.0f - z));
+    const float larger = std::max(x, y), smaller = std::min(x, y);
 
-Ref<rhi::Texture> LoadCubemapFromEquirectangular(
-    rhi::GraphicsDevice* device,
-    const HDRImageData&  equirectangular,
-    uint32               faceSize
-) {
-    if (!equirectangular.pixels || equirectangular.width == 0 || equirectangular.height == 0) {
-        METAGFX_ERROR << "LoadCubemapFromEquirectangular: invalid source image";
-        return nullptr;
+    float phi = larger == 0.0f ? 0.0f : std::atan(smaller / larger) * 2.0f / 3.14159265358979f;
+    if (x < y) phi = 1.0f - phi;
+
+    float v = phi * r;
+    float u = r - v;
+    if (d.z < 0.0f) {  // The lower hemisphere fills the corners
+        std::swap(u, v);
+        u = 1.0f - u;
+        v = 1.0f - v;
     }
+    return glm::vec2(std::copysign(u, d.x), std::copysign(v, d.y)) * 0.5f + 0.5f;
+}
 
-    // Rasterise all 6 faces into a contiguous RGBA16F buffer (face-major order).
-    // R16G16B16A16_SFLOAT is filterable on all backends including WebGPU (no optional feature needed).
-    const size_t halfsPerFace = static_cast<size_t>(faceSize) * faceSize * 4;
-    std::vector<uint16_t> cubeData(6 * halfsPerFace);
+static glm::vec3 SampleOctahedral(const HDRImageData& image, const glm::vec3& dir) {
+    const glm::vec2 uv = EqualAreaSphereToSquare(dir);
+    const glm::vec2 size(image.width, image.height);
+    const glm::vec2 p = glm::clamp(uv * size - 0.5f, glm::vec2(0.0f), size - 1.0f);
+    const uint32 x0 = static_cast<uint32>(p.x), y0 = static_cast<uint32>(p.y);
+    const uint32 x1 = std::min(x0 + 1, image.width - 1), y1 = std::min(y0 + 1, image.height - 1);
+    const glm::vec2 f = p - glm::vec2(x0, y0);
 
-    for (int face = 0; face < 6; ++face) {
-        uint16_t* dst = cubeData.data() + face * halfsPerFace;
-        for (uint32 y = 0; y < faceSize; ++y) {
-            for (uint32 x = 0; x < faceSize; ++x) {
-                float u   = (static_cast<float>(x) + 0.5f) / static_cast<float>(faceSize);
-                float v   = (static_cast<float>(y) + 0.5f) / static_cast<float>(faceSize);
-                glm::vec3 dir = CubemapFaceDir(face, u, v);
-                glm::vec3 col = SampleEquirect(
-                    equirectangular.pixels, equirectangular.width, equirectangular.height, dir);
-                size_t idx = (static_cast<size_t>(y) * faceSize + x) * 4;
-                dst[idx + 0] = FloatToHalf(col.r);
-                dst[idx + 1] = FloatToHalf(col.g);
-                dst[idx + 2] = FloatToHalf(col.b);
-                dst[idx + 3] = FloatToHalf(1.0f);
+    auto get = [&](uint32 x, uint32 y) {
+        const float* t = image.pixels + (static_cast<size_t>(y) * image.width + x) * image.channels;
+        return glm::vec3(t[0], t[1], t[2]);
+    };
+    return glm::mix(glm::mix(get(x0, y0), get(x1, y0), f.x),
+                    glm::mix(get(x0, y1), get(x1, y1), f.x), f.y);
+}
+
+static glm::vec3 SampleEnvironment(const HDRImageData& image, const glm::mat3& worldToLight,
+                                   const glm::vec3& dir) {
+    if (image.width == image.height) {
+        return SampleOctahedral(image, glm::normalize(worldToLight * dir));
+    }
+    return SampleEquirect(image.pixels, image.width, image.height, dir);
+}
+
+static void BuildTangentFrame(const glm::vec3& normal, glm::vec3& tangent, glm::vec3& bitangent) {
+    const glm::vec3 up = std::abs(normal.y) < 0.999f ? glm::vec3(0.0f, 1.0f, 0.0f)
+                                                     : glm::vec3(1.0f, 0.0f, 0.0f);
+    tangent   = glm::normalize(glm::cross(up, normal));
+    bitangent = glm::cross(normal, tangent);
+}
+
+// Point i of N on a Fibonacci spiral: x in (0, 1) and an angle
+static glm::vec2 FibonacciSample(int i, int count) {
+    constexpr float GOLDEN_RATIO = 1.61803398874989485f;
+    return glm::vec2((static_cast<float>(i) + 0.5f) / static_cast<float>(count),
+                     2.0f * 3.14159265358979f * std::fmod(static_cast<float>(i) / GOLDEN_RATIO, 1.0f));
+}
+
+// Fills an RGBA16F cubemap by calling evaluate(direction, mip) for every texel
+template <typename Evaluate>
+static Ref<rhi::Texture> BuildCubemap(rhi::GraphicsDevice* device, uint32 faceSize, uint32 mipLevels,
+                                      const char* debugName, Evaluate&& evaluate) {
+    constexpr float MAX_HALF = 65504.0f;
+    std::vector<uint16_t> data;
+    for (uint32 mip = 0; mip < mipLevels; ++mip) {
+        const uint32 size = std::max(1u, faceSize >> mip);
+        for (int face = 0; face < 6; ++face) {
+            for (uint32 y = 0; y < size; ++y) {
+                for (uint32 x = 0; x < size; ++x) {
+                    const glm::vec3 dir = CubemapFaceDir(face,
+                        (static_cast<float>(x) + 0.5f) / static_cast<float>(size),
+                        (static_cast<float>(y) + 0.5f) / static_cast<float>(size));
+                    const glm::vec3 color = glm::clamp(evaluate(dir, mip), 0.0f, MAX_HALF);
+                    data.push_back(FloatToHalf(color.r));
+                    data.push_back(FloatToHalf(color.g));
+                    data.push_back(FloatToHalf(color.b));
+                    data.push_back(FloatToHalf(1.0f));
+                }
             }
         }
     }
@@ -699,111 +757,126 @@ Ref<rhi::Texture> LoadCubemapFromEquirectangular(
     desc.type        = rhi::TextureType::TextureCube;
     desc.width       = faceSize;
     desc.height      = faceSize;
-    desc.mipLevels   = 1;
+    desc.mipLevels   = mipLevels;
     desc.arrayLayers = 6;
     desc.format      = rhi::Format::R16G16B16A16_SFLOAT;
     desc.usage       = rhi::TextureUsage::Sampled;
+    desc.debugName   = debugName;
 
     auto texture = device->CreateTexture(desc);
-    texture->UploadData(cubeData.data(), cubeData.size() * sizeof(uint16_t));
-
-    METAGFX_INFO << "Created " << faceSize << "x" << faceSize
-                 << " cubemap from equirectangular env map";
+    if (texture) {
+        texture->UploadData(data.data(), data.size() * sizeof(uint16_t));
+    }
     return texture;
 }
 
-Ref<rhi::Texture> ComputeIrradianceCubemap(
-    rhi::GraphicsDevice* device,
-    const HDRImageData&  equirectangular,
-    uint32               faceSize
-) {
-    if (!equirectangular.pixels || equirectangular.width == 0 || equirectangular.height == 0) {
-        METAGFX_ERROR << "ComputeIrradianceCubemap: invalid source image";
-        return nullptr;
-    }
+static bool IsValidEnvironment(const HDRImageData& image) {
+    if (image.pixels && image.width > 0 && image.height > 0 && image.channels == 4) return true;
+    METAGFX_ERROR << "Invalid environment image";
+    return false;
+}
 
-    // Cosine-weighted hemisphere sampling using the Fibonacci spiral.
-    // E(n) ≈ (π / N) * Σ L(wᵢ)  for N cosine-weighted samples.
-    constexpr int   N    = 128;
-    constexpr float PI   = 3.14159265358979323846f;
-    constexpr float PHI  = 1.61803398874989485f;   // golden ratio
+} // anonymous namespace
 
-    // Store as RGBA16F — filterable on all WebGPU devices without optional features.
-    const size_t halfsPerFace = static_cast<size_t>(faceSize) * faceSize * 4;
-    std::vector<uint16_t> cubeData(6 * halfsPerFace, 0u);
-    // Compute into a temporary float buffer then convert to fp16 per face.
-    const size_t floatsPerFace = halfsPerFace;
-    std::vector<float> floatFace(floatsPerFace);
+Ref<rhi::Texture> CreateEnvironmentCubemap(rhi::GraphicsDevice* device, const HDRImageData& image,
+                                           const glm::mat3& worldToLight, uint32 faceSize) {
+    if (!IsValidEnvironment(image)) return nullptr;
+    return BuildCubemap(device, faceSize, 1, "EnvironmentCubemap",
+        [&](const glm::vec3& dir, uint32) { return SampleEnvironment(image, worldToLight, dir); });
+}
 
-    for (int face = 0; face < 6; ++face) {
-        uint16_t* dst = cubeData.data() + face * halfsPerFace;
+Ref<rhi::Texture> ComputeIrradianceCubemap(rhi::GraphicsDevice* device, const HDRImageData& image,
+                                           const glm::mat3& worldToLight, uint32 faceSize) {
+    if (!IsValidEnvironment(image)) return nullptr;
+    constexpr int SAMPLES = 128;
 
-        for (uint32 y = 0; y < faceSize; ++y) {
-            for (uint32 x = 0; x < faceSize; ++x) {
-                // World-space normal for this texel
-                float uv = (static_cast<float>(x) + 0.5f) / static_cast<float>(faceSize);
-                float vv = (static_cast<float>(y) + 0.5f) / static_cast<float>(faceSize);
-                glm::vec3 N_dir = CubemapFaceDir(face, uv, vv);
+    return BuildCubemap(device, faceSize, 1, "IrradianceCubemap",
+        [&](const glm::vec3& normal, uint32) {
+            glm::vec3 tangent, bitangent;
+            BuildTangentFrame(normal, tangent, bitangent);
 
-                // Build an orthonormal tangent frame around N_dir
-                glm::vec3 up    = (std::abs(N_dir.y) < 0.999f)
-                                      ? glm::vec3(0.0f, 1.0f, 0.0f)
-                                      : glm::vec3(1.0f, 0.0f, 0.0f);
-                glm::vec3 right = glm::normalize(glm::cross(up, N_dir));
-                up              = glm::cross(N_dir, right);
-
-                // Accumulate cosine-weighted hemisphere samples
-                glm::vec3 irradiance(0.0f);
-                for (int i = 0; i < N; ++i) {
-                    // Cosine-weighted distribution: cosTheta = sqrt(1 - ξ)
-                    float xi       = (static_cast<float>(i) + 0.5f) / static_cast<float>(N);
-                    float cosTheta = std::sqrt(1.0f - xi);
-                    float sinTheta = std::sqrt(xi);
-                    float phi      = 2.0f * PI * static_cast<float>(i) / PHI;
-
-                    glm::vec3 localDir = glm::vec3(
-                        sinTheta * std::cos(phi),
-                        sinTheta * std::sin(phi),
-                        cosTheta);
-                    glm::vec3 worldDir = glm::normalize(
-                        localDir.x * right + localDir.y * up + localDir.z * N_dir);
-
-                    irradiance += SampleEquirect(
-                        equirectangular.pixels,
-                        equirectangular.width,
-                        equirectangular.height,
-                        worldDir);
-                }
-                // For cosine-weighted sampling: E = (π / N) * Σ L
-                irradiance *= PI / static_cast<float>(N);
-
-                size_t idx       = (static_cast<size_t>(y) * faceSize + x) * 4;
-                floatFace[idx + 0] = irradiance.r;
-                floatFace[idx + 1] = irradiance.g;
-                floatFace[idx + 2] = irradiance.b;
-                floatFace[idx + 3] = 1.0f;
+            glm::vec3 sum(0.0f);
+            for (int i = 0; i < SAMPLES; ++i) {
+                // Cosine-weighted, so every sample counts the same
+                const glm::vec2 xi = FibonacciSample(i, SAMPLES);
+                const float cosTheta = std::sqrt(1.0f - xi.x), sinTheta = std::sqrt(xi.x);
+                sum += SampleEnvironment(image, worldToLight,
+                    sinTheta * std::cos(xi.y) * tangent + sinTheta * std::sin(xi.y) * bitangent +
+                    cosTheta * normal);
             }
-        }
-        // Convert float32 face to float16
-        for (size_t i = 0; i < floatsPerFace; ++i)
-            dst[i] = FloatToHalf(floatFace[i]);
+            return sum * (3.14159265358979f / static_cast<float>(SAMPLES));
+        });
+}
+
+Ref<rhi::Texture> ComputePrefilteredCubemap(rhi::GraphicsDevice* device, const HDRImageData& image,
+                                            const glm::mat3& worldToLight, uint32 faceSize) {
+    if (!IsValidEnvironment(image)) return nullptr;
+    constexpr int SAMPLES = 128;
+    constexpr uint32 MIP_LEVELS = 6;
+
+    return BuildCubemap(device, faceSize, MIP_LEVELS, "PrefilteredCubemap",
+        [&](const glm::vec3& normal, uint32 mip) {
+            if (mip == 0) return SampleEnvironment(image, worldToLight, normal);
+
+            const float roughness = static_cast<float>(mip) / static_cast<float>(MIP_LEVELS - 1);
+            const float a2 = roughness * roughness * roughness * roughness;
+            glm::vec3 tangent, bitangent;
+            BuildTangentFrame(normal, tangent, bitangent);
+
+            // Split-sum approximation: view direction = normal
+            glm::vec3 sum(0.0f);
+            float totalWeight = 0.0f;
+            for (int i = 0; i < SAMPLES; ++i) {
+                const glm::vec2 xi = FibonacciSample(i, SAMPLES);
+                const float cosTheta = std::sqrt((1.0f - xi.x) / (1.0f + (a2 - 1.0f) * xi.x));
+                const float sinTheta = std::sqrt(std::max(0.0f, 1.0f - cosTheta * cosTheta));
+                const glm::vec3 halfway = sinTheta * std::cos(xi.y) * tangent +
+                                          sinTheta * std::sin(xi.y) * bitangent + cosTheta * normal;
+                const glm::vec3 light = 2.0f * cosTheta * halfway - normal;
+                const float weight = glm::dot(normal, light);
+                if (weight > 0.0f) {
+                    sum += SampleEnvironment(image, worldToLight, light) * weight;
+                    totalWeight += weight;
+                }
+            }
+            return sum / std::max(totalWeight, 1e-4f);
+        });
+}
+
+glm::vec3 AverageEnvironmentColor(const HDRImageData& image) {
+    const size_t texelCount = static_cast<size_t>(image.width) * image.height;
+    if (!image.pixels || texelCount == 0 || image.channels < 3) {
+        return glm::vec3(0.0f);
     }
 
-    rhi::TextureDesc desc;
-    desc.type        = rhi::TextureType::TextureCube;
-    desc.width       = faceSize;
-    desc.height      = faceSize;
-    desc.mipLevels   = 1;
-    desc.arrayLayers = 6;
-    desc.format      = rhi::Format::R16G16B16A16_SFLOAT;
-    desc.usage       = rhi::TextureUsage::Sampled;
+    auto texel = [&](size_t i) {
+        const float* p = image.pixels + i * image.channels;
+        return glm::max(glm::vec3(p[0], p[1], p[2]), glm::vec3(0.0f));
+    };
+    auto brightness = [](const glm::vec3& c) { return glm::max(c.r, glm::max(c.g, c.b)); };
 
-    auto texture = device->CreateTexture(desc);
-    texture->UploadData(cubeData.data(), cubeData.size() * sizeof(uint16_t));
+    std::vector<float> values(texelCount);
+    for (size_t i = 0; i < texelCount; ++i) values[i] = brightness(texel(i));
+    auto middle = values.begin() + static_cast<std::ptrdiff_t>(texelCount / 2);
+    std::nth_element(values.begin(), middle, values.end());
+    const float cap = glm::max(20.0f * *middle, 1.0f);
 
-    METAGFX_INFO << "Computed irradiance cubemap (" << faceSize << "x" << faceSize
-                 << " per face, " << N << " samples/texel)";
-    return texture;
+    const bool equalArea = image.width == image.height;
+    glm::dvec3 sum(0.0);
+    double totalWeight = 0.0;
+    for (uint32 y = 0; y < image.height; ++y) {
+        // Equirectangular rows cover less of the sphere toward the poles
+        const double weight = equalArea
+            ? 1.0 : std::sin(3.14159265358979 * (y + 0.5) / image.height);
+        for (uint32 x = 0; x < image.width; ++x) {
+            glm::vec3 color = texel(static_cast<size_t>(y) * image.width + x);
+            const float b = brightness(color);
+            if (b > cap) color *= cap / b;  // Keeps the hue
+            sum += glm::dvec3(color) * weight;
+            totalWeight += weight;
+        }
+    }
+    return glm::vec3(sum / totalWeight);
 }
 
 } // namespace utils

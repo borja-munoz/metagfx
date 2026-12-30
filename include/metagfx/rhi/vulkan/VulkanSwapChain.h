@@ -41,7 +41,6 @@ private:
     SDL_Window* m_Window;
 
     VkSwapchainKHR m_SwapChain = VK_NULL_HANDLE;
-    VkSwapchainKHR m_OldSwapChain = VK_NULL_HANDLE;  // For swap chain recreation
     std::vector<VkImage> m_Images;
     std::vector<VkImageView> m_ImageViews;
     std::vector<Ref<Texture>> m_Textures;

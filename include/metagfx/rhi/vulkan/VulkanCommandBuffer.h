@@ -60,8 +60,14 @@ private:
     VulkanContext& m_Context;
     VkCommandPool m_CommandPool;
     VkCommandBuffer m_CommandBuffer = VK_NULL_HANDLE;
-    VkRenderPass m_CurrentRenderPass = VK_NULL_HANDLE;
-    VkFramebuffer m_CurrentFramebuffer = VK_NULL_HANDLE;
+
+    // One entry per BeginRendering call; destroyed with the command buffer, which the
+    // device keeps alive until the GPU has finished executing it.
+    std::vector<VkRenderPass> m_RenderPasses;
+    std::vector<VkFramebuffer> m_Framebuffers;
+
+    // Attachments of the active pass that must become shader-readable in EndRendering
+    std::vector<VkImageMemoryBarrier> m_PendingSampleBarriers;
     bool m_IsRecording = false;
 };
 

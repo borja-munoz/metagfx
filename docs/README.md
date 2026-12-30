@@ -279,7 +279,8 @@ Per-milestone implementation notes and artifacts:
 3. [Material System](material_system.md) - Materials and lighting
 4. [Textures and Samplers](textures_and_samplers.md) - Texture system
 5. [Light System](light_system.md) - Dynamic lighting
-6. [Shadow Mapping](shadow_mapping.md) - PCF shadow maps
+6. [Shadow Mapping](shadow_mapping.md) - Shadow atlas for directional and spot lights, with PCF
+   - [Planar Reflections](planar_reflections.md) - Scene and floor mirrors
 7. [PBR Rendering](pbr_rendering.md) - Cook-Torrance BRDF
 8. [IBL System](ibl_system.md) - Image-Based Lighting
 9. [Skybox System](skybox_system.md) - Cubemap skybox
@@ -335,7 +336,7 @@ cd bin
 ```
 
 ### Project Status
-**Current Milestone**: 5.2 (Advanced PBRT Features) ✅ Complete
+**Current Milestone**: 5.3 (Multi-Light Shadows, Mirrors, Subdivision) ✅ Complete
 **Implemented Features**:
 - ✅ **Vulkan backend** (Windows, Linux, macOS)
 - ✅ **Metal backend** (macOS, iOS-ready)
@@ -355,7 +356,9 @@ cd bin
 - ✅ ACES filmic tone mapping and exposure control
 - ✅ Texture system (albedo, normal, metallic-roughness, AO, emissive)
 - ✅ Light system (directional, point, spot lights - up to 16 lights)
-- ✅ Shadow mapping with PCF filtering
+- ✅ Shadow mapping with PCF filtering, up to 4 directional and spot lights
+- ✅ **Planar mirrors** — flat mirrors in PBRT scenes and an optional floor mirror
+- ✅ **Loop subdivision** — PBRT `loopsubdiv` shape
 - ✅ Skybox rendering with LOD control (cubemap, all 6 faces)
 - ✅ ImGui integration (Vulkan + Metal + WebGPU backends)
 - ✅ **PBRT v4 basic parser** — trianglemesh, plymesh, all material types, lights, camera

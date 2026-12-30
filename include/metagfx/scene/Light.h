@@ -48,6 +48,10 @@ public:
     float GetIntensity() const { return m_Intensity; }
     LightType GetType() const { return m_Type; }
 
+    // Only directional and spot lights have shadow maps (see ShadowMap)
+    void SetCastsShadows(bool castsShadows) { m_CastsShadows = castsShadows; }
+    bool GetCastsShadows() const { return m_CastsShadows; }
+
     // Each subclass implements this to fill GPU data
     virtual LightData ToGPUData() const = 0;
 
@@ -55,6 +59,7 @@ protected:
     LightType m_Type;
     glm::vec3 m_Color;
     float m_Intensity;
+    bool m_CastsShadows = true;
 };
 
 // Directional Light (parallel rays, like sun/moon)
@@ -118,6 +123,7 @@ public:
     const glm::vec3& GetDirection() const { return m_Direction; }
     float GetInnerConeAngle() const { return glm::degrees(m_InnerConeAngle); }
     float GetOuterConeAngle() const { return glm::degrees(m_OuterConeAngle); }
+    float GetRange() const { return m_Range; }
 
     LightData ToGPUData() const override;
 

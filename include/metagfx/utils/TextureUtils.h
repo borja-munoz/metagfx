@@ -6,6 +6,7 @@
 #include "metagfx/core/Types.h"
 #include "metagfx/rhi/GraphicsDevice.h"
 #include "metagfx/rhi/Texture.h"
+#include <glm/glm.hpp>
 #include <string>
 
 namespace metagfx {
@@ -86,24 +87,40 @@ Ref<rhi::Texture> LoadDDSCubemap(
 // Supports color PFM ("PF") only. Free with FreeHDRImage().
 HDRImageData LoadPFMImage(const std::string& filepath);
 
-// Convert an equirectangular HDR image to a GPU cubemap texture.
-// faceSize: output resolution per face in texels (default 256).
-// Returns a TextureCube with R32G32B32A32_SFLOAT format.
-Ref<rhi::Texture> LoadCubemapFromEquirectangular(
+// Environment maps from an HDR image. Square images use PBRT v4's equal-area octahedral
+// layout, with worldToLight rotating world directions into the light's space. Other images
+// are equirectangular with +Y up, and worldToLight is ignored.
+// All results are RGBA16F cubemaps, which every backend can filter.
+
+// For the skybox
+Ref<rhi::Texture> CreateEnvironmentCubemap(
     rhi::GraphicsDevice* device,
-    const HDRImageData& equirectangular,
+    const HDRImageData& image,
+    const glm::mat3& worldToLight,
     uint32 faceSize = 256
 );
 
-// Compute a diffuse irradiance cubemap by integrating the equirectangular
-// environment map over the hemisphere (cosine-weighted, ~128 samples/texel).
-// faceSize: output resolution per face (default 32 — irradiance is smooth).
-// Returns a TextureCube with R32G32B32A32_SFLOAT format.
+// Diffuse IBL: irradiance (cosine-weighted integral of radiance) for each normal
 Ref<rhi::Texture> ComputeIrradianceCubemap(
     rhi::GraphicsDevice* device,
-    const HDRImageData& equirectangular,
+    const HDRImageData& image,
+    const glm::mat3& worldToLight,
     uint32 faceSize = 32
 );
+
+// Specular IBL: radiance filtered with the GGX lobe, one roughness step per mip.
+// Has 6 mips to match MAX_REFLECTION_LOD in model.frag.
+Ref<rhi::Texture> ComputePrefilteredCubemap(
+    rhi::GraphicsDevice* device,
+    const HDRImageData& image,
+    const glm::mat3& worldToLight,
+    uint32 faceSize = 128
+);
+
+// Average color of an environment map over the whole sphere, for flat ambient lighting.
+// Very bright texels (a sun disk) are capped so they do not dominate the result.
+// Square maps are treated as PBRT v4's equal-area layout, others as equirectangular.
+glm::vec3 AverageEnvironmentColor(const HDRImageData& image);
 
 } // namespace utils
 } // namespace metagfx

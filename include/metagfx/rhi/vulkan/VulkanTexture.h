@@ -30,6 +30,10 @@ public:
     // Vulkan-specific
     VkImage GetImage() const { return m_Image; }
     VkImageView GetImageView() const { return m_ImageView; }
+    uint32 GetArrayLayers() const { return m_ArrayLayers; }
+    bool IsSampled() const {
+        return (static_cast<uint32>(m_Usage) & static_cast<uint32>(TextureUsage::Sampled)) != 0;
+    }
 
 private:
     void TransitionImageLayout(VkImageLayout oldLayout, VkImageLayout newLayout);
@@ -44,6 +48,7 @@ private:
     uint32 m_MipLevels = 1;
     uint32 m_ArrayLayers = 1;
     TextureType m_Type = TextureType::Texture2D;
+    TextureUsage m_Usage = TextureUsage::ColorAttachment;  // Swap chain images: render target only
     Format m_Format = Format::Undefined;
     VkFormat m_VkFormat = VK_FORMAT_UNDEFINED;
 

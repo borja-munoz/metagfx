@@ -56,6 +56,10 @@ private:
     VkCommandPool m_CommandPool = VK_NULL_HANDLE;
     
     Ref<SwapChain> m_SwapChain;
+
+    // Submitted command buffers, indexed by frame in flight. Each is released when its
+    // slot is reused, by which time the swap chain has waited on that frame's fence.
+    std::vector<Ref<CommandBuffer>> m_SubmittedCommandBuffers;
     SDL_Window* m_Window = nullptr;
 
     VkDescriptorSetLayout m_DescriptorSetLayout = VK_NULL_HANDLE;

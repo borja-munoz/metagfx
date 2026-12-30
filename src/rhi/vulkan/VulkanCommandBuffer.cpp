@@ -25,12 +25,12 @@ VulkanCommandBuffer::VulkanCommandBuffer(VulkanContext& context, VkCommandPool c
 }
 
 VulkanCommandBuffer::~VulkanCommandBuffer() {
-    if (m_CurrentFramebuffer != VK_NULL_HANDLE) {
-        vkDestroyFramebuffer(m_Context.device, m_CurrentFramebuffer, nullptr);
+    for (VkFramebuffer framebuffer : m_Framebuffers) {
+        vkDestroyFramebuffer(m_Context.device, framebuffer, nullptr);
     }
-    
-    if (m_CurrentRenderPass != VK_NULL_HANDLE) {
-        vkDestroyRenderPass(m_Context.device, m_CurrentRenderPass, nullptr);
+
+    for (VkRenderPass renderPass : m_RenderPasses) {
+        vkDestroyRenderPass(m_Context.device, renderPass, nullptr);
     }
     
     if (m_CommandBuffer != VK_NULL_HANDLE) {
@@ -59,6 +59,27 @@ void VulkanCommandBuffer::BeginRendering(const std::vector<Ref<Texture>>& colorA
     // Support both color+depth and depth-only rendering
     bool hasColorAttachment = !colorAttachments.empty();
     std::vector<VkAttachmentDescription> attachments;
+    m_PendingSampleBarriers.clear();
+
+    // Sampled attachments stay in their attachment layout until EndRendering, which
+    // transitions them for shader reads. Explicit barriers are used instead of subpass
+    // dependencies so every render pass stays compatible with the pipelines.
+    auto queueSampleBarrier = [this](const VulkanTexture& texture, VkImageAspectFlags aspect,
+                                     VkImageLayout oldLayout, VkAccessFlags srcAccess) {
+        VkImageMemoryBarrier barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.srcAccessMask = srcAccess;
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        barrier.oldLayout = oldLayout;
+        barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = texture.GetImage();
+        barrier.subresourceRange.aspectMask = aspect;
+        barrier.subresourceRange.levelCount = 1;
+        barrier.subresourceRange.layerCount = texture.GetArrayLayers();
+        m_PendingSampleBarriers.push_back(barrier);
+    };
 
     // Setup color attachment if provided
     VkAttachmentDescription colorAttachment{};
@@ -74,7 +95,15 @@ void VulkanCommandBuffer::BeginRendering(const std::vector<Ref<Texture>>& colorA
         colorAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         colorAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         colorAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        colorAttachment.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        if (vkTexture->IsSampled()) {
+            // Offscreen target that will be read by a later pass
+            colorAttachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            queueSampleBarrier(*vkTexture, VK_IMAGE_ASPECT_COLOR_BIT,
+                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                               VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+        } else {
+            colorAttachment.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        }
 
         colorAttachmentRef.attachment = 0;
         colorAttachmentRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -96,6 +125,12 @@ void VulkanCommandBuffer::BeginRendering(const std::vector<Ref<Texture>>& colorA
         depthAttachmentDesc.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         depthAttachmentDesc.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         depthAttachmentDesc.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+        if (vkDepthTexture->IsSampled()) {
+            queueSampleBarrier(*vkDepthTexture, VK_IMAGE_ASPECT_DEPTH_BIT,
+                               VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                               VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+        }
 
         attachments.push_back(depthAttachmentDesc);
 
@@ -119,7 +154,9 @@ void VulkanCommandBuffer::BeginRendering(const std::vector<Ref<Texture>>& colorA
     renderPassInfo.subpassCount = 1;
     renderPassInfo.pSubpasses = &subpass;
     
-    VK_CHECK(vkCreateRenderPass(m_Context.device, &renderPassInfo, nullptr, &m_CurrentRenderPass));
+    VkRenderPass renderPass = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateRenderPass(m_Context.device, &renderPassInfo, nullptr, &renderPass));
+    m_RenderPasses.push_back(renderPass);
 
     // Create framebuffer
     std::vector<VkImageView> framebufferAttachments;
@@ -142,20 +179,40 @@ void VulkanCommandBuffer::BeginRendering(const std::vector<Ref<Texture>>& colorA
 
     VkFramebufferCreateInfo framebufferInfo{};
     framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-    framebufferInfo.renderPass = m_CurrentRenderPass;
+    framebufferInfo.renderPass = renderPass;
     framebufferInfo.attachmentCount = static_cast<uint32_t>(framebufferAttachments.size());
     framebufferInfo.pAttachments = framebufferAttachments.data();
     framebufferInfo.width = fbWidth;
     framebufferInfo.height = fbHeight;
     framebufferInfo.layers = 1;
     
-    VK_CHECK(vkCreateFramebuffer(m_Context.device, &framebufferInfo, nullptr, &m_CurrentFramebuffer));
-    
+    VkFramebuffer framebuffer = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateFramebuffer(m_Context.device, &framebufferInfo, nullptr, &framebuffer));
+    m_Framebuffers.push_back(framebuffer);
+
+    // Attachments that are reused every frame (depth buffer, shadow map) may still be
+    // written or sampled by the previous frame. Wait for that before clearing them.
+    VkMemoryBarrier reuseBarrier{};
+    reuseBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    reuseBarrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    reuseBarrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    vkCmdPipelineBarrier(m_CommandBuffer,
+                         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                         VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT |
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                         VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                         VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                         0, 1, &reuseBarrier, 0, nullptr, 0, nullptr);
+
     // Begin render pass
     VkRenderPassBeginInfo beginInfo{};
     beginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-    beginInfo.renderPass = m_CurrentRenderPass;
-    beginInfo.framebuffer = m_CurrentFramebuffer;
+    beginInfo.renderPass = renderPass;
+    beginInfo.framebuffer = framebuffer;
     beginInfo.renderArea.offset = { 0, 0 };
     beginInfo.renderArea.extent = { fbWidth, fbHeight };
 
@@ -192,6 +249,17 @@ void VulkanCommandBuffer::BeginRendering(const std::vector<Ref<Texture>>& colorA
 
 void VulkanCommandBuffer::EndRendering() {
     vkCmdEndRenderPass(m_CommandBuffer);
+
+    if (!m_PendingSampleBarriers.empty()) {
+        vkCmdPipelineBarrier(m_CommandBuffer,
+                             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                             VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                             0, 0, nullptr, 0, nullptr,
+                             static_cast<uint32_t>(m_PendingSampleBarriers.size()),
+                             m_PendingSampleBarriers.data());
+        m_PendingSampleBarriers.clear();
+    }
 }
 
 void VulkanCommandBuffer::BindPipeline(Ref<Pipeline> pipeline) {

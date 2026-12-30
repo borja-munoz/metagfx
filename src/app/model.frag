@@ -34,14 +34,14 @@ layout(binding = 11) uniform sampler2D emissiveSampler;
 // Shadow map sampler (comparison sampler for PCF)
 layout(binding = 12) uniform sampler2DShadow shadowMapSampler;
 
-// Shadow uniform with light-space matrix
+// Shadow atlas data (must match ShadowUniforms in ShadowMap.h)
+const int MAX_SHADOW_TILES = 4;
 layout(binding = 13) uniform ShadowUBO {
-    mat4 lightSpaceMatrix;  // Transform from world space to light space
-    mat4 model;             // Model matrix (not used in fragment shader, but needed for alignment)
-    float shadowBias;       // Bias to prevent shadow acne
-    float padding1;         // Padding for alignment
-    float padding2;
-    float padding3;
+    mat4 lightSpace[4];   // World space -> tile clip space
+    vec4 atlasRect[4];    // xy = offset, zw = size, in atlas UVs
+    ivec4 lightIndex;     // Light drawn in each tile, -1 = unused
+    float bias;           // World-space distance
+    int debugTile;        // Tile shown by the debug modes, -1 = all
 } shadow;
 
 // Light data structure (64 bytes, matches CPU struct)
@@ -72,8 +72,10 @@ layout(binding = 14) uniform PushConstants {
     float exposure;
     uint enableIBL;  // 0 = disabled, 1 = enabled
     float iblIntensity;  // IBL contribution multiplier
-    uint shadowDebugMode;  // 0 = normal, 1 = shadow factor, 2 = depth coords
+    uint shadowDebugMode;  // 0 = off, 1 = shadow factor, 2 = normals, 3 = tile coordinates
     uint enableShadows;  // 0 = disabled, 1 = enabled
+    vec4 ambientLight;  // rgb = flat ambient, used when IBL is off
+    vec4 clipPlane;  // Reflection pass: discard where dot(plane, position) < 0 (all zero = off)
 } pushConstants;
 
 // Output color
@@ -84,6 +86,7 @@ const int LIGHT_TYPE_DIRECTIONAL = 0;
 const int LIGHT_TYPE_POINT = 1;
 const int LIGHT_TYPE_SPOT = 2;
 const float PI = 3.14159265359;
+const float NORMAL_BIAS_SCALE = 3.0;  // Relative to the shadow bias
 
 // ============================================================================
 // PBR Utility Functions
@@ -181,49 +184,58 @@ vec3 getNormalFromMap(vec2 texCoord, vec3 worldPos, vec3 worldNormal) {
 // Shadow Mapping with PCF
 // ============================================================================
 
-// Calculate shadow factor using PCF (Percentage Closer Filtering)
-// Returns 0.0 for fully shadowed, 1.0 for fully lit
-float calculateShadow(vec3 fragPos) {
-    // Transform fragment position to light space
-    vec4 fragPosLightSpace = shadow.lightSpaceMatrix * vec4(fragPos, 1.0);
+// Position in a shadow tile: xy = tile UV, z = depth. Returns false if outside the tile.
+bool projectToTile(int tile, vec3 fragPos, out vec3 coords) {
+    LightData light = lightBuffer.lights[shadow.lightIndex[tile]];
 
-    // Perform perspective divide (for orthographic this doesn't change anything, but we keep it for consistency)
-    vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
+    vec3 toLight = int(light.positionAndType.w) == LIGHT_TYPE_DIRECTIONAL
+        ? -light.directionAndRange.xyz
+        : normalize(light.positionAndType.xyz - fragPos);
 
-    // Transform to [0,1] range for texture sampling
-    // IMPORTANT: In Vulkan, depth is already in [0,1] range, only X/Y need transformation
-    projCoords.xy = projCoords.xy * 0.5 + 0.5;
-    // projCoords.z is already in [0,1] for Vulkan (no transformation needed)
+    // Move toward the light to prevent acne, and along the normal at grazing angles, where
+    // coarse meshes with smooth normals would shadow themselves. Doing this in world space
+    // gives the same result for orthographic and perspective depth.
+    vec3 normal = fragNormal * inversesqrt(max(dot(fragNormal, fragNormal), 1e-8));
+    float grazing = 1.0 - clamp(dot(normal, toLight), 0.0, 1.0);
+    vec3 biasedPos = fragPos + shadow.bias * (toLight + NORMAL_BIAS_SCALE * grazing * normal);
+    vec4 clip = shadow.lightSpace[tile] * vec4(biasedPos, 1.0);
 
-    // Check if fragment is outside shadow map bounds
-    if (projCoords.z > 1.0 || projCoords.x < 0.0 || projCoords.x > 1.0 ||
-        projCoords.y < 0.0 || projCoords.y > 1.0) {
-        return 1.0;  // Outside shadow map = fully lit
+    coords = vec3(0.0);
+    if (clip.w <= 0.0) {
+        return false;  // Behind a spot light
     }
 
-    // Apply depth bias to prevent shadow acne
-    float currentDepth = projCoords.z - shadow.shadowBias;
+    coords = clip.xyz / clip.w;
+    coords.xy = coords.xy * 0.5 + 0.5;
+    // Surfaces beyond the far plane can still be shadowed by casters in front of it
+    coords.z = clamp(coords.z, 0.0, 1.0);
 
-    // Clamp depth to [0, 1] range
-    currentDepth = clamp(currentDepth, 0.0, 1.0);
+    return all(greaterThanEqual(coords.xy, vec2(0.0))) && all(lessThanEqual(coords.xy, vec2(1.0)));
+}
 
-    // PCF with 3x3 kernel for soft shadows (manually unrolled for WGSL compatibility)
-    float shadowFactor = 0.0;
-    vec2 texelSize = 1.0 / textureSize(shadowMapSampler, 0);
+// Shadow factor of one tile with 3x3 PCF: 0.0 = fully shadowed, 1.0 = fully lit
+float calculateShadow(int tile, vec3 fragPos) {
+    vec3 coords;
+    if (!projectToTile(tile, fragPos, coords)) {
+        return 1.0;
+    }
 
-    // Unrolled PCF kernel to ensure uniform control flow for WGSL
-    shadowFactor += texture(shadowMapSampler, vec3(projCoords.xy + vec2(-1, -1) * texelSize, currentDepth));
-    shadowFactor += texture(shadowMapSampler, vec3(projCoords.xy + vec2(-1,  0) * texelSize, currentDepth));
-    shadowFactor += texture(shadowMapSampler, vec3(projCoords.xy + vec2(-1,  1) * texelSize, currentDepth));
-    shadowFactor += texture(shadowMapSampler, vec3(projCoords.xy + vec2( 0, -1) * texelSize, currentDepth));
-    shadowFactor += texture(shadowMapSampler, vec3(projCoords.xy + vec2( 0,  0) * texelSize, currentDepth));
-    shadowFactor += texture(shadowMapSampler, vec3(projCoords.xy + vec2( 0,  1) * texelSize, currentDepth));
-    shadowFactor += texture(shadowMapSampler, vec3(projCoords.xy + vec2( 1, -1) * texelSize, currentDepth));
-    shadowFactor += texture(shadowMapSampler, vec3(projCoords.xy + vec2( 1,  0) * texelSize, currentDepth));
-    shadowFactor += texture(shadowMapSampler, vec3(projCoords.xy + vec2( 1,  1) * texelSize, currentDepth));
-    shadowFactor /= 9.0;  // Average the 9 samples
+    // Keep the kernel and its bilinear footprint inside the tile
+    vec4 rect = shadow.atlasRect[tile];
+    vec2 texelSize = 1.0 / vec2(textureSize(shadowMapSampler, 0));
+    vec2 minUV = rect.xy + 0.5 * texelSize;
+    vec2 maxUV = rect.xy + rect.zw - 0.5 * texelSize;
+    vec2 center = rect.xy + coords.xy * rect.zw;
 
-    return shadowFactor;
+    // An explicit LOD has no derivatives, so WGSL allows it inside branches and loops
+    float sum = 0.0;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            vec2 uv = clamp(center + vec2(x, y) * texelSize, minUV, maxUV);
+            sum += textureLod(shadowMapSampler, vec3(uv, coords.z), 0.0);
+        }
+    }
+    return sum / 9.0;
 }
 
 // ============================================================================
@@ -322,9 +334,10 @@ vec3 calculatePBRLighting(LightData light, vec3 fragPos, vec3 normal, vec3 viewD
 }
 
 void main() {
-    // CRITICAL: Calculate shadow factor FIRST, before any conditional branches
-    // WGSL requires textureSampleCompare to be in uniform control flow
-    float shadowFactor = calculateShadow(fragPosition);
+    // Reflection pass: hide geometry behind the mirror
+    if (dot(pushConstants.clipPlane, vec4(fragPosition, 1.0)) < 0.0) {
+        discard;
+    }
 
     // Sample albedo (texture or material property)
     vec3 albedo;
@@ -387,17 +400,25 @@ void main() {
     // For metals, F0 is the albedo color
     vec3 F0 = mix(vec3(0.04), albedo, metallic);
 
-    // Override shadow factor if shadows are disabled
-    if (pushConstants.enableShadows == 0u) {
-        shadowFactor = 1.0;
+    // One shadow factor per atlas tile
+    float shadowFactors[4] = float[4](1.0, 1.0, 1.0, 1.0);
+    if (pushConstants.enableShadows != 0u) {
+        for (int tile = 0; tile < MAX_SHADOW_TILES; tile++) {
+            if (shadow.lightIndex[tile] >= 0) {
+                shadowFactors[tile] = calculateShadow(tile, fragPosition);
+            }
+        }
     }
 
     // Accumulate lighting from all lights using PBR
     vec3 Lo = vec3(0.0);
     for (uint i = 0u; i < lightBuffer.lightCount && i < 16u; i++) {
-        // Apply shadows ONLY to the first directional light (the shadow casting light)
-        int lightType = int(lightBuffer.lights[i].positionAndType.w);
-        float lightShadow = (i == 0u && lightType == LIGHT_TYPE_DIRECTIONAL) ? shadowFactor : 1.0;
+        float lightShadow = 1.0;
+        for (int tile = 0; tile < MAX_SHADOW_TILES; tile++) {
+            if (shadow.lightIndex[tile] == int(i)) {
+                lightShadow = shadowFactors[tile];
+            }
+        }
 
         Lo += calculatePBRLighting(
             lightBuffer.lights[i],
@@ -439,7 +460,7 @@ void main() {
         vec3 F = FresnelSchlickRoughness(NdotV, F0, roughness);
         vec3 kD = (1.0 - F) * (1.0 - metallic); // Metals have no diffuse
 
-        diffuseIBL = kD * irradiance * albedo;
+        diffuseIBL = kD * irradiance * albedo / PI;
 
         // --- Specular IBL (Prefiltered Environment + BRDF LUT) ---
         // Sample prefiltered environment map based on roughness
@@ -457,8 +478,8 @@ void main() {
         // Scale by user-controlled intensity
         ambient = (diffuseIBL + specularIBL) * pushConstants.iblIntensity;
     } else {
-        // IBL disabled: use simple constant ambient lighting
-        ambient = vec3(0.03) * albedo * ao;
+        // IBL disabled: flat ambient, from the sky's average color if the scene has one
+        ambient = pushConstants.ambientLight.rgb * albedo * ao;
     }
 
     // Final color: IBL ambient + direct lighting
@@ -522,98 +543,23 @@ void main() {
     // float avgLight = (Lo.r + Lo.g + Lo.b) / 3.0;
     // outColor = vec4(vec3(avgLight), 1.0);        // Grayscale lighting intensity
 
-    // Shadow map visualization modes (for debugging)
+    // Shadow debug modes
     if (pushConstants.shadowDebugMode == 1u) {
-        // Mode 1: Show shadow factor (white = lit, black = shadowed)
-        outColor = vec4(vec3(shadowFactor), 1.0);
+        // Shadow factor of the selected tile, or the darkest of all
+        float factor = shadow.debugTile >= 0
+            ? shadowFactors[shadow.debugTile]
+            : min(min(shadowFactors[0], shadowFactors[1]), min(shadowFactors[2], shadowFactors[3]));
+        outColor = vec4(vec3(factor), 1.0);
         return;
     } else if (pushConstants.shadowDebugMode == 2u) {
-        // Mode 2: Show vertex normal as color (normals should definitely vary!)
-        // Normals are in -1 to 1 range, remap to 0-1 for visualization
-        vec3 normalColor = fragNormal * 0.5 + 0.5;
-        outColor = vec4(normalColor, 1.0);
+        outColor = vec4(fragNormal * 0.5 + 0.5, 1.0);
         return;
     } else if (pushConstants.shadowDebugMode == 3u) {
-        // Mode 3: Show light-space depth coordinates
-        vec4 fragPosLightSpace = shadow.lightSpaceMatrix * vec4(fragPosition, 1.0);
-        vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
-
-        // DIAGNOSTIC: Show if matrix is working
-        // If fragPosition varies but fragPosLightSpace doesn't, the matrix is identity/broken
-        // Visualize world-space position (should show gradients)
-        vec3 worldViz = abs(fragPosition) / 10.0;  // Normalize by 10 units
-
-        // Show NDC coordinates after light transform
-        // IMPORTANT: In Vulkan, depth (Z) is already in [0,1], only X/Y need transformation
-        vec3 ndcViz;
-        ndcViz.x = projCoords.x * 0.5 + 0.5;
-        ndcViz.y = projCoords.y * 0.5 + 0.5;
-        ndcViz.z = projCoords.z;  // Already in [0,1] for Vulkan
-
-        // Split screen: left half = world position, right half = light-space position
-        if (fragTexCoord.x < 0.5) {
-            // Left: world position (should show color gradients)
-            outColor = vec4(worldViz, 1.0);
-        } else {
-            // Right: light-space position
-            if (ndcViz.x < 0.0 || ndcViz.x > 1.0 || ndcViz.y < 0.0 || ndcViz.y > 1.0) {
-                outColor = vec4(1.0, 0.0, 1.0, 1.0);  // Magenta = out of XY bounds
-            } else if (ndcViz.z < 0.0 || ndcViz.z > 1.0) {
-                outColor = vec4(1.0, 1.0, 0.0, 1.0);  // Yellow = out of depth bounds
-            } else {
-                outColor = vec4(ndcViz, 1.0);
-            }
-        }
-        return;
-    } else if (pushConstants.shadowDebugMode == 4u) {
-        // Mode 4: Sample shadow map depth directly and visualize
-        vec4 fragPosLightSpace = shadow.lightSpaceMatrix * vec4(fragPosition, 1.0);
-        vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
-        // Transform X/Y to [0,1], Z is already in [0,1] for Vulkan
-        projCoords.xy = projCoords.xy * 0.5 + 0.5;
-
-        // Check bounds
-        if (projCoords.x < 0.0 || projCoords.x > 1.0 || projCoords.y < 0.0 || projCoords.y > 1.0) {
-            outColor = vec4(1.0, 0.0, 0.0, 1.0);  // Red = out of bounds
-            return;
-        }
-
-        // Sample the shadow map depth (note: can't directly read depth from sampler2DShadow)
-        // Instead, let's visualize the projected coordinates and current fragment depth
-        float currentDepth = projCoords.z;
-
-        // Visualize: R = projected X, G = projected Y, B = current depth
-        outColor = vec4(projCoords.x, projCoords.y, currentDepth, 1.0);
-        return;
-    } else if (pushConstants.shadowDebugMode == 5u) {
-        // Mode 5: Show just the shadow factor as grayscale (simpler than mode 1)
-        // This helps see if ANY shadowing is happening
-        // Use the shadow factor calculated at the start of main()
-        outColor = vec4(vec3(shadowFactor), 1.0);
-        return;
-    } else if (pushConstants.shadowDebugMode == 6u) {
-        // Mode 6: Show detailed shadow sampling debug info
-        vec4 fragPosLightSpace = shadow.lightSpaceMatrix * vec4(fragPosition, 1.0);
-        vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
-        projCoords.xy = projCoords.xy * 0.5 + 0.5;
-
-        // Check if in bounds
-        if (projCoords.x < 0.0 || projCoords.x > 1.0 || projCoords.y < 0.0 || projCoords.y > 1.0) {
-            outColor = vec4(1.0, 0.0, 0.0, 1.0);  // Red = out of XY bounds
-            return;
-        }
-        if (projCoords.z < 0.0 || projCoords.z > 1.0) {
-            outColor = vec4(1.0, 1.0, 0.0, 1.0);  // Yellow = out of Z bounds
-            return;
-        }
-
-        // Sample shadow map at center (no PCF)
-        float currentDepth = projCoords.z - shadow.shadowBias;
-        currentDepth = clamp(currentDepth, 0.0, 1.0);
-        float shadowSample = texture(shadowMapSampler, vec3(projCoords.xy, currentDepth));
-
-        // Show: R = current depth, G = shadow sample result, B = 0
-        outColor = vec4(currentDepth, shadowSample, 0.0, 1.0);
+        // Tile UV and depth; magenta = outside the tile or no light in it
+        int tile = max(shadow.debugTile, 0);
+        vec3 coords = vec3(0.0);
+        bool inside = shadow.lightIndex[tile] >= 0 && projectToTile(tile, fragPosition, coords);
+        outColor = vec4(inside ? coords : vec3(1.0, 0.0, 1.0), 1.0);
         return;
     }
 

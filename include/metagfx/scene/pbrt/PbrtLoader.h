@@ -22,6 +22,7 @@ struct PbrtLoadResult {
     PbrtCameraParams       camera;       ///< Camera params (check camera.defined before using)
     std::string            envMapPath;   ///< Path to environment map (from LightSource "infinite"), empty if none
     float                  envMapScale = 1.0f;
+    glm::mat3              envMapToWorld{ 1.0f };  ///< Rotation of the infinite light
 };
 
 /**

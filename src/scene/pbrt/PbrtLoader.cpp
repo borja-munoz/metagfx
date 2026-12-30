@@ -32,6 +32,7 @@ PbrtLoadResult PbrtLoader::Load(rhi::GraphicsDevice* device,
     out.camera      = parsed.camera;
     out.envMapPath  = parsed.envMapPath;
     out.envMapScale = parsed.envMapScale;
+    out.envMapToWorld = parsed.envMapToWorld;
 
     // ── Assemble Model ───────────────────────────────────────────────────────
     if (parsed.meshes.empty()) {

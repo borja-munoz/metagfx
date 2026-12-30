@@ -5,46 +5,81 @@
 
 #include "metagfx/core/Types.h"
 #include "metagfx/rhi/GraphicsDevice.h"
-#include "metagfx/rhi/Texture.h"
-#include "metagfx/rhi/Framebuffer.h"
 #include "metagfx/rhi/Sampler.h"
-#include "metagfx/scene/Camera.h"
+#include "metagfx/rhi/Texture.h"
+#include "metagfx/scene/Light.h"
 #include <glm/glm.hpp>
+#include <memory>
+#include <vector>
 
 namespace metagfx {
 
-// Shadow map for directional light shadow rendering
-// Creates a depth-only framebuffer and manages light-space transformation matrices
+class Model;
+
+// Part of the scene that the shadow maps should cover
+struct ShadowBounds {
+    glm::vec3 center{ 0.0f };
+    float radius = 0.0f;       // Sphere the maps are fitted to
+    float depthRadius = 0.0f;  // Sphere that also holds the casters outside the fit
+};
+
+// Leaves meshes that dwarf the rest of the model (a ground plane around a building, say) out
+// of the fit, since covering them would leave the actual content with a handful of texels.
+ShadowBounds FitShadowBounds(const Model& model);
+
+// Shadow lookup data for the model shader (std140, must match ShadowUBO in model.frag)
+struct ShadowUniforms {
+    glm::mat4 lightSpace[4];  // World space -> tile clip space
+    glm::vec4 atlasRect[4];   // xy = offset, zw = size, in atlas UVs
+    glm::ivec4 lightIndex;    // Light drawn in each tile, -1 = unused
+    float bias;               // World-space distance
+    int32 debugTile;          // Tile shown by the debug modes, -1 = all
+    float padding[2];
+};
+static_assert(sizeof(ShadowUniforms) == 352, "Must match ShadowUBO in model.frag");
+
+// Depth atlas shared by up to four shadow-casting lights, one tile each.
+// Directional and spot lights are supported; point lights would need six views.
 class ShadowMap {
 public:
-    ShadowMap(Ref<rhi::GraphicsDevice> device, uint32 width, uint32 height);
-    ~ShadowMap();
+    static constexpr uint32 MAX_TILES = 4;
+    static constexpr uint32 TILES_PER_ROW = 2;
 
-    // Update light-space transformation matrix for directional light
-    void UpdateLightMatrix(const glm::vec3& lightDir, const Camera& camera);
+    struct Tile {
+        uint32 lightIndex;     // Index into the scene's lights
+        glm::mat4 lightSpace;  // Lookup matrix: uv = ndc.xy * 0.5 + 0.5 on every backend
+    };
 
-    // Getters
-    uint32 GetWidth() const { return m_Width; }
-    uint32 GetHeight() const { return m_Height; }
+    ShadowMap(Ref<rhi::GraphicsDevice> device, uint32 tileSize);
+
+    static bool CanCastShadows(const Light& light);
+
+    // Gives a tile to the first MAX_TILES eligible lights, in scene order, and fits their
+    // projections to the bounds
+    void Update(const std::vector<std::unique_ptr<Light>>& lights, const ShadowBounds& bounds);
+
+    const std::vector<Tile>& GetTiles() const { return m_Tiles; }
+    int FindTile(uint32 lightIndex) const;  // -1 if the light has none
+
+    // Pixel rectangle of a tile, for the depth pass viewport
+    glm::uvec2 GetTileOrigin(uint32 tile) const;
+    uint32 GetTileSize() const { return m_TileSize; }
+
+    // World space -> clip space for rendering the depth pass. Flips Y on backends whose
+    // NDC points up, so a tile's contents match Vulkan's.
+    glm::mat4 GetDepthPassMatrix(uint32 tile) const;
+
+    ShadowUniforms GetUniforms(float bias, int debugTile) const;
+
     Ref<rhi::Texture> GetDepthTexture() const { return m_DepthTexture; }
-    Ref<rhi::Framebuffer> GetFramebuffer() const { return m_Framebuffer; }
     Ref<rhi::Sampler> GetSampler() const { return m_Sampler; }
-    const glm::mat4& GetLightSpaceMatrix() const { return m_LightSpaceMatrix; }
 
 private:
     Ref<rhi::GraphicsDevice> m_Device;
-
-    // Shadow map resources
     Ref<rhi::Texture> m_DepthTexture;
-    Ref<rhi::Framebuffer> m_Framebuffer;
     Ref<rhi::Sampler> m_Sampler;  // Comparison sampler for PCF
-
-    // Dimensions
-    uint32 m_Width;
-    uint32 m_Height;
-
-    // Light-space transformation matrix
-    glm::mat4 m_LightSpaceMatrix;
+    uint32 m_TileSize;
+    std::vector<Tile> m_Tiles;
 };
 
 } // namespace metagfx

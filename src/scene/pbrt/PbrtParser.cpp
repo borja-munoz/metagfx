@@ -2,6 +2,7 @@
 // src/scene/pbrt/PbrtParser.cpp
 // ============================================================================
 #include "metagfx/scene/pbrt/PbrtParser.h"
+#include "metagfx/scene/LoopSubdivision.h"
 #include "metagfx/rhi/GraphicsDevice.h"
 #include "metagfx/utils/TextureUtils.h"
 #include "metagfx/core/Logger.h"
@@ -659,6 +660,7 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
     glm::vec3 albedo    { 0.5f, 0.5f, 0.5f };
     float     roughness = 0.5f;
     float     metallic  = 0.0f;
+    bool      isMirror  = false;
 
     if (typeStr == "diffuse" || typeStr == "coateddiffuse") {
         // GetVec3 returns default when reflectance is a texture ref (string) — handled below
@@ -678,6 +680,13 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
             float vr = GetFloat(params, "vroughness", ur);
             roughness = (ur + vr) * 0.5f;
         }
+        // Decided from the file's values, before clamping. PBRT's default roughness is 0.
+        // Coated or textured conductors do not qualify.
+        isMirror = typeStr == "conductor" &&
+                   GetString(params, "roughness", "").empty() &&
+                   GetFloat(params, "roughness",
+                            std::max(GetFloat(params, "uroughness", 0.0f),
+                                     GetFloat(params, "vroughness", 0.0f))) <= 0.0f;
         roughness = std::max(roughness, 0.02f);
         metallic  = 1.0f;
 
@@ -697,6 +706,7 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
         albedo    = glm::vec3(1.0f);
         roughness = 0.0f;
         metallic  = 1.0f;
+        isMirror  = true;
 
     } else if (typeStr == "mix") {
         // Blend two named materials by 'amount' (PBRT v4: namedmaterial1/namedmaterial2)
@@ -744,6 +754,7 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
     }
 
     Material mat(albedo, roughness, metallic);
+    mat.SetMirror(isMirror);
 
     // ── Texture map application ───────────────────────────────────────────────
     // Albedo: reflectance may be a texture reference (stored as string in params)
@@ -885,6 +896,8 @@ void PbrtParser::HandleShape(PbrtLexer& /*lex*/, const std::string& typeStr,
                               const ParamMap& params) {
     if (typeStr == "trianglemesh") {
         BuildTriangleMesh(params);
+    } else if (typeStr == "loopsubdiv") {
+        BuildLoopSubdiv(params);
     } else if (typeStr == "plymesh") {
         BuildPlyMesh(params);
     } else if (typeStr == "sphere") {
@@ -1040,6 +1053,103 @@ void PbrtParser::BuildTriangleMesh(const ParamMap& params) {
         m_Result.lights.push_back(std::move(light));
     }
 
+    EmitMesh(std::move(mesh));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LoopSubdiv
+// ─────────────────────────────────────────────────────────────────────────────
+
+void PbrtParser::BuildLoopSubdiv(const ParamMap& params) {
+    // ── Positions ────────────────────────────────────────────────────────────
+    auto posIt = params.find("P");
+    if (posIt == params.end()) {
+        METAGFX_WARN << "PbrtParser: LoopSubdiv has no P (positions)";
+        return;
+    }
+    const auto* posFloats = std::get_if<std::vector<float>>(&posIt->second);
+    if (!posFloats || posFloats->size() < 3) {
+        METAGFX_WARN << "PbrtParser: LoopSubdiv P array is too small";
+        return;
+    }
+    size_t numVerts = posFloats->size() / 3;
+
+    // ── UVs (optional) ───────────────────────────────────────────────────────
+    const std::vector<float>* uvFloats = nullptr;
+    auto uvIt = params.find("st");
+    if (uvIt != params.end()) uvFloats = std::get_if<std::vector<float>>(&uvIt->second);
+    if (!uvFloats) {
+        uvIt = params.find("uv");
+        if (uvIt != params.end()) uvFloats = std::get_if<std::vector<float>>(&uvIt->second);
+    }
+
+    // ── Indices ───────────────────────────────────────────────────────────────
+    auto idxIt = params.find("indices");
+    if (idxIt == params.end()) {
+        METAGFX_WARN << "PbrtParser: LoopSubdiv has no indices";
+        return;
+    }
+    std::vector<uint32_t> indices;
+    if (auto* vi = std::get_if<std::vector<int>>(&idxIt->second)) {
+        indices.reserve(vi->size());
+        for (int i : *vi) indices.push_back(static_cast<uint32_t>(i));
+    } else if (auto* si = std::get_if<int>(&idxIt->second)) {
+        indices.push_back(static_cast<uint32_t>(*si));
+    }
+    if (indices.empty() || indices.size() % 3 != 0) {
+        METAGFX_WARN << "PbrtParser: LoopSubdiv needs a non-zero multiple of 3 indices, got "
+                     << indices.size();
+        return;
+    }
+    for (uint32_t index : indices) {
+        if (index >= numVerts) {
+            METAGFX_WARN << "PbrtParser: LoopSubdiv index " << static_cast<int>(index)
+                         << " is out of range for " << numVerts << " vertices";
+            return;
+        }
+    }
+
+    // ── Subdivision levels ────────────────────────────────────────────────────
+    // PBRT v4 names this "levels" (default 3); older files use "nlevels".
+    constexpr int kMaxLevels = 6;  // Each level quadruples the triangle count
+    int levels = static_cast<int>(GetFloat(params, "levels", GetFloat(params, "nlevels", 3.0f)));
+    if (levels > kMaxLevels) {
+        METAGFX_WARN << "PbrtParser: LoopSubdiv levels clamped from " << levels
+                     << " to " << kMaxLevels;
+    }
+    levels = glm::clamp(levels, 0, kMaxLevels);
+
+    // ── Apply CTM ────────────────────────────────────────────────────────────
+    const glm::mat4& M = m_State.ctm;
+
+    std::vector<Vertex> vertices;
+    vertices.reserve(numVerts);
+    for (size_t i = 0; i < numVerts; ++i) {
+        Vertex v;
+        glm::vec3 pos((*posFloats)[i*3+0], (*posFloats)[i*3+1], (*posFloats)[i*3+2]);
+        v.position = glm::vec3(M * glm::vec4(pos, 1.0f));
+        v.normal   = glm::vec3(0.0f, 1.0f, 0.0f);  // replaced by LoopSubdivision
+        v.texCoord = (uvFloats && uvFloats->size() >= (i+1)*2)
+                     ? glm::vec2((*uvFloats)[i*2+0], (*uvFloats)[i*2+1])
+                     : glm::vec2(0.0f);
+        vertices.push_back(v);
+    }
+
+    // ── Apply Loop Subdivision ────────────────────────────────────────────────
+    LoopSubdivision::SubdivideN(vertices, indices, levels);
+    METAGFX_INFO << "PbrtParser: LoopSubdiv applied " << levels
+                 << " level(s) → " << vertices.size() << " verts, "
+                 << indices.size() / 3 << " tris";
+
+    // ── ReverseOrientation ────────────────────────────────────────────────────
+    if (m_State.reverseOrientation) {
+        for (auto& v : vertices) v.normal = -v.normal;
+    }
+
+    PbrtMesh mesh;
+    mesh.vertices = std::move(vertices);
+    mesh.indices  = std::move(indices);
+    mesh.material = m_State.hasMaterial ? m_State.material : Material{};
     EmitMesh(std::move(mesh));
 }
 
@@ -1313,6 +1423,7 @@ void PbrtParser::HandleLightSource(const std::string& typeStr, const ParamMap& p
         if (!mapFile.empty()) {
             m_Result.envMapPath  = (std::filesystem::path(m_BaseDir) / mapFile).string();
             m_Result.envMapScale = scale;
+            m_Result.envMapToWorld = glm::mat3(m_State.ctm);
             METAGFX_INFO << "PbrtParser: infinite light → env map: " << m_Result.envMapPath;
         } else {
             METAGFX_DEBUG << "PbrtParser: infinite light has no mapname, skipping";

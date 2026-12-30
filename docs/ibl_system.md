@@ -57,7 +57,7 @@ vec3 irradiance = texture(irradianceMap, N).rgb;
 vec3 F = FresnelSchlickRoughness(NdotV, F0, roughness);
 vec3 kD = (1.0 - F) * (1.0 - metallic); // Metals have no diffuse
 
-vec3 diffuseIBL = kD * irradiance * albedo;
+vec3 diffuseIBL = kD * irradiance * albedo / PI;  // The map stores irradiance, so divide by PI
 ```
 
 ### Specular IBL
@@ -77,6 +77,12 @@ vec2 brdf = texture(brdfLUT, vec2(NdotV, roughness)).rg;
 // Combine using split-sum approximation
 vec3 specularIBL = prefilteredColor * (F * brdf.x + brdf.y);
 ```
+
+The BRDF LUT needs a clamp-to-edge sampler. With a repeating one, edge-on surfaces (NdotV near 0)
+blend with the opposite side of the table (NdotV near 1).
+
+The maps must not contain infinities, because filtering spreads them into white areas.
+`LoadDDSCubemap()` replaces them with the largest finite half float.
 
 ### Final Lighting
 
@@ -165,7 +171,7 @@ ImGui::SliderFloat("IBL Intensity", &m_IBLIntensity, 0.0f, 2.0f);
 ```
 
 **Default settings:**
-- `m_EnableIBL = true`
+- `m_EnableIBL = false`
 - `m_IBLIntensity = 0.05f` (very subtle)
 
 These values are passed to the shader via push constants:
@@ -178,8 +184,16 @@ struct PushConstants {
     float exposure;
     uint enableIBL;      // 0 = disabled, 1 = enabled
     float iblIntensity;  // 0.0 to 2.0 range
+    // ... shadow settings ...
+    vec4 ambientLight;   // rgb = flat ambient, used when IBL is off
 };
 ```
+
+### Sky Ambient
+
+With IBL off, surfaces get a flat ambient light: `ambientLight * albedo * ao`. It is normally 3%. If a PBRT scene has an infinite light with a `.pfm` map, it is the average color of that map times `m_SkyAmbientStrength` (default 0.5, **Sky Ambient** in the UI). This keeps interiors such as the classroom readable, where walls block the sun.
+
+`AverageEnvironmentColor()` caps very bright texels, so a sun in the map does not dominate. It is only an approximation: the light has no direction and ignores walls.
 
 ## Debugging Tips
 

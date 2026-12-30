@@ -4,6 +4,9 @@
 set(APP_SOURCES
     main.cpp
     Application.cpp
+    ApplicationEnvironment.cpp
+    ApplicationMirror.cpp
+    ApplicationShadows.cpp
 )
 
 set(APP_HEADERS
