@@ -357,6 +357,7 @@ void Application::InitGPUResources() {
     } else {
         METAGFX_INFO << "IBL textures loaded successfully";
     }
+    m_DefaultEnvironment = { m_EnvironmentMap, m_IrradianceMap, m_PrefilteredMap };
 
     // Create scene and initialize light buffer
     m_Scene = std::make_unique<Scene>();
@@ -395,7 +396,7 @@ void Application::InitGPUResources() {
             { BINDING(m_Config.graphicsAPI, ModelBindings::AO), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // AO
             { BINDING(m_Config.graphicsAPI, ModelBindings::IRRADIANCE), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_IrradianceMap, m_CubemapSampler },  // Irradiance
             { BINDING(m_Config.graphicsAPI, ModelBindings::PREFILTERED), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_PrefilteredMap, m_CubemapSampler },  // Prefiltered
-            { BINDING(m_Config.graphicsAPI, ModelBindings::BRDF_LUT), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_BRDF_LUT, m_LinearRepeatSampler },  // BRDF LUT
+            { BINDING(m_Config.graphicsAPI, ModelBindings::BRDF_LUT), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_BRDF_LUT, m_CubemapSampler },  // BRDF LUT
             { BINDING(m_Config.graphicsAPI, ModelBindings::EMISSIVE), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultBlackTexture, m_LinearRepeatSampler },  // Emissive
             { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOWMAP), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_ShadowMap->GetDepthTexture(), m_ShadowMap->GetSampler() },  // Shadow map
             { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOW_UBO), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_ShadowUniformBuffer[frameIndex], nullptr, nullptr },  // Shadow UBO
@@ -422,7 +423,7 @@ void Application::InitGPUResources() {
             { BINDING(m_Config.graphicsAPI, ModelBindings::AO), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // AO
             { BINDING(m_Config.graphicsAPI, ModelBindings::IRRADIANCE), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_IrradianceMap, m_CubemapSampler },  // Irradiance
             { BINDING(m_Config.graphicsAPI, ModelBindings::PREFILTERED), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_PrefilteredMap, m_CubemapSampler },  // Prefiltered
-            { BINDING(m_Config.graphicsAPI, ModelBindings::BRDF_LUT), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_BRDF_LUT, m_LinearRepeatSampler },  // BRDF LUT
+            { BINDING(m_Config.graphicsAPI, ModelBindings::BRDF_LUT), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_BRDF_LUT, m_CubemapSampler },  // BRDF LUT
             { BINDING(m_Config.graphicsAPI, ModelBindings::EMISSIVE), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultBlackTexture, m_LinearRepeatSampler },  // Emissive
             { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOWMAP), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_ShadowMap->GetDepthTexture(), m_ShadowMap->GetSampler() },  // Shadow map
             { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOW_UBO), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_ShadowUniformBuffer[frameIndex], nullptr, nullptr },  // Shadow UBO
@@ -522,7 +523,7 @@ void Application::InitGPUResources() {
 void Application::LoadModel(const std::string& path) {
     METAGFX_INFO << "Loading model: " << path;
 
-    m_HasSkyAmbient = false;  // Set again below if the scene has a sky
+    RestoreDefaultEnvironment();
 
     // ── PBRT v4 scene files ───────────────────────────────────────────────────
     if (path.size() > 5 && path.rfind(".pbrt") == path.size() - 5) {
@@ -553,56 +554,8 @@ void Application::LoadModel(const std::string& path) {
             m_Camera->FrameBoundingBox(center, size, 1.3f);
         }
 
-        // PBRT scenes are self-contained: hide the ground plane and skybox so
-        // they don't intrude on the scene's own geometry and environment.
-        m_ShowGroundPlane = false;
-        m_ShowSkybox      = false;
-
-        // If the PBRT scene specifies an environment map via LightSource "infinite",
-        // load it as a skybox cubemap (PFM equirectangular supported).
-        if (!result.envMapPath.empty()) {
-            METAGFX_INFO << "PBRT scene specifies environment map: " << result.envMapPath;
-            bool envLoaded = false;
-
-            // Try PFM format (equirectangular float image → GPU cubemap)
-            namespace fs = std::filesystem;
-            std::string ext = fs::path(result.envMapPath).extension().string();
-            // lowercase the extension for comparison
-            for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-
-            if (ext == ".pfm") {
-                auto hdr = utils::LoadPFMImage(result.envMapPath);
-                if (hdr.pixels) {
-                    auto cubemap    = utils::LoadCubemapFromEquirectangular(m_Device.get(), hdr, 256);
-                    auto irradiance = utils::ComputeIrradianceCubemap(m_Device.get(), hdr, 32);
-                    m_SkyColor      = utils::AverageEnvironmentColor(hdr) * result.envMapScale;
-                    m_HasSkyAmbient = true;
-                    METAGFX_INFO << "Sky ambient color: (" << m_SkyColor.r << ", "
-                                 << m_SkyColor.g << ", " << m_SkyColor.b << ")";
-                    utils::FreeHDRImage(hdr);
-                    if (cubemap) {
-                        m_EnvironmentMap = std::move(cubemap);
-                        RecreateSkyboxDescriptorSets();
-                        m_ShowSkybox  = true;
-                        m_SkyboxLOD   = 0.0f;
-                        envLoaded = true;
-                        METAGFX_INFO << "PFM environment map loaded as skybox cubemap";
-                    }
-                    if (irradiance) {
-                        m_IrradianceMap = std::move(irradiance);
-                        // IBL is left off by default — the scene's own lights provide direct illumination.
-                        // The user can enable IBL and adjust intensity via the GUI if desired.
-                        METAGFX_INFO << "Diffuse irradiance cubemap computed from PFM (IBL ready, off by default)";
-                    }
-                }
-            }
-
-            if (!envLoaded) {
-                METAGFX_INFO << "Unsupported env map format or load failed for: " << result.envMapPath;
-                METAGFX_INFO << "To use as IBL run: ./bin/tools/ibl_precompute \""
-                             << result.envMapPath << "\" assets/envmaps/ && restart the app";
-            }
-        }
+        EnterPbrtView();
+        LoadPbrtEnvironment(result);
 
         UpdateGroundPlanePosition();
         UpdateMirrorPlacement();
@@ -620,6 +573,7 @@ void Application::LoadModel(const std::string& path) {
     }
 
     // ── Regular model files (Assimp) ──────────────────────────────────────────
+    LeavePbrtView();
     m_Model = std::make_unique<Model>();
     if (!m_Model->LoadFromFile(m_Device.get(), path)) {
         METAGFX_WARN << "Failed to load " << path << ", creating fallback cube";
@@ -808,7 +762,7 @@ void Application::BuildMeshDescriptorSets(MeshDescriptorSets& outSets,
                 { BINDING(api, ModelBindings::AO),            rhi::DescriptorType::SampledTexture, rhi::ShaderStage::Fragment, nullptr,                                aoMap ? aoMap : m_DefaultWhiteTexture,        m_LinearRepeatSampler  },
                 { BINDING(api, ModelBindings::IRRADIANCE),    rhi::DescriptorType::SampledTexture, rhi::ShaderStage::Fragment, nullptr,                                m_IrradianceMap,                              m_CubemapSampler       },
                 { BINDING(api, ModelBindings::PREFILTERED),   rhi::DescriptorType::SampledTexture, rhi::ShaderStage::Fragment, nullptr,                                m_PrefilteredMap,                             m_CubemapSampler       },
-                { BINDING(api, ModelBindings::BRDF_LUT),      rhi::DescriptorType::SampledTexture, rhi::ShaderStage::Fragment, nullptr,                                m_BRDF_LUT,                                   m_LinearRepeatSampler  },
+                { BINDING(api, ModelBindings::BRDF_LUT),      rhi::DescriptorType::SampledTexture, rhi::ShaderStage::Fragment, nullptr,                                m_BRDF_LUT,                                   m_CubemapSampler       },
                 { BINDING(api, ModelBindings::EMISSIVE),      rhi::DescriptorType::SampledTexture, rhi::ShaderStage::Fragment, nullptr,                                emissiveMap ? emissiveMap : m_DefaultBlackTexture, m_LinearRepeatSampler },
                 { BINDING(api, ModelBindings::SHADOWMAP),     rhi::DescriptorType::SampledTexture, rhi::ShaderStage::Fragment, nullptr,                                m_ShadowMap->GetDepthTexture(),               m_ShadowMap->GetSampler() },
                 { BINDING(api, ModelBindings::SHADOW_UBO),    rhi::DescriptorType::UniformBuffer,  rhi::ShaderStage::Fragment, m_ShadowUniformBuffer[frame],           nullptr,                                      nullptr                },
@@ -1948,6 +1902,7 @@ void Application::ShutdownGPUResources() {
     m_PrefilteredMap.reset();
     m_BRDF_LUT.reset();
     m_EnvironmentMap.reset();
+    m_DefaultEnvironment = {};
 
     // Clean up samplers
     m_LinearRepeatSampler.reset();

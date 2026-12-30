@@ -54,6 +54,7 @@ struct PbrtParseResult {
     std::vector<std::unique_ptr<Light>> lights;
     std::string                         envMapPath;   ///< Path to env map from LightSource "infinite" (empty if none)
     float                               envMapScale = 1.0f;
+    glm::mat3                           envMapToWorld{ 1.0f };  ///< Rotation of the infinite light
 };
 
 // ── Parser ────────────────────────────────────────────────────────────────────

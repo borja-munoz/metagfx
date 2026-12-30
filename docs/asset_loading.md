@@ -512,12 +512,16 @@ LightSource "infinite"
     "string mapname" [ "textures/Skydome.pfm" ]
 ```
 
-After parsing, `Application::LoadModel()` reads `result.envMapPath`. If the file has
-extension `.pfm`, it is loaded as an equirectangular HDR image and converted to a GPU
-cubemap for the skybox and an irradiance cubemap for IBL ambient lighting (see
+The parser also records the light's `scale` and its rotation (`envMapToWorld`).
+
+`Application::LoadPbrtEnvironment()` loads `.pfm` files and builds the skybox, irradiance and
+prefiltered cubemaps from them (see
 [HDR Environment Map Loading](#hdr-environment-map-loading-textureutils) below).
 The skybox is automatically shown; IBL is prepared but left off by default so that the
-scene's direct lights dominate — IBL can be enabled at any time via the ImGui panel.
+scene's direct lights dominate. IBL can be enabled at any time via the ImGui panel.
+
+Loading another model restores the default environment maps. The ground plane and skybox
+settings from before the PBRT scene come back with the next non-PBRT model.
 
 While IBL is off, the sky's average color becomes the scene's flat ambient light, in place of
 the default 3% (see [Sky Ambient](ibl_system.md#sky-ambient)).
@@ -909,26 +913,18 @@ if (!result.model || !result.model->IsValid()) {
 
 **Location**: `include/metagfx/utils/TextureUtils.h`, `src/utils/TextureUtils.cpp`
 
-PBRT scenes often specify environment maps as equirectangular HDR images. MetaGFX provides
-a CPU-side pipeline to convert these into GPU-ready cubemaps:
+PBRT scenes specify their sky as an HDR image. MetaGFX converts it on the CPU into
+GPU-ready cubemaps:
 
 ```
-Equirectangular HDR image (PFM / EXR)
-        │
+HDR image (.pfm)
+        │  LoadPFMImage()                 parse header, flip rows, expand RGB to RGBA
         ▼
-  TextureUtils::LoadPFMImage()        ← parse PFM header, flip rows, expand RGB→RGBA
-        │
-        ▼  HDRImageData { float* pixels, width, height, channels }
-        │
-   ┌────┴────────────────────────────────┐
-   │                                     │
-   ▼                                     ▼
-LoadCubemapFromEquirectangular()    ComputeIrradianceCubemap()
-  (for skybox display)               (for IBL ambient fill)
-        │                                 │
-        ▼                                 ▼
-  R16G16B16A16_SFLOAT              R16G16B16A16_SFLOAT
-  TextureCube, 256×256/face        TextureCube, 32×32/face
+HDRImageData
+        ├─ CreateEnvironmentCubemap()     skybox, 256×256 per face
+        ├─ ComputeIrradianceCubemap()     diffuse IBL, 32×32 per face
+        ├─ ComputePrefilteredCubemap()    specular IBL, 128×128 per face, 6 mips
+        └─ AverageEnvironmentColor()      flat ambient color while IBL is off
 ```
 
 ### LoadPFMImage
@@ -942,60 +938,30 @@ Loads a Portable Float Map (`.pfm`) file:
 Only colour PFMs (`"PF"` magic) are supported. Greyscale PFMs (`"Pf"`) are rejected with
 an error log.
 
-### LoadCubemapFromEquirectangular
+### Image layouts
 
-Converts an equirectangular HDR image to a `TextureCube` for skybox display:
+| Image shape | Layout |
+|-------------|--------|
+| Square | Equal-area octahedral, used by PBRT v4. Z is up in the light's space, so the light's rotation is applied (`worldToLight`) |
+| Other | Equirectangular with +Y up; the light's rotation is ignored |
 
-```cpp
-Ref<rhi::Texture> LoadCubemapFromEquirectangular(
-    rhi::GraphicsDevice* device,
-    const HDRImageData&  equirectangular,
-    uint32               faceSize = 256
-);
-```
+### Cubemap builders
 
-For each of the 6 cubemap faces (+X, -X, +Y, -Y, +Z, -Z), each texel's world-space
-direction is computed via `CubemapFaceDir()` (OpenGL/DDS convention), then the
-equirectangular image is sampled at the corresponding (φ, θ) with bilinear filtering
-(horizontal wraparound). Output pixels are stored as **float16** (`R16G16B16A16_SFLOAT`).
+All three take the image, the `worldToLight` rotation and a face size. Texel directions come from
+`CubemapFaceDir()` (OpenGL/DDS convention), and results are stored as `R16G16B16A16_SFLOAT`.
+Float16 is filterable on all backends, while WebGPU needs an optional feature to filter float32.
 
-Float16 is used instead of float32 because WebGPU requires the `float32-filterable`
-optional feature to sample `R32G32B32A32_SFLOAT` textures — a feature not universally
-available. Float16 is filterable on all backends without optional features.
-
-### ComputeIrradianceCubemap
-
-Computes a diffuse irradiance cubemap by integrating the equirectangular environment map
-over the hemisphere (for PBR ambient IBL):
-
-```cpp
-Ref<rhi::Texture> ComputeIrradianceCubemap(
-    rhi::GraphicsDevice* device,
-    const HDRImageData&  equirectangular,
-    uint32               faceSize = 32
-);
-```
-
-Uses cosine-weighted Monte Carlo integration with the Fibonacci spiral:
-
-```
-E(n) ≈ (π / N) × Σᵢ L(ωᵢ)   for N = 128 cosine-weighted samples per texel
-```
-
-The Fibonacci spiral distributes N samples uniformly over the hemisphere without
-clumping. The integrand is the radiance from the equirectangular environment at each
-sample direction. Output is `R16G16B16A16_SFLOAT`, 32×32 per face (irradiance is
-low-frequency; higher resolution adds no visible benefit).
+- **`CreateEnvironmentCubemap()`** samples the image once per texel, with bilinear filtering.
+- **`ComputeIrradianceCubemap()`** takes 128 cosine-weighted samples per texel on a Fibonacci
+  spiral: `E(n) = (π / N) × Σ L(ωᵢ)`.
+- **`ComputePrefilteredCubemap()`** averages 128 GGX-distributed samples per texel. Roughness goes
+  from 0 at mip 0 to 1 at mip 5, matching `MAX_REFLECTION_LOD` in `model.frag`.
 
 ### IBL integration with PBRT scenes
 
-When a PBRT scene defines `LightSource "infinite"`, `Application::LoadModel()`:
-1. Calls `LoadPFMImage()` to decode the HDR file
-2. Calls `LoadCubemapFromEquirectangular()` → stored in `m_EnvironmentMap`; skybox is shown
-3. Calls `ComputeIrradianceCubemap()` → stored in `m_IrradianceMap`; IBL is prepared
-4. Recreates skybox descriptor sets via `RecreateSkyboxDescriptorSets()`
-5. Leaves `m_EnableIBL = false` — the scene's direct lights provide primary illumination;
-   IBL ambient fill can be enabled interactively via **Enable IBL** in the ImGui panel
+`Application::LoadPbrtEnvironment()` (`src/app/ApplicationEnvironment.cpp`) replaces
+`m_EnvironmentMap`, `m_IrradianceMap` and `m_PrefilteredMap`, then recreates the skybox descriptor
+sets. `m_EnableIBL` is left as the user set it (off by default).
 
 ---
 

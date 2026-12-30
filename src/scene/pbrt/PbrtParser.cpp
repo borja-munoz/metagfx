@@ -1423,6 +1423,7 @@ void PbrtParser::HandleLightSource(const std::string& typeStr, const ParamMap& p
         if (!mapFile.empty()) {
             m_Result.envMapPath  = (std::filesystem::path(m_BaseDir) / mapFile).string();
             m_Result.envMapScale = scale;
+            m_Result.envMapToWorld = glm::mat3(m_State.ctm);
             METAGFX_INFO << "PbrtParser: infinite light → env map: " << m_Result.envMapPath;
         } else {
             METAGFX_DEBUG << "PbrtParser: infinite light has no mapname, skipping";

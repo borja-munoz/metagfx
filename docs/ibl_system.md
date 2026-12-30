@@ -57,7 +57,7 @@ vec3 irradiance = texture(irradianceMap, N).rgb;
 vec3 F = FresnelSchlickRoughness(NdotV, F0, roughness);
 vec3 kD = (1.0 - F) * (1.0 - metallic); // Metals have no diffuse
 
-vec3 diffuseIBL = kD * irradiance * albedo;
+vec3 diffuseIBL = kD * irradiance * albedo / PI;  // The map stores irradiance, so divide by PI
 ```
 
 ### Specular IBL
@@ -77,6 +77,12 @@ vec2 brdf = texture(brdfLUT, vec2(NdotV, roughness)).rg;
 // Combine using split-sum approximation
 vec3 specularIBL = prefilteredColor * (F * brdf.x + brdf.y);
 ```
+
+The BRDF LUT needs a clamp-to-edge sampler. With a repeating one, edge-on surfaces (NdotV near 0)
+blend with the opposite side of the table (NdotV near 1).
+
+The maps must not contain infinities, because filtering spreads them into white areas.
+`LoadDDSCubemap()` replaces them with the largest finite half float.
 
 ### Final Lighting
 

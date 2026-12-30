@@ -13,6 +13,7 @@
 #include "metagfx/scene/Scene.h"
 #include "metagfx/scene/PlanarMirror.h"
 #include "metagfx/scene/ShadowMap.h"
+#include <optional>
 #include <SDL3/SDL.h>
 #include <glm/glm.hpp>
 #ifdef METAGFX_USE_VULKAN
@@ -35,6 +36,7 @@ namespace rhi {
 }
 class Material;
 class DirectionalLight;
+struct PbrtLoadResult;
 
 struct ApplicationConfig {
     std::string title = "MetaGFX";
@@ -172,6 +174,12 @@ private:
                          int instanceCount, size_t skipMesh);
     void DrawSkybox(Ref<rhi::CommandBuffer> cmd, const Ref<rhi::DescriptorSet>& descriptorSet);
 
+    // PBRT scene environment (ApplicationEnvironment.cpp)
+    void RestoreDefaultEnvironment();
+    void EnterPbrtView();
+    void LeavePbrtView();
+    void LoadPbrtEnvironment(const PbrtLoadResult& scene);
+
     // Shadows (ApplicationShadows.cpp)
     void CreateShadowBuffers();
     void ReleaseShadowResources();
@@ -208,11 +216,15 @@ private:
     Ref<rhi::Texture> m_DepthBuffer;  // Depth buffer for 3D rendering
 
     // IBL (Image-Based Lighting) resources
-    Ref<rhi::Sampler> m_CubemapSampler;  // Linear filtering for cubemaps
+    Ref<rhi::Sampler> m_CubemapSampler;  // Linear filtering, clamped (cubemaps, BRDF LUT)
     Ref<rhi::Texture> m_IrradianceMap;   // Diffuse irradiance cubemap
     Ref<rhi::Texture> m_PrefilteredMap;  // Specular prefiltered cubemap
     Ref<rhi::Texture> m_BRDF_LUT;        // BRDF integration lookup table
     Ref<rhi::Texture> m_EnvironmentMap;  // Full-resolution environment map for skybox
+    struct EnvironmentMaps {
+        Ref<rhi::Texture> skybox, irradiance, prefiltered;
+    };
+    EnvironmentMaps m_DefaultEnvironment;  // Restored when leaving a PBRT scene with its own sky
 
     // Scene and model
     std::unique_ptr<Scene> m_Scene;
@@ -228,6 +240,10 @@ private:
     int m_ShadowDebugMode = 0;  // 0 = off, 1 = shadow factor, 2 = normals, 3 = tile coordinates
     int m_ShadowDebugTile = -1;  // Atlas tile shown by the debug modes, -1 = all
     bool m_ShowGroundPlane = true;  // Show/hide ground plane
+    struct ViewSettings {
+        bool groundPlane, skybox;
+    };
+    std::optional<ViewSettings> m_ViewBeforePbrt;  // Set while a PBRT scene is loaded
     glm::vec3 m_LightDirection{ 0.0f };       // UI value for the first directional light
     glm::vec3 m_SceneLightDirection{ 0.0f };  // Its direction when the scene was loaded
 

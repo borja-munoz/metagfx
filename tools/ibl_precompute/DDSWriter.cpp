@@ -103,13 +103,14 @@ uint16 FloatToFloat16(float value) {
     v.f = value;
 
     uint32 sign = (v.i >> 16) & 0x8000;
-    uint32 exponent = ((v.i >> 23) & 0xFF) - 112;
+    // Signed: small values would otherwise wrap around and be written as infinity
+    int32 exponent = static_cast<int32>((v.i >> 23) & 0xFF) - 112;
     uint32 mantissa = (v.i >> 13) & 0x3FF;
 
     if (exponent <= 0) {
         return static_cast<uint16>(sign);
     } else if (exponent >= 31) {
-        return static_cast<uint16>(sign | 0x7C00);
+        return static_cast<uint16>(sign | 0x7BFF);  // Largest finite value
     }
 
     return static_cast<uint16>(sign | (exponent << 10) | mantissa);

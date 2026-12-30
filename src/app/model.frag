@@ -460,7 +460,7 @@ void main() {
         vec3 F = FresnelSchlickRoughness(NdotV, F0, roughness);
         vec3 kD = (1.0 - F) * (1.0 - metallic); // Metals have no diffuse
 
-        diffuseIBL = kD * irradiance * albedo;
+        diffuseIBL = kD * irradiance * albedo / PI;
 
         // --- Specular IBL (Prefiltered Environment + BRDF LUT) ---
         // Sample prefiltered environment map based on roughness

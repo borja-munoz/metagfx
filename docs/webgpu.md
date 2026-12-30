@@ -258,8 +258,8 @@ WebGPU requires each **face × mip level** to be uploaded separately using `wgpu
 
 ```cpp
 // src/rhi/webgpu/WebGPUTexture.cpp
-for (uint32 face = 0; face < m_ArrayLayers; ++face) {       // 6 faces
-    for (uint32 mip = 0; mip < m_MipLevels; ++mip) {
+for (uint32 mip = 0; mip < m_MipLevels; ++mip) {
+    for (uint32 face = 0; face < m_ArrayLayers; ++face) {   // 6 faces
         // Compute mip dimensions and align bytesPerRow to 256
         uint32 unalignedBytesPerRow = mipWidth * bytesPerPixel;
         uint32 alignedBytesPerRow   = (unalignedBytesPerRow + 255) & ~255;
@@ -277,12 +277,12 @@ for (uint32 face = 0; face < m_ArrayLayers; ++face) {       // 6 faces
         wgpuQueueWriteTexture(queue, &destination, uploadData,
                               uploadSize, &dataLayout, &writeSize);
 
-        srcOffset += faceSize;  // DDS is face-major: face 0 all mips, face 1 all mips...
+        srcOffset += faceSize;  // Mip-major: mip 0 all faces, mip 1 all faces...
     }
 }
 ```
 
-**DDS face layout**: DDS stores cubemaps face-major — all mips for face 0, then all mips for face 1, etc. The loop structure matches this.
+**Data layout**: `UploadData()` expects cubemaps mip-major on every backend: all faces of mip 0, then all faces of mip 1, etc. `tools/ibl_precompute` writes its `.dds` files the same way. The DDS standard is face-major, so a mipmapped cubemap from another tool would need reordering when loaded.
 
 **Row alignment**: WebGPU requires `bytesPerRow` to be a multiple of 256. When the natural row size is not aligned, rows are repacked into a temporary buffer with padding.
 
