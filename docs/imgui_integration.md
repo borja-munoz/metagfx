@@ -91,7 +91,7 @@ ImGui requires its own render pass to overlay UI on top of the 3D scene:
 
 ```cpp
 VkAttachmentDescription attachment{};
-attachment.format = VK_FORMAT_B8G8R8A8_SRGB;
+attachment.format = rhi::ToVulkanFormat(m_Device->GetSwapChain()->GetFormat());
 attachment.samples = VK_SAMPLE_COUNT_1_BIT;
 attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;     // Load existing content
 attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;

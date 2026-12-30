@@ -49,10 +49,11 @@ void VulkanSwapChain::CreateSwapChain() {
     std::vector<VkPresentModeKHR> presentModes(presentModeCount);
     vkGetPhysicalDeviceSurfacePresentModesKHR(m_Context.physicalDevice, m_Context.surface, &presentModeCount, presentModes.data());
     
-    // Choose format
+    // Choose format. The shaders already apply gamma correction, so an sRGB format would
+    // apply it twice. UNORM also matches the Metal and WebGPU swap chains.
     VkSurfaceFormatKHR surfaceFormat = formats[0];
     for (const auto& format : formats) {
-        if (format.format == VK_FORMAT_B8G8R8A8_SRGB && format.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+        if (format.format == VK_FORMAT_B8G8R8A8_UNORM && format.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
             surfaceFormat = format;
             break;
         }
