@@ -1,6 +1,6 @@
 # Milestone 6.1: BVH (Bounding Volume Hierarchy) – Implementation Plan
 
-**Status**: Approved, Phase 1 in progress
+**Status**: Phase 1 implemented, Phases 2–5 to do
 
 ## Goal
 
