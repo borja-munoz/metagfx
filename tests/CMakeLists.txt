@@ -5,9 +5,13 @@ add_executable(metagfx_tests
     main.cpp
     BVHTests.cpp
     IntersectTests.cpp
+    SceneBVHTests.cpp
     Test.h
+    TestGeometry.h
     TestUtils.h
-    ${CMAKE_SOURCE_DIR}/src/scene/BVH.cpp  # Compiled in directly, to avoid building the whole engine
+    # Compiled in directly, to avoid building the whole engine
+    ${CMAKE_SOURCE_DIR}/src/scene/BVH.cpp
+    ${CMAKE_SOURCE_DIR}/src/scene/SceneBVH.cpp
 )
 
 target_include_directories(metagfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/include)

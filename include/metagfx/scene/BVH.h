@@ -59,8 +59,9 @@ public:
     static constexpr uint32 MAX_DEPTH = 32;  // Also the stack size that traversal needs
     static constexpr uint32 MAX_LEAF_TRIANGLES = 4;
 
-    // Triangles that no ray can hit are left out: no area, not finite, or indices out of range
-    void Build(const std::vector<Vertex>& vertices, const std::vector<uint32>& indices);
+    // Leaves out triangles that no ray can hit (no area, not finite, or indices out of range)
+    // and returns how many there were
+    uint32 Build(const std::vector<Vertex>& vertices, const std::vector<uint32>& indices);
 
     // Closest hit
     bool Intersect(const Ray& ray, RayHit& hit) const;

@@ -1,6 +1,6 @@
 # Milestone 6.1: BVH (Bounding Volume Hierarchy) – Implementation Plan
 
-**Status**: Phases 1 and 2 complete, Phases 3–5 to do
+**Status**: Phases 1–3 complete, Phases 4 and 5 to do
 
 ## Goal
 
@@ -110,19 +110,29 @@ Each scene was built as a single mesh, with rays in random directions from one p
 
 ```cpp
 struct SceneRayHit {
-    float distance;
-    uint32_t mesh, triangle, instance;
+    float t;
+    uint32 mesh, triangle, instance;
     glm::vec2 barycentrics;
     bool frontFace;
 };
 ```
 
 - **Instances**: each has a transform and a mesh. A ray is transformed into the instance's space, so the grid reuses one BVH per mesh. Changing the grid rebuilds only the top level.
-- **Surface data**: a helper interpolates position, normal and UV from a hit and returns the mesh's material. It is separate from traversal, because shadow rays do not need it.
-- **Building**: on first use, so rasterization pays nothing. The structure is dropped when a new model loads, before the old model's meshes are released.
+- **Surface data**: `GetSurface()` interpolates position, normal and UV from a hit. The caller gets the material from the mesh index. It is separate from traversal, because shadow rays do not need it.
+- **Building**: on first use, so rasterization pays nothing. The structure copies the positions, so it can outlive the model. The application drops it when a new model loads (Phase 4).
+- **Front and back**: decided by the mesh's own winding, as in Vulkan and Metal, so mirroring an instance does not turn it inside out.
 - **Level of detail**: always LOD 0, like the shadow pass.
-- **Threads**: single-threaded first. Meshes can be built in parallel if the bathroom misses the target below.
+- **Threads**: single-threaded. The bathroom builds well within the target below, so meshes are not built in parallel.
 - **Opaque only**: alpha-tested and transparent surfaces block rays. Any-hit filtering belongs to 6.3.
+
+**Measured** (Release, one thread, Apple M3, rays in random directions from one point):
+
+| Scene | Meshes | Build | Closest hit | 10×10 copies: rebuild | 10×10 copies: closest hit |
+|---|---|---|---|---|---|
+| Classroom | 79 | 28 ms | 2.6 million rays/s | 2 ms | 2.1 million rays/s |
+| Bathroom PLY meshes | 880 | 159 ms | 7.6 million rays/s | 39 ms | 3.9 million rays/s |
+
+Two levels are slower than one mesh holding everything (Phase 2), because the boxes of neighboring meshes overlap.
 
 **Exit criteria**: tests with translated, rotated, non-uniformly scaled and mirrored instances match brute force on pre-transformed triangles.
 
