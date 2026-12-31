@@ -175,6 +175,17 @@ Comprehensive guide to safe resource management:
 
 ---
 
+#### [BVH and Ray Queries](bvh.md)
+**Topics**: Bounding volume hierarchy, ray intersection, picking
+
+Ray queries on the CPU (Milestone 6.1):
+- Watertight ray-triangle and ray-box tests
+- Building with the surface area heuristic; two levels with instances
+- Picking and the ray-cast normals image in the application
+- Performance, unit tests and limitations
+
+---
+
 #### [Performance Metrics](performance_metrics.md)
 **Topics**: Frame time, draw calls, triangle count, frustum culling counter
 
@@ -287,7 +298,8 @@ Per-milestone implementation notes and artifacts:
 10. [Performance Metrics](performance_metrics.md) - Frame time, draw calls, culling counters
 11. [Resource Management](resource_management.md) - GPU resource lifetimes
 12. [ImGui Integration](imgui_integration.md) - GUI system
-13. [Roadmap](../claude/metagfx_roadmap.md) - Future features
+13. [BVH and Ray Queries](bvh.md) - Ray intersection on the CPU, picking
+14. [Roadmap](../claude/metagfx_roadmap.md) - Future features
 
 **Development**:
 1. [CLAUDE.md](../CLAUDE.md) - Development guide

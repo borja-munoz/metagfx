@@ -4,6 +4,7 @@
 #pragma once
 
 #include "metagfx/core/Types.h"
+#include "metagfx/rhi/AccelerationStructure.h"
 #include "metagfx/rhi/Types.h"
 
 namespace metagfx {
@@ -62,6 +63,16 @@ public:
 
     // Memory barriers (for synchronization between CPU and GPU)
     virtual void BufferMemoryBarrier(Ref<Buffer> buffer) = 0;
+
+    // Acceleration structures (outside BeginRendering/EndRendering). Later commands see the
+    // result without a barrier. The instances are for the top level only, and are copied.
+    virtual void BuildAccelerationStructure(Ref<AccelerationStructure> structure,
+                                            const std::vector<AccelerationStructureInstance>& instances = {});
+
+    // Faster than building again, but tracing slows down as things move away from where they were.
+    // Only positions and instances can change, not their number or the indices.
+    virtual void UpdateAccelerationStructure(Ref<AccelerationStructure> structure,
+                                             const std::vector<AccelerationStructureInstance>& instances = {});
 
 protected:
     CommandBuffer() = default;

@@ -17,6 +17,7 @@ MetaGFX is a backend-agnostic physically-based renderer implementing a common ab
 - Full material system (albedo, roughness, metallic, emissive, normal maps)
 - Image-Based Lighting (IBL) with environment maps and cubemap skybox
 - Skybox rendering with LOD control (all 6 cubemap faces)
+- CPU ray queries: two-level BVH with instances, click-to-pick
 - Interactive UI controls (ImGui on Vulkan, Metal, and WebGPU backends)
 
 ## Build Commands
@@ -331,6 +332,7 @@ Key documentation files:
 - `docs/light_system.md` - Light system design and implementation
 - `docs/pbr_rendering.md` - PBR rendering with Cook-Torrance BRDF
 - `docs/shadow_mapping.md` - Shadow atlas for multiple lights, fitting, bias, PCF
+- `docs/bvh.md` - CPU BVH and ray queries: intersection tests, building, instances, picking, tests
 - `docs/planar_reflections.md` - Planar mirrors: reflection pass, scene mirror detection, floor mirror
 - `docs/resource_management.md` - GPU resource lifetimes, deferred deletion, and per-frame buffer double-buffering
 - `docs/imgui_integration.md` - ImGui GUI system integration and usage

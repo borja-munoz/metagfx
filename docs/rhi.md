@@ -23,7 +23,7 @@ The interfaces include only what's needed for:
 - Material system (Phase 2)
 - Advanced rendering (Phase 7-8)
 
-Additional features (like compute shaders, ray tracing) will be added as needed.
+Additional features (like compute shaders) will be added as needed. The ray tracing interfaces exist, but no backend implements them yet.
 
 ### 4. Type Safety
 - Strong typing with enums and structs
@@ -117,6 +117,63 @@ device->GetSwapChain()->Present();
    - Present to screen
    - Resize handling
 
+10. **AccelerationStructure** - Hardware ray tracing (see below)
+
+## Ray Tracing
+
+`DeviceInfo::rayTracing` tells how a device can trace rays:
+
+| Value | Meaning | Planned for (Milestone 6.2) |
+|---|---|---|
+| `None` | No support. The value of every backend today | |
+| `Compute` | Compute shaders trace the arrays of `SceneBVH` from storage buffers | Vulkan, WebGPU |
+| `Hardware` | `AccelerationStructure` is available | Metal |
+
+`AccelerationStructure` is for hardware only. The [BVH](bvh.md) belongs to the scene layer, above the RHI, so a compute backend could not build one from GPU buffers.
+
+```cpp
+AccelerationStructureDesc desc;
+desc.geometries = { geometry };  // Vertex and index buffers with BufferUsage::AccelerationStructureInput
+auto mesh = device->CreateAccelerationStructure(desc);
+
+desc = {};
+desc.level = AccelerationStructureLevel::Top;
+desc.maxInstanceCount = 100;
+auto scene = device->CreateAccelerationStructure(desc);
+
+cmd->BuildAccelerationStructure(mesh);  // Outside BeginRendering/EndRendering
+cmd->BuildAccelerationStructure(scene, instances);
+```
+
+How the fields map to each API, checked against the Vulkan and metal-cpp headers:
+
+| RHI | Vulkan | Metal |
+|---|---|---|
+| Vertex buffer, offset | `vertexData` (device address) | `setVertexBuffer`, `setVertexBufferOffset` |
+| `vertexStride` | `vertexStride` | `setVertexStride` |
+| `vertexCount` | `maxVertex` = count - 1 | Not needed |
+| Positions | `VK_FORMAT_R32G32B32_SFLOAT` | `AttributeFormatFloat3` |
+| Index buffer, offset | `indexData`, `VK_INDEX_TYPE_UINT32` | `setIndexBuffer`, `setIndexBufferOffset`, `IndexTypeUInt32` |
+| `indexCount` | `primitiveCount` = count / 3 | `setTriangleCount` = count / 3 |
+| `opaque` | `VK_GEOMETRY_OPAQUE_BIT_KHR` | `setOpaque` |
+| Instance `transform` | Row-major 3×4 matrix | Column-major 4×3 matrix |
+| `bottomLevel` | Device address | Index into `setInstancedAccelerationStructures` |
+| `customIndex` | `instanceCustomIndex` (24 bits) | `userID`, with the `UserID` instance descriptor |
+| `mask` | `mask` | `mask` |
+| `PreferFastTrace` | `PREFER_FAST_TRACE` | The default |
+| `PreferFastBuild` | `PREFER_FAST_BUILD` | `AccelerationStructureUsagePreferFastBuild` |
+| `AllowUpdate` | `ALLOW_UPDATE` | `AccelerationStructureUsageRefit` |
+| Update | Build in `UPDATE` mode, onto itself | `refitAccelerationStructure`, without a destination |
+
+Notes for the implementations:
+
+- **Front side**: on Metal, leave the winding option of the instances at its default. Its name suggests otherwise, but `TriangleFrontFacingWindingCounterClockwise` swaps front and back for our meshes. On Vulkan, check this on real hardware.
+- **Scratch memory and instance buffers** stay inside the backends, because their size and alignment rules differ.
+- **Metal** needs `useResource` for every bottom-level structure when tracing.
+- **Vulkan** also needs `VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT` for `BufferUsage::AccelerationStructureInput`. The flag is ignored until the extensions are supported.
+
+A throwaway Metal implementation of this interface gave the same hits as the CPU BVH, including masks, mirrored instances and updates.
+
 ## File Structure
 
 ```
@@ -130,10 +187,12 @@ include/metagfx/rhi/
 ├── Shader.h             (Shader abstraction)
 ├── Pipeline.h           (Pipeline abstraction)
 ├── CommandBuffer.h      (Command recording)
+├── AccelerationStructure.h (Hardware ray tracing)
 └── SwapChain.h          (Swap chain interface)
 
 src/rhi/
 ├── GraphicsDevice.cpp   (Factory function implementation)
+├── AccelerationStructure.cpp (Behavior without hardware ray tracing)
 ├── vulkan/              (Vulkan backend - see vulkan.md)
 ├── metal/               (Metal backend - see metal.md)
 └── webgpu/              (WebGPU backend - see webgpu.md)
@@ -209,6 +268,7 @@ Having multiple backend implementations provides:
 ---
 
 **See Also**:
+- [BVH and Ray Queries](bvh.md) - Ray tracing on the CPU
 - [Modern Graphics APIs](modern_graphics_apis.md) - Underlying concepts
 - [Vulkan Implementation](vulkan.md) - Vulkan-specific details
 - [Metal Implementation](metal.md) - Metal-specific details

@@ -2,10 +2,12 @@
 # src/rhi/CMakeLists.txt
 # ============================================================================
 set(RHI_SOURCES
+    AccelerationStructure.cpp
     GraphicsDevice.cpp
 )
 
 set(RHI_HEADERS
+    ${CMAKE_SOURCE_DIR}/include/metagfx/rhi/AccelerationStructure.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/rhi/GraphicsDevice.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/rhi/Types.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/rhi/Buffer.h

@@ -1,6 +1,6 @@
 # Milestone 6.1: BVH (Bounding Volume Hierarchy) – Implementation Plan
 
-**Status**: Phases 1–4 complete, Phase 5 to do
+**Status**: Phases 1–4 complete, Phase 5 implemented
 
 ## Goal
 
@@ -188,7 +188,11 @@ Changes to existing types:
 
 Scratch memory stays inside the backends, because its size and alignment rules differ. The application fills instances in our own format, and each backend converts them: Vulkan takes a row-major 3×4 matrix, Metal a column-major 4×3 one.
 
-The capability stays `None` on every backend until 6.2 implements the builds. The interface must suit both kinds: a hardware structure hides its contents, while the compute one is a set of storage buffers filled from the CPU BVH.
+The capability stays `None` on every backend until 6.2 implements the builds.
+
+**Changed from the plan**: `AccelerationStructure` is for hardware only. The BVH belongs to the scene layer, above the RHI, so a compute backend could not build one from GPU buffers. On `Compute` devices the application uploads the arrays of `SceneBVH` to storage buffers, and 6.2 hides the difference above the RHI.
+
+**Checked**: a throwaway Metal implementation of the interface gave the same hits as the CPU BVH in about 115,000 hits, with offsets, masks, mirrored instances and updates. It showed that Metal's default winding option is the right one for our meshes. The Vulkan mapping compiles, but cannot be run here.
 
 **Exit criteria**: all backends compile and behave as before. Each field has been checked against the Vulkan and Metal headers, with the mapping written in `docs/rhi.md`.
 
