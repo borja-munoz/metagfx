@@ -1,6 +1,6 @@
 # Milestone 6.3: Ray-Traced Shadows – Implementation Plan
 
-**Status**: Phases 1 to 4 complete. Phase 5 next
+**Status**: Phases 1 to 4 complete. Before Phase 5: correct brightness of area lights, in progress
 
 ## Goal
 
@@ -112,6 +112,7 @@ Glass then casts no shadow at all. Tinted shadows are left out.
 - **Area lights**: rays go to random points of the glowing mesh instead of its center. The position and size of a rectangle or a sphere are enough for the scenes we have.
 - **Rays per light**: 1, 4 or 16, with a different pattern in every pixel.
 - **No denoiser and no accumulation over frames.** Few rays look grainy. Path tracing needs accumulation in HDR, so it is built there, in 7.3.
+- **Both sides are lit** (added after the first check): the walls of the Cornell box have normals that point out of the room, so they were unlit and showed no shadows. `model.frag` now turns normals towards the camera, with shadow maps too.
 
 **Exit criteria**: shadows are sharp at the contact point and softer farther away. In the Cornell box, the shape of the shadows matches the reference image in the repository. The room's colored reflected light will be missing. To be validated by the user.
 

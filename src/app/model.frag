@@ -109,6 +109,9 @@ const int LIGHT_TYPE_SPOT = 2;
 const float PI = 3.14159265359;
 const float NORMAL_BIAS_SCALE = 3.0;  // Relative to the shadow bias
 
+// The vertex normal, on the side of the surface that the camera sees. Set by main().
+vec3 surfaceNormal;
+
 #ifdef TRACE_SHADOWS
 #include "light_shadow.glsl"
 #endif
@@ -178,8 +181,17 @@ vec3 toneMapACES(vec3 color) {
 }
 
 // ============================================================================
-// Normal Mapping
+// Normals
 // ============================================================================
+
+// Surfaces are lit on both sides, as in PBRT, and some scenes have normals that point away from
+// the camera. The triangle decides which side is visible: near the outline of a smooth mesh the
+// vertex normal alone can point away from the camera on the right side too.
+vec3 getSurfaceNormal(vec3 toCamera) {
+    vec3 triangleNormal = cross(dFdx(fragPosition), dFdy(fragPosition));
+    bool sameSide = dot(triangleNormal, fragNormal) * dot(triangleNormal, toCamera) >= 0.0;
+    return sameSide ? fragNormal : -fragNormal;
+}
 
 // Convert tangent-space normal from map to world-space
 // Uses derivative-based TBN matrix calculation (no need for tangent vertex attributes)
@@ -220,7 +232,7 @@ bool projectToTile(int tile, vec3 fragPos, out vec3 coords) {
     // Move toward the light to prevent acne, and along the normal at grazing angles, where
     // coarse meshes with smooth normals would shadow themselves. Doing this in world space
     // gives the same result for orthographic and perspective depth.
-    vec3 normal = fragNormal * inversesqrt(max(dot(fragNormal, fragNormal), 1e-8));
+    vec3 normal = surfaceNormal * inversesqrt(max(dot(surfaceNormal, surfaceNormal), 1e-8));
     float grazing = 1.0 - clamp(dot(normal, toLight), 0.0, 1.0);
     vec3 biasedPos = fragPos + shadow.bias * (toLight + NORMAL_BIAS_SCALE * grazing * normal);
     vec4 clip = shadow.lightSpace[tile] * vec4(biasedPos, 1.0);
@@ -359,6 +371,8 @@ vec3 calculatePBRLighting(LightData light, vec3 fragPos, vec3 normal, vec3 viewD
 }
 
 void main() {
+    surfaceNormal = getSurfaceNormal(pushConstants.cameraPosition.xyz - fragPosition);
+
     // Reflection pass: hide geometry behind the mirror
     if (dot(pushConstants.clipPlane, vec4(fragPosition, 1.0)) < 0.0) {
         discard;
@@ -375,9 +389,9 @@ void main() {
     // Sample normal map (texture or vertex normal)
     vec3 N;
     if ((material.textureFlags & (1u << 1)) != 0u) {  // HasNormalMap
-        N = getNormalFromMap(fragTexCoord, fragPosition, fragNormal);
+        N = getNormalFromMap(fragTexCoord, fragPosition, surfaceNormal);
     } else {
-        N = normalize(fragNormal);
+        N = normalize(surfaceNormal);
     }
 
     // Sample metallic, roughness, and AO based on texture flags
@@ -449,7 +463,7 @@ void main() {
         }
 #ifdef TRACE_SHADOWS
         if ((pushConstants.tracedLights & (1u << i)) != 0u) {
-            lightShadow = traceLightShadow(i, fragPosition, N, fragNormal);
+            lightShadow = traceLightShadow(i, fragPosition, N, surfaceNormal);
             darkestShadow = min(darkestShadow, lightShadow);
         }
 #endif
@@ -589,7 +603,7 @@ void main() {
         outColor = vec4(vec3(factor), 1.0);
         return;
     } else if (pushConstants.shadowDebugMode == 2u) {
-        vec3 unitNormal = fragNormal * inversesqrt(max(dot(fragNormal, fragNormal), 1e-8));
+        vec3 unitNormal = surfaceNormal * inversesqrt(max(dot(surfaceNormal, surfaceNormal), 1e-8));
         outColor = vec4(unitNormal * 0.5 + 0.5, 1.0);
         return;
     } else if (pushConstants.shadowDebugMode == 3u) {
