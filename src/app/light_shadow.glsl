@@ -31,6 +31,7 @@ float traceLightShadow(uint index, vec3 position, vec3 shadingNormal, vec3 verte
                                      : normalize(light.positionAndType.xyz - position);
 
     if (dot(shadingNormal, toLight) <= 0.0) return 1.0;
+    if (type == LIGHT_TYPE_AREA && areaLightFacing(light, toLight) <= 0.0) return 1.0;
     if (type == LIGHT_TYPE_SPOT &&
         dot(-toLight, normalize(light.directionAndRange.xyz)) <= cos(light.spotAngles.y)) return 1.0;
 

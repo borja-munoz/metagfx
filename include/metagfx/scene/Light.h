@@ -9,16 +9,18 @@ namespace metagfx {
 enum class LightType : uint32 {
     Directional = 0,
     Point = 1,
-    Spot = 2
+    Spot = 2,
+    Area = 3
 };
 
 // GPU-compatible light data (std140 layout)
 // Must be exactly 64 bytes for array alignment
 struct LightData {
     glm::vec4 positionAndType;   // xyz = position (world space), w = type
-    glm::vec4 directionAndRange; // xyz = direction (normalized), w = range
+    glm::vec4 directionAndRange; // xyz = direction (normalized), w = range (area lights: surface)
     glm::vec4 colorAndIntensity; // rgb = color, w = intensity
     glm::vec4 spotAngles;        // x = inner cone (rad), y = outer cone (rad), z = att constant, w = att linear
+                                 // (area lights: x = 1 if both sides shine)
 };
 
 // What ray-traced shadows aim at (std140 layout). All zero = a single point.
@@ -60,7 +62,7 @@ public:
     bool GetCastsShadows() const { return m_CastsShadows; }
 
     // Size of the light, for soft ray-traced shadows. It does not change the brightness.
-    // Point and spot lights: radius in world units. Directional: angle from the center to the
+    // Point, spot and area lights: radius in world units. Directional: angle from the center to the
     // edge, in degrees (0.27 for the sun). 0 = sharp shadows.
     void SetSize(float size);
     float GetSize() const { return m_Size; }
@@ -123,6 +125,28 @@ private:
     float m_Range;
     float m_AttenuationConstant;
     float m_AttenuationLinear;
+};
+
+// A glowing surface, small or far enough to be lit from its center. The intensity is the radiance
+// that leaves the surface, so the brightness depends on how large and how far away it is.
+class AreaLight : public Light {
+public:
+    // surface: as seen from the front if it is flat, or the average from all directions.
+    // normal: the side that shines, or zero if light leaves in all directions.
+    AreaLight(const glm::vec3& position,
+              const glm::vec3& normal,
+              float surface,
+              bool twoSided,
+              const glm::vec3& color,
+              float radiance);
+
+    LightData ToGPUData() const override;
+
+private:
+    glm::vec3 m_Position;
+    glm::vec3 m_Normal;
+    float m_Surface;
+    bool m_TwoSided;
 };
 
 // Spot Light (cone-shaped, like flashlight)

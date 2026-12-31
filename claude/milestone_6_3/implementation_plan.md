@@ -1,6 +1,6 @@
 # Milestone 6.3: Ray-Traced Shadows – Implementation Plan
 
-**Status**: Phases 1 to 4 complete. Before Phase 5: correct brightness of area lights, in progress
+**Status**: Phases 1 to 4 complete. Phase 5 in progress
 
 ## Goal
 
@@ -113,6 +113,7 @@ Glass then casts no shadow at all. Tinted shadows are left out.
 - **Rays per light**: 1, 4 or 16, with a different pattern in every pixel.
 - **No denoiser and no accumulation over frames.** Few rays look grainy. Path tracing needs accumulation in HDR, so it is built there, in 7.3.
 - **Both sides are lit** (added after the first check): the walls of the Cornell box have normals that point out of the room, so they were unlit and showed no shadows. `model.frag` now turns normals towards the camera, with shadow maps too.
+- **Brightness of area lights** (added after the first check): it was scaled down twice and ignored the light's surface. Now it is the real radiance × surface ÷ distance², from the light's center, with both shadow methods. The film's ISO is still ignored, so the bathroom (ISO 600) needs a higher exposure.
 
 **Exit criteria**: shadows are sharp at the contact point and softer farther away. In the Cornell box, the shape of the shadows matches the reference image in the repository. The room's colored reflected light will be missing. To be validated by the user.
 
@@ -135,7 +136,6 @@ Glass then casts no shadow at all. Tinted shadows are left out.
 - Colors in the ray-traced view, which need materials (7.1)
 - Tinted shadows through glass, and shadows of alpha-tested surfaces. No current PBRT scene uses the latter
 - Vulkan ray queries (6.4)
-- Correct brightness of area lights. They keep today's approximation, which ignores their size
 
 ## Risks
 

@@ -284,7 +284,8 @@ void Application::DrawShadowControls() {
         anyEligible = true;
 
         const char* type = light.GetType() == LightType::Directional ? "Directional"
-                         : light.GetType() == LightType::Point ? "Point" : "Spot";
+                         : light.GetType() == LightType::Point ? "Point"
+                         : light.GetType() == LightType::Area ? "Area" : "Spot";
         const std::string label = std::string(type) + "##shadow" + std::to_string(i);
         bool casts = light.GetCastsShadows();
         if (ImGui::Checkbox(label.c_str(), &casts)) {
@@ -316,6 +317,9 @@ void Application::DrawShadowControls() {
     }
     if (!anyEligible) {
         ImGui::TextDisabled(m_TraceShadows ? "No lights in this scene" : "No directional or spot lights in this scene");
+        if (!m_TraceShadows && !lights.empty()) {
+            ImGui::TextDisabled("The Ray Traced method works with its lights");
+        }
     }
 
     ImGui::Spacing();

@@ -489,19 +489,15 @@ void PbrtParser::ParseWorldSection(PbrtLexer& lex) {
             // Store emission in graphics state; shapes in this block become emissive
             float scale = GetFloat(params, "scale", 1.0f);
 
-            // Detect blackbody: a single float L > 100 is a colour temperature (Kelvin),
-            // not an RGB colour.  Convert to approximate sRGB and use scale for intensity.
+            // A single float L > 100 is a colour temperature (Kelvin), not a colour. PBRT gives
+            // its spectrum a luminance of 1, so the scale is the brightness.
             glm::vec3 color(1.0f);
-            float lightIntensity = scale;
-
             auto litIt = params.find("L");
-            bool isBlackbody = false;
             if (litIt != params.end()) {
                 if (auto* fv = std::get_if<float>(&litIt->second)) {
                     if (*fv > 100.0f) {
-                        // Blackbody temperature
-                        color = BlackbodyToRGB(*fv);
-                        isBlackbody = true;
+                        color = glm::pow(BlackbodyToRGB(*fv), glm::vec3(2.2f));  // sRGB to linear
+                        color /= glm::dot(color, glm::vec3(0.2126f, 0.7152f, 0.0722f));
                     } else {
                         color = glm::vec3(*fv);
                     }
@@ -510,22 +506,10 @@ void PbrtParser::ParseWorldSection(PbrtLexer& lex) {
                 }
             }
 
-            // Convert PBRT physical scale to a reasonable rasterizer intensity.
-            // PBRT area lights use radiometric units meant for path tracers —
-            // a logarithmic mapping keeps things in a usable range.
-            if (isBlackbody) {
-                lightIntensity = std::log2(scale + 1.0f) * 3.0f;
-            } else {
-                float maxComp = glm::max(color.r, glm::max(color.g, color.b));
-                if (maxComp > 1.0f) {
-                    color /= maxComp;
-                    lightIntensity = scale * maxComp * 0.1f;
-                } else {
-                    lightIntensity = scale * 0.1f;
-                }
-            }
-
-            m_State.areaLightEmission = color * lightIntensity;
+            auto sidesIt = params.find("twosided");
+            const int* twoSided = sidesIt != params.end() ? std::get_if<int>(&sidesIt->second) : nullptr;
+            m_State.areaLightTwoSided = twoSided && *twoSided != 0;
+            m_State.areaLightEmission = color * scale;
             m_State.hasAreaLight = true;
 
         // ── ReverseOrientation ───────────────────────────────────────────────
@@ -1233,12 +1217,16 @@ void PbrtParser::BuildPlyMesh(const ParamMap& params) {
 
 namespace {
 
-// Soft shadows only need the light's approximate shape: a rectangle if the mesh is flat, or else a sphere
-void SetAreaLightShape(Light& light, const PbrtMesh& mesh, const glm::vec3& centroid) {
+// Approximates the glowing mesh with a rectangle if it is flat, or else with a sphere
+std::unique_ptr<AreaLight> MakeAreaLight(const PbrtMesh& mesh, const glm::vec3& centroid, const glm::vec3& color,
+                                         float radiance, bool twoSided) {
     const auto position = [&mesh](size_t index) { return mesh.vertices[mesh.indices[index]].position; };
     glm::vec3 normal(0.0f);
+    float surface = 0.0f;
     for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
-        normal += glm::cross(position(i + 1) - position(i), position(i + 2) - position(i));
+        const glm::vec3 cross = glm::cross(position(i + 1) - position(i), position(i + 2) - position(i));
+        normal += cross;
+        surface += 0.5f * glm::length(cross);
     }
     float meanSquare = 0.0f;
     for (const auto& v : mesh.vertices) meanSquare += glm::dot(v.position - centroid, v.position - centroid);
@@ -1252,9 +1240,17 @@ void SetAreaLightShape(Light& light, const PbrtMesh& mesh, const glm::vec3& cent
         }
     }
     if (!isFlat) {
-        light.SetSize(radius);
-        return;
+        // From any direction, a convex shape shows a quarter of its surface on average
+        auto light = std::make_unique<AreaLight>(centroid, glm::vec3(0.0f), 0.25f * surface, twoSided, color, radiance);
+        light->SetSize(radius);
+        return light;
     }
+
+    // The vertex normals tell which side shines
+    glm::vec3 front(0.0f);
+    for (const auto& v : mesh.vertices) front += v.normal;
+    if (glm::dot(front, normal) < 0.0f) normal = -normal;
+    auto light = std::make_unique<AreaLight>(centroid, normal, surface, twoSided, color, radiance);
 
     // The smallest rectangle around the mesh has a side along one of its edges
     constexpr size_t MAX_EDGES = 300;
@@ -1274,14 +1270,15 @@ void SetAreaLightShape(Light& light, const PbrtMesh& mesh, const glm::vec3& cent
         const glm::vec2 half = (high - low) * 0.5f;
         if (half.x * half.y < smallestArea) {
             smallestArea = half.x * half.y;
-            light.SetRectangle(u * half.x, v * half.y);
+            light->SetRectangle(u * half.x, v * half.y);
         }
     }
+    return light;
 }
 
 } // namespace
 
-// The mesh glows, and a point light in its center lights the scene
+// The mesh glows, and a light in its center lights the scene
 void PbrtParser::AddAreaLight(PbrtMesh& mesh) {
     const glm::vec3& emission = m_State.areaLightEmission;
     mesh.material.SetEmissiveFactor(emission);
@@ -1293,8 +1290,7 @@ void PbrtParser::AddAreaLight(PbrtMesh& mesh) {
     centroid /= static_cast<float>(mesh.vertices.size());
 
     const float maxComp = glm::max(emission.r, glm::max(emission.g, emission.b));
-    auto light = std::make_unique<PointLight>(centroid, 100.0f, emission / glm::max(maxComp, 0.001f), maxComp * 0.1f);
-    SetAreaLightShape(*light, mesh, centroid);
+    auto light = MakeAreaLight(mesh, centroid, emission / glm::max(maxComp, 0.001f), maxComp, m_State.areaLightTwoSided);
     m_Result.lights.push_back(std::move(light));
 }
 

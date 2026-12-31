@@ -52,10 +52,10 @@ layout(binding = 13) uniform ShadowUBO {
 
 // Light data structure (64 bytes, matches CPU struct)
 struct LightData {
-    vec4 positionAndType;    // xyz=position, w=type (0=dir, 1=point, 2=spot)
-    vec4 directionAndRange;  // xyz=direction, w=range
+    vec4 positionAndType;    // xyz=position, w=type (0=dir, 1=point, 2=spot, 3=area)
+    vec4 directionAndRange;  // xyz=direction, w=range (area: surface; xyz=0 shines everywhere)
     vec4 colorAndIntensity;  // rgb=color, w=intensity
-    vec4 spotAngles;         // x=innerAngle, y=outerAngle, z=attConst, w=attLinear
+    vec4 spotAngles;         // x=innerAngle, y=outerAngle, z=attConst, w=attLinear (area: x=1 if both sides shine)
 };
 
 #ifdef TRACE_SHADOWS
@@ -106,11 +106,20 @@ layout(location = 0) out vec4 outColor;
 const int LIGHT_TYPE_DIRECTIONAL = 0;
 const int LIGHT_TYPE_POINT = 1;
 const int LIGHT_TYPE_SPOT = 2;
+const int LIGHT_TYPE_AREA = 3;
 const float PI = 3.14159265359;
 const float NORMAL_BIAS_SCALE = 3.0;  // Relative to the shadow bias
 
 // The vertex normal, on the side of the surface that the camera sees. Set by main().
 vec3 surfaceNormal;
+
+// How much of a flat area light's surface faces a point: 1.0 = all, 0.0 = it shines away from it
+float areaLightFacing(LightData light, vec3 toLight) {
+    vec3 normal = light.directionAndRange.xyz;
+    if (dot(normal, normal) == 0.0) return 1.0;
+    float facing = -dot(normal, toLight);
+    return light.spotAngles.x > 0.0 ? abs(facing) : max(facing, 0.0);
+}
 
 #ifdef TRACE_SHADOWS
 #include "light_shadow.glsl"
@@ -331,6 +340,14 @@ vec3 calculatePBRLighting(LightData light, vec3 fragPos, vec3 normal, vec3 viewD
         float coneAttenuation = clamp((theta - outerCutoff) / epsilon, 0.0, 1.0);
 
         attenuation = distAttenuation * coneAttenuation;
+
+    } else if (lightType == LIGHT_TYPE_AREA) {
+        // Radiance times the angle that the surface covers. The second term only matters nearby,
+        // and is exact in front of a disc.
+        vec3 toLight = light.positionAndType.xyz - fragPos;
+        lightDir = normalize(toLight);
+        float surface = light.directionAndRange.w;
+        attenuation = surface * areaLightFacing(light, lightDir) / max(dot(toLight, toLight) + surface / PI, 1e-8);
     }
 
     // Calculate radiance

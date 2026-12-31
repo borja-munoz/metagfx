@@ -135,6 +135,33 @@ LightData PointLight::ToGPUData() const {
 }
 
 // ============================================================================
+// AreaLight
+// ============================================================================
+
+AreaLight::AreaLight(const glm::vec3& position,
+                     const glm::vec3& normal,
+                     float surface,
+                     bool twoSided,
+                     const glm::vec3& color,
+                     float radiance)
+    : Light(LightType::Area, color, radiance)
+    , m_Position(position)
+    , m_Normal(normal)
+    , m_Surface(std::max(0.0f, surface))
+    , m_TwoSided(twoSided)
+{
+}
+
+LightData AreaLight::ToGPUData() const {
+    LightData data{};
+    data.positionAndType = glm::vec4(m_Position, static_cast<float>(m_Type));
+    data.directionAndRange = glm::vec4(m_Normal, m_Surface);
+    data.colorAndIntensity = glm::vec4(m_Color, m_Intensity);
+    data.spotAngles = glm::vec4(m_TwoSided ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+    return data;
+}
+
+// ============================================================================
 // SpotLight
 // ============================================================================
 
