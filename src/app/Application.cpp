@@ -34,6 +34,7 @@
 #include "metagfx/scene/ShadowMap.h"
 #include "metagfx/scene/pbrt/PbrtLoader.h"
 #include "metagfx/utils/TextureUtils.h"
+#include <algorithm>
 #include <SDL3/SDL.h>
 #include <cctype>
 #include <filesystem>
@@ -118,18 +119,22 @@ void Application::Init() {
 
     // Initialize model list (static data — done once here, not in InitGPUResources)
     m_AvailableModels = {
-        METAGFX_ASSETS_DIR "/models/AntiqueCamera.glb",
-        METAGFX_ASSETS_DIR "/models/bunny_tex_coords.obj",
-        METAGFX_ASSETS_DIR "/models/DamagedHelmet.glb",
-        METAGFX_ASSETS_DIR "/models/MetalRoughSpheres.glb",
-        METAGFX_ASSETS_DIR "/scenes/cornell-box.pbrt",
-        METAGFX_ASSETS_DIR "/scenes/cornell-box/scene-v4.pbrt",
-        METAGFX_ASSETS_DIR "/scenes/contemporary-bathroom/contemporary-bathroom.pbrt",
-        METAGFX_ASSETS_DIR "/scenes/milestone52-test.pbrt",
-        METAGFX_ASSETS_DIR "/scenes/milestone53-subdiv.pbrt",
-        METAGFX_ASSETS_DIR "/scenes/classroom/scene-v4.pbrt"
+        { "Antique Camera",                  METAGFX_ASSETS_DIR "/models/AntiqueCamera.glb" },
+        { "Bunny",                           METAGFX_ASSETS_DIR "/models/bunny_tex_coords.obj" },
+        { "Classroom",                       METAGFX_ASSETS_DIR "/scenes/classroom/scene-v4.pbrt" },
+        { "Contemporary Bathroom",           METAGFX_ASSETS_DIR "/scenes/contemporary-bathroom/contemporary-bathroom.pbrt" },
+        { "Cornell Box (PBRT)",              METAGFX_ASSETS_DIR "/scenes/cornell-box.pbrt" },
+        { "Cornell Box Bitterli",            METAGFX_ASSETS_DIR "/scenes/cornell-box/scene-v4.pbrt" },
+        { "Damaged Helmet",                  METAGFX_ASSETS_DIR "/models/DamagedHelmet.glb" },
+        { "Metal Rough Spheres",             METAGFX_ASSETS_DIR "/models/MetalRoughSpheres.glb" },
+        { "Milestone 5.2 Test",              METAGFX_ASSETS_DIR "/scenes/milestone52-test.pbrt" },
+        { "Milestone 5.3 Subdivision (PBRT)", METAGFX_ASSETS_DIR "/scenes/milestone53-subdiv.pbrt" },
     };
-    m_CurrentModelIndex = 4;  // Default: Cornell Box
+    std::sort(m_AvailableModels.begin(), m_AvailableModels.end(),
+              [](const ModelEntry& a, const ModelEntry& b) { return a.name < b.name; });
+    for (size_t i = 0; i < m_AvailableModels.size(); ++i) {
+        if (m_AvailableModels[i].name == "Cornell Box Bitterli") m_CurrentModelIndex = static_cast<int>(i);
+    }
 
     InitGPUResources();
     m_Running = true;
@@ -457,7 +462,7 @@ void Application::InitGPUResources() {
 
     // Load model (m_AvailableModels and m_CurrentModelIndex set by caller)
     if (!m_AvailableModels.empty()) {
-        LoadModel(m_AvailableModels[m_CurrentModelIndex]);
+        LoadModel(m_AvailableModels[m_CurrentModelIndex].path);
     }
 
     // Create ground plane for shadow visualization
@@ -815,12 +820,12 @@ void Application::BuildSkyboxDescriptorSets(Ref<rhi::DescriptorSet> (&outSets)[2
 
 void Application::LoadNextModel() {
     m_CurrentModelIndex = (m_CurrentModelIndex + 1) % m_AvailableModels.size();
-    LoadModel(m_AvailableModels[m_CurrentModelIndex]);
+    LoadModel(m_AvailableModels[m_CurrentModelIndex].path);
 }
 
 void Application::LoadPreviousModel() {
     m_CurrentModelIndex = (m_CurrentModelIndex - 1 + m_AvailableModels.size()) % m_AvailableModels.size();
-    LoadModel(m_AvailableModels[m_CurrentModelIndex]);
+    LoadModel(m_AvailableModels[m_CurrentModelIndex].path);
 }
 
 void Application::CreateTestLights() {
@@ -1381,19 +1386,19 @@ void Application::ProcessEvents() {
                 // Direct model selection (1-4)
                 else if (event.key.key == SDLK_1 && m_AvailableModels.size() > 0) {
                     m_CurrentModelIndex = 0;
-                    LoadModel(m_AvailableModels[m_CurrentModelIndex]);
+                    LoadModel(m_AvailableModels[m_CurrentModelIndex].path);
                 }
                 else if (event.key.key == SDLK_2 && m_AvailableModels.size() > 1) {
                     m_CurrentModelIndex = 1;
-                    LoadModel(m_AvailableModels[m_CurrentModelIndex]);
+                    LoadModel(m_AvailableModels[m_CurrentModelIndex].path);
                 }
                 else if (event.key.key == SDLK_3 && m_AvailableModels.size() > 2) {
                     m_CurrentModelIndex = 2;
-                    LoadModel(m_AvailableModels[m_CurrentModelIndex]);
+                    LoadModel(m_AvailableModels[m_CurrentModelIndex].path);
                 }
                 else if (event.key.key == SDLK_4 && m_AvailableModels.size() > 3) {
                     m_CurrentModelIndex = 3;
-                    LoadModel(m_AvailableModels[m_CurrentModelIndex]);
+                    LoadModel(m_AvailableModels[m_CurrentModelIndex].path);
                 }
                 break;
 
@@ -2392,26 +2397,17 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
     // ── Rendering Controls ────────────────────────────────────────────────────
     if (ImGui::CollapsingHeader("Rendering Controls", ImGuiTreeNodeFlags_DefaultOpen)) {
         // Model selection
-        // Must match the order of m_AvailableModels (see Init)
-        const char* modelNames[] = {
-            "Antique Camera",
-            "Bunny",
-            "Damaged Helmet",
-            "Metal Rough Spheres",
-            "Cornell Box (PBRT)",
-            "Cornell Box Bitterli",
-            "Contemporary Bathroom",
-            "Milestone 5.2 Test",
-            "Milestone 5.3 Subdivision (PBRT)",
-            "Classroom"
-        };
-        int currentModel = m_CurrentModelIndex;
-        if (ImGui::Combo("Model", &currentModel, modelNames, IM_ARRAYSIZE(modelNames))) {
-            if (currentModel != m_CurrentModelIndex) {
-                m_CurrentModelIndex = currentModel;
-                m_PendingModelPath = m_AvailableModels[m_CurrentModelIndex];
-                m_HasPendingModel = true;
+        if (ImGui::BeginCombo("Model", m_AvailableModels[m_CurrentModelIndex].name.c_str())) {
+            for (int i = 0; i < static_cast<int>(m_AvailableModels.size()); ++i) {
+                const bool isSelected = i == m_CurrentModelIndex;
+                if (ImGui::Selectable(m_AvailableModels[i].name.c_str(), isSelected) && !isSelected) {
+                    m_CurrentModelIndex = i;
+                    m_PendingModelPath = m_AvailableModels[i].path;
+                    m_HasPendingModel = true;
+                }
+                if (isSelected) ImGui::SetItemDefaultFocus();
             }
+            ImGui::EndCombo();
         }
 
         ImGui::Spacing();

@@ -355,7 +355,11 @@ private:
     bool m_CompareRayTracing = false;  // At the start of the next frame, since it waits for the GPU
 
     // Model management
-    std::vector<std::string> m_AvailableModels;
+    struct ModelEntry {
+        std::string name;  // In the UI
+        std::string path;
+    };
+    std::vector<ModelEntry> m_AvailableModels;  // Sorted by name
     int m_CurrentModelIndex = 0;
     std::string m_PendingModelPath;  // Model to load at start of next frame
     bool m_HasPendingModel = false;
