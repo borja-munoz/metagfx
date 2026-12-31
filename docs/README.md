@@ -201,7 +201,7 @@ Ray tracing in shaders on every backend (Milestones 6.2 and 6.3):
 #### [Testing](testing.md)
 **Topics**: CPU, GPU and image tests, Vulkan validation, GitHub Actions
 
-How to run the tests, what the automated runs cover, and what they leave out.
+How to run the tests, which backends and systems are tested automatically or by hand, and what is left out.
 
 ---
 

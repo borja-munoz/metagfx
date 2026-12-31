@@ -9,6 +9,24 @@ cmake --build . --target metagfx_tests metagfx_gpu_tests
 
 The GPU tests create the device without a window, so they need no display. They fail if the backend reports a validation error, even when the results are right.
 
+## Strategy
+
+No single machine runs every backend, and GitHub's free runners have no GPU for ray tracing. So the automated runs use software drivers where they can, and a Mac covers the rest by hand:
+
+| Backend | Linux | macOS | Windows |
+|---|---|---|---|
+| Vulkan | **Automated**: all tests on Lavapipe, with validation | By hand, through MoltenVK | **Automated**: build and CPU tests. Never run on a GPU |
+| Metal | - | **Automated**: CPU and GPU tests, compute path. By hand: hardware ray tracing and image tests | - |
+| WebGPU | Not tested | By hand | Not tested |
+| Direct3D 12 | - | - | Planned for Milestone 8.1, on WARP |
+
+- **Lavapipe** is a Vulkan driver that runs on the CPU. With the validation layers, it finds mistakes that MoltenVK hides. It also supports Vulkan ray queries, which Milestone 6.4 will use.
+- **WARP** is the same for Direct3D 12, from Microsoft.
+- **The CPU BVH is the reference** for rays: GPU tests compare every backend and path with it. It is tested against checking every triangle.
+- **One set of approved images** is used for all backends, so they are also compared with each other.
+
+Before merging a change of the renderer, run the CPU tests, the GPU tests, and the image tests with `vulkan`, `metal` and `webgpu` on a Mac with hardware ray tracing. [The roadmap review](../claude/roadmap_review.md) has the alternatives that were considered, such as Google Colab for Vulkan ray tracing on real hardware.
+
 ## Image tests
 
 ```bash
@@ -53,8 +71,13 @@ If validation is requested and the layers are not installed, that counts as an e
 
 Lavapipe is a Vulkan driver that runs on the CPU, so the Linux job needs no GPU. The virtual GPU of the macOS job has no hardware ray tracing.
 
+- **Versions**: the Linux job needs Ubuntu 26.04 for its newer validation layers.
+- **Speed**: Linux and macOS keep compiled files between runs with ccache. A new push stops the previous run of the same branch.
+- **When the Linux job fails**: the same can be run in a local Ubuntu 26.04 container, with the packages and commands from the workflow. That is quicker than waiting for GitHub.
+
 ## Not covered
 
 - WebGPU: Dawn would have to be built first. Run its tests locally
+- Vulkan on real Linux and Windows drivers: only Lavapipe and MoltenVK have been used
 - Hardware ray tracing on Metal: run the tests on a Mac that supports it
 - The UI, mirrors, and scenes other than those of the image tests
