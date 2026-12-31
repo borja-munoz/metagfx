@@ -77,6 +77,13 @@ m_ModelPushConstantBuffer[m_CurrentFrame]->CopyData(&modelPushConst, sizeof(Mode
 
 **Rule of thumb**: Any uniform buffer that contains per-frame mutable data and is referenced by a per-frame descriptor set must be double-buffered.
 
+### Compute
+
+- Compute work uses the graphics queue. `VulkanPipeline` keeps its bind point, so `BindPipeline()` and `BindDescriptorSet()` work for both kinds of pipeline.
+- `BufferMemoryBarrier()` turns each `BufferAccess` into a stage and access mask. Vulkan is the only backend that needs these barriers, and MoltenVK can hide a missing one. Check new ones with the validation layers.
+- `SubmitAndWait()` uses its own fence, since those of the swap chain belong to the frames in flight.
+- Rays are traced in compute shaders (`RayTracingSupport::Compute`). The ray tracing extensions are not used, and MoltenVK does not support them. See [GPU Ray Tracing](ray_tracing.md).
+
 ### Frame Counter Synchronization
 
 `VulkanSwapChain` maintains its own `m_CurrentFrame` counter, which it advances **inside** `Present()` before returning. The application's `m_CurrentFrame` must be kept in sync with the swap chain's counter — not advanced independently — to avoid using the wrong descriptor set or buffer slot.
@@ -117,7 +124,7 @@ This ensures the application always uses the same frame index as the swap chain'
    - SPIR-V shader module creation
    - Entry point management
 
-6. **VulkanPipeline** - Graphics pipeline
+6. **VulkanPipeline** - Graphics and compute pipelines
    - Complete pipeline state
    - Vertex input layout
    - Rasterization, depth, blending states
@@ -125,7 +132,7 @@ This ensures the application always uses the same frame index as the swap chain'
 
 7. **VulkanCommandBuffer** - Command recording
    - Render pass management
-   - Draw commands
+   - Draw commands and compute dispatches
    - Pipeline binding
    - Viewport and scissor setting
 

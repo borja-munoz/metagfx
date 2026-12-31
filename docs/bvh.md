@@ -1,6 +1,6 @@
 # BVH and Ray Queries
 
-A bounding volume hierarchy (BVH) on the CPU answers two questions about the loaded model: what does a ray hit first, and does it hit anything at all. The rasterizer does not use it. It serves picking today, and is the basis and the reference for ray tracing on the GPU (Milestone 6.2).
+A bounding volume hierarchy (BVH) on the CPU answers two questions about the loaded model: what does a ray hit first, and does it hit anything at all. The rasterizer does not use it. It serves picking, and is the basis and the reference for [ray tracing on the GPU](ray_tracing.md).
 
 | File | Contents |
 |---|---|
@@ -42,7 +42,7 @@ Nodes are split with the surface area heuristic, using 16 bins per axis. Leaves 
 
 Two levels are slower to trace than a single BVH over everything, because the boxes of neighboring meshes overlap. In return, moving or adding copies does not rebuild the meshes. Rays are transformed into each instance's space without normalizing the direction, so `t` stays comparable between instances.
 
-Nodes (32 bytes), triangles (48 bytes) and instances (80 bytes) match the std430 layout, so they can be uploaded to storage buffers unchanged.
+Nodes (32 bytes), triangles (48 bytes) and instances (80 bytes) match the std430 layout, so compute shaders can traverse them. Only the indices change on upload, since all meshes share one buffer.
 
 ## Performance
 
@@ -80,4 +80,4 @@ Results are compared with testing every triangle.
 - The ground plane and the floor mirror are not included
 - Meshes cannot be animated without rebuilding their BVH
 
-See [RHI](rhi.md#ray-tracing) for acceleration structures on the GPU.
+See [GPU Ray Tracing](ray_tracing.md) for tracing rays in shaders.

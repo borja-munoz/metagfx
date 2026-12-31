@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 MetaGFX is a backend-agnostic physically-based renderer implementing a common abstract core with multiple graphics API backends (Vulkan, Direct3D 12, Metal, WebGPU). The project is organized around a phased roadmap with milestones tracked in `claude/metagfx_roadmap.md`.
 
-**Current Status**: Milestone 6.1 completed (BVH and Ray Queries). The renderer supports:
+**Current Status**: Milestone 6.2 completed (GPU Ray Tracing). The renderer supports:
 - **Multi-Backend Rendering**: Vulkan (Windows, Linux, macOS), Metal (macOS), and WebGPU (Windows, macOS, Linux, Web)
 - Physically-Based Rendering (PBR) with Cook-Torrance BRDF
 - Real-time shadow mapping with PCF filtering for up to 4 directional and spot lights (shadow atlas)
@@ -18,6 +18,7 @@ MetaGFX is a backend-agnostic physically-based renderer implementing a common ab
 - Image-Based Lighting (IBL) with environment maps and cubemap skybox
 - Skybox rendering with LOD control (all 6 cubemap faces)
 - CPU ray queries: two-level BVH with instances, click-to-pick
+- GPU ray tracing: compute shaders on every backend, hardware on Metal, live debug view
 - Interactive UI controls (ImGui on Vulkan, Metal, and WebGPU backends)
 
 ## Build Commands
@@ -85,11 +86,20 @@ python3 convert_spv.py model.frag.spv model.frag.spv.inl
 
 The compiled shaders (`.spv.inl` files) are included directly in the C++ source.
 
+Shaders that include `src/renderer/trace.glsl` are compiled twice, once per ray tracing path. After changing `trace*.glsl`, rebuild `trace_rays.comp` and `trace_view.comp`:
+
+```bash
+glslangValidator -V name.comp -o name.comp.spv
+glslangValidator -V --target-env vulkan1.2 -DTRACE_HARDWARE name.comp -o name_hardware.comp.spv
+```
+
 **Available Shaders**:
 - `triangle.vert/frag` - Simple vertex color rendering
 - `model.vert/frag` - Full vertex layout with normals and UVs, with PBR lighting and shadows
 - `skybox.vert/frag` - Skybox rendering
 - `shadowmap.vert/frag` - Shadow map depth-only rendering (fragment shader is empty)
+- `src/renderer/trace_rays.comp` - Traces a list of rays, to compare the GPU with the CPU
+- `src/renderer/trace_view.comp/vert/frag` - Ray-traced debug view
 
 ## Architecture
 
@@ -129,7 +139,8 @@ The RHI is the core abstraction that enables multi-backend support. Key principl
 - `Texture` - Images and sampling (implemented)
 - `Sampler` - Texture sampling configuration (implemented)
 - `Shader` - Shader modules from SPIR-V bytecode
-- `Pipeline` - Graphics pipeline state objects
+- `Pipeline` - Graphics and compute pipeline state objects
+- `AccelerationStructure` - Hardware ray tracing (Metal only)
 - `Types.h` - Enums and structs (GraphicsAPI, BufferUsage, ShaderStage, Format, etc.)
 
 **Backend Implementations**:
@@ -333,6 +344,7 @@ Key documentation files:
 - `docs/pbr_rendering.md` - PBR rendering with Cook-Torrance BRDF
 - `docs/shadow_mapping.md` - Shadow atlas for multiple lights, fitting, bias, PCF
 - `docs/bvh.md` - CPU BVH and ray queries: intersection tests, building, instances, picking, tests
+- `docs/ray_tracing.md` - GPU ray tracing: shader functions, compute and hardware paths, debug view, tests
 - `docs/planar_reflections.md` - Planar mirrors: reflection pass, scene mirror detection, floor mirror
 - `docs/resource_management.md` - GPU resource lifetimes, deferred deletion, and per-frame buffer double-buffering
 - `docs/imgui_integration.md` - ImGui GUI system integration and usage

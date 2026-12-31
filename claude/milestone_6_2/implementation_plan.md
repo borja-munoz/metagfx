@@ -1,6 +1,6 @@
 # Milestone 6.2: GPU Ray Tracing – Implementation Plan
 
-**Status**: Phases 1 to 3 complete, Phase 4 implemented, waiting for the user's validation
+**Status**: Complete
 
 ## Goal
 
@@ -148,7 +148,7 @@ The closest hit took 6 to 14 ms in the classroom and 4 to 8 ms in the bathroom, 
 - **Camera rays**: `Camera::GetRay()` gives them at three corners of the screen, and the shader interpolates. The inverse view-projection would lose precision in floats.
 - **Normals**: three per triangle, packed into 32 bits each, in one buffer for all meshes. The view uses 7 storage buffers of the 8 that WebGPU guarantees.
 
-**Exit criteria**: ray-traced normals match the rasterized ones on the three backends, as the CPU image did (fewer than 100 of 583,271 pixels). Correct after orbiting, resizing, changing model, switching backend and changing the instance grid. To be validated by the user.
+**Exit criteria**: ray-traced normals match the rasterized ones on the three backends, as the CPU image did (fewer than 100 of 583,271 pixels). Correct after orbiting, resizing, changing model, switching backend and changing the instance grid. Validated by the user.
 
 **Results**, ray-traced against rasterized normals at 900 x 640. 285,261 pixels are compared, those outside the UI. The three backends, and the compute path on Metal, give the same counts:
 

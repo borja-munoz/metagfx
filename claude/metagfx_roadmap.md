@@ -337,7 +337,7 @@ See `claude/milestone_6_1/implementation_plan.md` for the detailed plan.
 ### Milestone 6.2: GPU Ray Tracing
 **Goal**: Trace rays on the GPU on every backend
 
-- **RHI Compute Support** (does not exist yet):
+- **RHI Compute Support**:
   - Compute pipelines and `CommandBuffer::Dispatch()`
   - Writable storage buffers (storage textures when a shader needs them)
 
@@ -353,7 +353,11 @@ See `claude/milestone_6_1/implementation_plan.md` for the detailed plan.
   - The application queries which path the device offers
   - The same ray queries and results on both paths, checked against the CPU BVH
 
+- **Debug View**: normals, distance, meshes and instances, traced every frame. Without materials, so it cannot show the scene's colors
+
 **Deliverable**: The same rays give matching hits on Vulkan, Metal and WebGPU
+
+See `claude/milestone_6_2/implementation_plan.md` for the detailed plan.
 
 **Later**: the Vulkan ray tracing extensions (VK_KHR_acceleration_structure, VK_KHR_ray_query). MoltenVK does not support them, and no other ray tracing hardware is available for testing.
 
@@ -749,7 +753,7 @@ This means:
 - Hardware ray tracing pipeline (Vulkan/Metal RT)
 - **Ray traced shadows** in hybrid renderer
 - **Deliverable**: Hybrid rasterization + RT (30-60 FPS)
-- **Current Status**: Milestone 6.1 complete
+- **Current Status**: Milestones 6.1 and 6.2 complete
 
 ### Phase 7: Path Tracing Mode (Milestones 7.1-7.3)
 - CPU path tracer with global illumination
@@ -767,4 +771,4 @@ This means:
 - Production pipeline (asset management, denoising, editor)
 - Final optimization and documentation
 
-**Current Focus**: Milestone 6.2 - GPU Ray Tracing
+**Current Focus**: Milestone 6.3 - Hybrid Renderer - Ray Traced Shadows
