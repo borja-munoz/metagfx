@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 MetaGFX is a backend-agnostic physically-based renderer implementing a common abstract core with multiple graphics API backends (Vulkan, Direct3D 12, Metal, WebGPU). The project is organized around a phased roadmap with milestones tracked in `claude/metagfx_roadmap.md`.
 
-**Current Status**: Milestone 5.3 completed (Multi-Light Shadows, Mirrors, Subdivision). The renderer supports:
+**Current Status**: Milestone 6.1 completed (BVH and Ray Queries). The renderer supports:
 - **Multi-Backend Rendering**: Vulkan (Windows, Linux, macOS), Metal (macOS), and WebGPU (Windows, macOS, Linux, Web)
 - Physically-Based Rendering (PBR) with Cook-Torrance BRDF
 - Real-time shadow mapping with PCF filtering for up to 4 directional and spot lights (shadow atlas)

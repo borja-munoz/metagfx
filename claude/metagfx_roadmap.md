@@ -330,6 +330,8 @@ See `claude/milestone_5_3/implementation_plan.md` for the detailed plan.
 
 **Deliverable**: Functional CPU BVH + Abstract AS interfaces in RHI
 
+See `claude/milestone_6_1/implementation_plan.md` for the detailed plan.
+
 ---
 
 ### Milestone 6.2: GPU Ray Tracing
@@ -747,6 +749,7 @@ This means:
 - Hardware ray tracing pipeline (Vulkan/Metal RT)
 - **Ray traced shadows** in hybrid renderer
 - **Deliverable**: Hybrid rasterization + RT (30-60 FPS)
+- **Current Status**: Milestone 6.1 complete
 
 ### Phase 7: Path Tracing Mode (Milestones 7.1-7.3)
 - CPU path tracer with global illumination
@@ -764,4 +767,4 @@ This means:
 - Production pipeline (asset management, denoising, editor)
 - Final optimization and documentation
 
-**Current Focus**: Milestone 6.1 - BVH (Bounding Volume Hierarchy)
+**Current Focus**: Milestone 6.2 - GPU Ray Tracing
