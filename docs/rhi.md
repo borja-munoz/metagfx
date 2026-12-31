@@ -142,7 +142,7 @@ cmd->BufferMemoryBarrier(results, BufferAccess::ComputeWrite, BufferAccess::Frag
 - **Barriers**: `BufferMemoryBarrier()` takes the previous and the next access. Only Vulkan needs it, but call it for every backend.
 - **Settings** go in uniform buffers. Push constants are not supported in compute shaders.
 - **Outside a frame**: `SubmitAndWait()` submits uploads or queries without presenting, and returns when the GPU has finished.
-- **Reading back**: copy to a `GPUToCPU` buffer with a barrier to `HostRead`, submit with `SubmitAndWait()`, then `Map()`.
+- **Reading back**: copy to a `GPUToCPU` buffer (`CopyBuffer()`, or `CopyTextureToBuffer()` for a rendered image) with a barrier to `HostRead`, submit with `SubmitAndWait()`, then `Map()`.
 - **Size**: a shader can use buffers of up to `DeviceInfo::maxStorageBufferSize`.
 - Avoid `.length()` on buffer arrays: SPIRV-Cross needs an extra buffer for it on Metal.
 

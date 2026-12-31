@@ -94,7 +94,7 @@ void VulkanCommandBuffer::BeginRendering(const std::vector<Ref<Texture>>& colorA
         colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         colorAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         colorAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        colorAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        colorAttachment.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;  // See the barriers below
         if (vkTexture->IsSampled()) {
             // Offscreen target that will be read by a later pass
             colorAttachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -123,7 +123,7 @@ void VulkanCommandBuffer::BeginRendering(const std::vector<Ref<Texture>>& colorA
         depthAttachmentDesc.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         depthAttachmentDesc.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         depthAttachmentDesc.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        depthAttachmentDesc.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        depthAttachmentDesc.initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         depthAttachmentDesc.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
         if (vkDepthTexture->IsSampled()) {
@@ -190,15 +190,34 @@ void VulkanCommandBuffer::BeginRendering(const std::vector<Ref<Texture>>& colorA
     VK_CHECK(vkCreateFramebuffer(m_Context.device, &framebufferInfo, nullptr, &framebuffer));
     m_Framebuffers.push_back(framebuffer);
 
-    // Attachments that are reused every frame (depth buffer, shadow map) may still be
-    // written or sampled by the previous frame. Wait for that before clearing them.
-    VkMemoryBarrier reuseBarrier{};
-    reuseBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-    reuseBarrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-                                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    reuseBarrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-                                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-                                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    // Attachments that are reused every frame (depth buffer, shadow map) may still be written or
+    // sampled by the previous frame, and a swap chain image read by the display. Wait for that, then
+    // change their layout, which discards the old contents. The render pass cannot do it: its own
+    // transition would not wait without a subpass dependency.
+    std::vector<VkImageMemoryBarrier> barriers;
+    const auto addBarrier = [&barriers](const VulkanTexture& texture, VkImageAspectFlags aspect, VkImageLayout layout,
+                                        VkAccessFlags writeAccess, VkAccessFlags readAccess) {
+        VkImageMemoryBarrier barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.srcAccessMask = writeAccess;
+        barrier.dstAccessMask = writeAccess | readAccess;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        barrier.newLayout = layout;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = texture.GetImage();
+        barrier.subresourceRange = { aspect, 0, 1, 0, texture.GetArrayLayers() };
+        barriers.push_back(barrier);
+    };
+    if (hasColorAttachment) {
+        addBarrier(*vkTexture, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                   VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT);
+    }
+    if (depthAttachment) {
+        addBarrier(*std::static_pointer_cast<VulkanTexture>(depthAttachment), VK_IMAGE_ASPECT_DEPTH_BIT,
+                   VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                   VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT);
+    }
     vkCmdPipelineBarrier(m_CommandBuffer,
                          VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
                          VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT |
@@ -206,7 +225,7 @@ void VulkanCommandBuffer::BeginRendering(const std::vector<Ref<Texture>>& colorA
                          VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
                          VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
                          VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-                         0, 1, &reuseBarrier, 0, nullptr, 0, nullptr);
+                         0, 0, nullptr, 0, nullptr, static_cast<uint32_t>(barriers.size()), barriers.data());
 
     // Begin render pass
     VkRenderPassBeginInfo beginInfo{};
@@ -326,6 +345,37 @@ void VulkanCommandBuffer::CopyBuffer(Ref<Buffer> src, Ref<Buffer> dst,
     copyRegion.size = size;
     
     vkCmdCopyBuffer(m_CommandBuffer, vkSrc->GetHandle(), vkDst->GetHandle(), 1, &copyRegion);
+}
+
+void VulkanCommandBuffer::CopyTextureToBuffer(Ref<Texture> src, Ref<Buffer> dst, uint32 bytesPerRow) {
+    auto vkSrc = std::static_pointer_cast<VulkanTexture>(src);
+    auto vkDst = std::static_pointer_cast<VulkanBuffer>(dst);
+
+    // EndRendering has left it ready for shaders, which is also how it must stay
+    VkImageMemoryBarrier barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    barrier.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = vkSrc->GetImage();
+    barrier.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    vkCmdPipelineBarrier(m_CommandBuffer, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &barrier);
+
+    VkBufferImageCopy region{};
+    region.bufferRowLength = bytesPerRow / vkSrc->GetBytesPerPixel();  // In pixels
+    region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    region.imageExtent = { vkSrc->GetWidth(), vkSrc->GetHeight(), 1 };
+    vkCmdCopyImageToBuffer(m_CommandBuffer, vkSrc->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           vkDst->GetHandle(), 1, &region);
+
+    std::swap(barrier.srcAccessMask, barrier.dstAccessMask);
+    std::swap(barrier.oldLayout, barrier.newLayout);
+    vkCmdPipelineBarrier(m_CommandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &barrier);
 }
 
 void VulkanCommandBuffer::BindDescriptorSet(VkPipelineLayout layout, VkDescriptorSet descriptorSet,

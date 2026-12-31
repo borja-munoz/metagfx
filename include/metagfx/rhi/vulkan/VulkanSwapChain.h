@@ -28,7 +28,7 @@ public:
     uint32 GetCurrentImageIndex() const { return m_CurrentImageIndex; }
     uint32 GetCurrentFrame() const { return m_CurrentFrame; }
     VkSemaphore GetImageAvailableSemaphore() const { return m_ImageAvailableSemaphores[m_CurrentFrame]; }
-    VkSemaphore GetRenderFinishedSemaphore() const { return m_RenderFinishedSemaphores[m_CurrentFrame]; }
+    VkSemaphore GetRenderFinishedSemaphore() const { return m_RenderFinishedSemaphores[m_CurrentImageIndex]; }
     VkFence GetInFlightFence() const { return m_InFlightFences[m_CurrentFrame]; }
 
 private:
@@ -53,7 +53,7 @@ private:
     // Synchronization
     static constexpr uint32 MAX_FRAMES_IN_FLIGHT = 2;
     std::vector<VkSemaphore> m_ImageAvailableSemaphores;
-    std::vector<VkSemaphore> m_RenderFinishedSemaphores;
+    std::vector<VkSemaphore> m_RenderFinishedSemaphores;  // One per image: presenting may use it until the image comes back
     std::vector<VkFence> m_InFlightFences;
     uint32 m_CurrentFrame = 0;
     uint32 m_CurrentImageIndex = 0;

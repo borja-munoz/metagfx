@@ -1,6 +1,6 @@
 # Milestone 6.3: Ray-Traced Shadows – Implementation Plan
 
-**Status**: Phases 1 to 4 complete. Phase 5 in progress
+**Status**: Complete
 
 ## Goal
 
@@ -156,6 +156,7 @@ Glass then casts no shadow at all. Tinted shadows are left out.
 | `src/rhi/{vulkan,metal,webgpu}/*Device.cpp`, `tests/GPUTest.h` | 1 |
 | `src/rhi/metal/MetalDescriptorSet.cpp`, `MetalAccelerationStructure.cpp` | 2 |
 | `src/renderer/trace*.glsl`, `src/app/light_shadow.glsl`, `src/app/model.frag` | 2, 4 |
+| `src/app/ApplicationScreenshot.cpp`, `src/app/main.cpp`, `tests/CompareImages.cpp`, `tests/image_tests.sh`, `tests/images/` | 5 |
 | `src/app/BindingLayout.h`, `src/app/ApplicationShadows.cpp` | 2–5 |
 | `include/metagfx/scene/{Material,Light}.h`, `src/scene/pbrt/PbrtParser.cpp`, `src/scene/Model.cpp` | 3, 4 |
 

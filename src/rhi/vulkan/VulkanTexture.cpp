@@ -78,6 +78,9 @@ VulkanTexture::VulkanTexture(VulkanContext& context, const TextureDesc& desc)
     if (static_cast<uint32>(desc.usage) & static_cast<uint32>(TextureUsage::Sampled)) {
         imageInfo.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
     }
+    if (static_cast<uint32>(desc.usage) & static_cast<uint32>(TextureUsage::TransferSrc)) {
+        imageInfo.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    }
     if (static_cast<uint32>(desc.usage) & static_cast<uint32>(TextureUsage::ColorAttachment)) {
         imageInfo.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     }
@@ -155,6 +158,10 @@ VulkanTexture::~VulkanTexture() {
             vkFreeMemory(m_Context.device, m_Memory, nullptr);
         }
     }
+}
+
+uint32 VulkanTexture::GetBytesPerPixel() const {
+    return GetFormatSize(m_Format);
 }
 
 void VulkanTexture::UploadData(const void* data, uint64 size) {

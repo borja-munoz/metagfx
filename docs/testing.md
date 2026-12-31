@@ -9,6 +9,27 @@ cmake --build . --target metagfx_tests metagfx_gpu_tests
 
 The GPU tests create the device without a window, so they need no display. They fail if the backend reports a validation error, even when the results are right.
 
+## Image tests
+
+```bash
+cmake --build . --target metagfx metagfx_compare_images
+../tests/image_tests.sh bin vulkan   # Or metal, webgpu
+```
+
+The application renders three scenes to files, which are compared with the approved images in `tests/images`:
+
+| Image | Covers |
+|---|---|
+| `cornell_box_traced` | Area light, soft ray-traced shadows |
+| `subdivision_maps` | Shadow maps |
+| `subdivision_both` | Both methods in one image, hard edges |
+
+A test fails if more than 0.2% of the pixels differ by more than 8 of 255 in any channel, or if there are validation errors. The images were made with Metal. The other backends and Lavapipe give the same ones, except for a pixel or two.
+
+If a change of the image is intended, look at the new one in the output folder (`image_tests`) and copy it to `tests/images`. On GitHub, the output of a failed run can be downloaded from its page.
+
+These options of the application also work on their own: `--scene`, `--backend`, `--size`, `--shadows maps|traced|both`, `--rays` and `--screenshot`.
+
 ## Vulkan validation
 
 | Variable | Effect |
@@ -26,7 +47,7 @@ If validation is requested and the layers are not installed, that counts as an e
 
 | Job | Runs |
 |---|---|
-| Linux, Vulkan on Lavapipe | Build, CPU tests, GPU tests with validation |
+| Linux, Vulkan on Lavapipe | Build, CPU tests, GPU tests and image tests with validation. The image tests use a virtual display (Xvfb) |
 | macOS, Metal | Build, CPU tests, GPU tests on the compute path |
 | Windows, Vulkan | Build and CPU tests |
 
@@ -36,4 +57,4 @@ Lavapipe is a Vulkan driver that runs on the CPU, so the Linux job needs no GPU.
 
 - WebGPU: Dawn would have to be built first. Run its tests locally
 - Hardware ray tracing on Metal: run the tests on a Mac that supports it
-- The rendered image: there is no automated comparison
+- The UI, mirrors, and scenes other than those of the image tests

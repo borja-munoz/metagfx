@@ -20,7 +20,7 @@ vec2 randomNumbers(uvec2 v) {
     return vec2(v >> 8u) / 16777216.0;
 }
 
-// Part of the light that is visible: 0.0 = none, 1.0 = all, or it does not reach the surface anyway.
+// Part of the light that is visible: 0.0 = none, 1.0 = all, or the surface is outside a spot light's cone.
 // shadingNormal is the one used for lighting, vertexNormal does not need unit length.
 float traceLightShadow(uint index, vec3 position, vec3 shadingNormal, vec3 vertexNormal) {
     const LightData light = lightBuffer.lights[index];
@@ -30,8 +30,9 @@ float traceLightShadow(uint index, vec3 position, vec3 shadingNormal, vec3 verte
     const vec3 toLight = directional ? normalize(-light.directionAndRange.xyz)
                                      : normalize(light.positionAndType.xyz - position);
 
-    if (dot(shadingNormal, toLight) <= 0.0) return 1.0;
-    if (type == LIGHT_TYPE_AREA && areaLightFacing(light, toLight) <= 0.0) return 1.0;
+    // One of them faces away from the other, so there is no light to block
+    if (dot(shadingNormal, toLight) <= 0.0) return 0.0;
+    if (type == LIGHT_TYPE_AREA && areaLightFacing(light, toLight) <= 0.0) return 0.0;
     if (type == LIGHT_TYPE_SPOT &&
         dot(-toLight, normalize(light.directionAndRange.xyz)) <= cos(light.spotAngles.y)) return 1.0;
 

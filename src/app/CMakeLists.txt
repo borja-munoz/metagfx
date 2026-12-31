@@ -7,6 +7,7 @@ set(APP_SOURCES
     ApplicationEnvironment.cpp
     ApplicationMirror.cpp
     ApplicationRayQuery.cpp
+    ApplicationScreenshot.cpp
     ApplicationShadows.cpp
 )
 

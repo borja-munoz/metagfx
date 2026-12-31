@@ -334,7 +334,7 @@ m_Context.surface.GetCurrentTexture(&surfaceTexture);
 // Wrap in WebGPUTexture for RHI interface
 ```
 
-**Presentation** is triggered by `surface.Present()` after command submission.
+**Presentation** is triggered by `surface.Present()` after command submission. `Present()` then waits until at most one older frame is unfinished. Dawn would otherwise queue any number of them, and the image would fall behind the input when the GPU is slow.
 
 ---
 

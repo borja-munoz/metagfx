@@ -31,7 +31,7 @@ jobs:
       - name: Install packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ccache ninja-build \
+          sudo apt-get install -y --no-install-recommends ccache ninja-build xvfb xauth \
             libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev
       - uses: actions/cache@v6
@@ -50,6 +50,18 @@ jobs:
         env:
           METAGFX_VALIDATION: 1
           VK_LAYER_SYNCVAL_SHADER_ACCESSES_HEURISTIC: 1
+      # The application needs a window, so it gets a virtual display
+      - name: Image tests
+        run: xvfb-run -a -s "-screen 0 1280x1024x24" tests/image_tests.sh build/bin vulkan image_tests
+        env:
+          METAGFX_VALIDATION: 1
+          VK_LAYER_SYNCVAL_SHADER_ACCESSES_HEURISTIC: 1
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: image-tests
+          path: image_tests
+          if-no-files-found: ignore
 
   macos:
     name: macOS (Metal)

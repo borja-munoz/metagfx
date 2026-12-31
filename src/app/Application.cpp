@@ -58,7 +58,8 @@
 namespace metagfx {
 
 Application::Application(const ApplicationConfig& config)
-    : m_Config(config) {
+    : m_Config(config)
+    , m_ExitCode(config.screenshot.empty() ? 0 : 1) {  // Until it is saved
     Init();
 }
 
@@ -130,11 +131,20 @@ void Application::Init() {
         { "Milestone 5.2 Test",              METAGFX_ASSETS_DIR "/scenes/milestone52-test.pbrt" },
         { "Milestone 5.3 Subdivision (PBRT)", METAGFX_ASSETS_DIR "/scenes/milestone53-subdiv.pbrt" },
     };
+    if (!m_Config.scene.empty()) {
+        m_AvailableModels.push_back({ std::filesystem::path(m_Config.scene).filename().string(), m_Config.scene });
+    }
     std::sort(m_AvailableModels.begin(), m_AvailableModels.end(),
               [](const ModelEntry& a, const ModelEntry& b) { return a.name < b.name; });
     for (size_t i = 0; i < m_AvailableModels.size(); ++i) {
-        if (m_AvailableModels[i].name == "Cornell Box Bitterli") m_CurrentModelIndex = static_cast<int>(i);
+        const bool isFirst = m_Config.scene.empty() ? m_AvailableModels[i].name == "Cornell Box Bitterli"
+                                                    : m_AvailableModels[i].path == m_Config.scene;
+        if (isFirst) m_CurrentModelIndex = static_cast<int>(i);
     }
+
+    m_TraceShadows = m_Config.shadows != ApplicationConfig::Shadows::Maps;
+    m_SplitShadows = m_Config.shadows == ApplicationConfig::Shadows::Both;
+    m_ShadowRays = m_Config.shadowRays;
 
     InitGPUResources();
     m_Running = true;
@@ -1525,6 +1535,9 @@ Application::ModelPushConstants Application::MakeModelPushConstants() const {
         m_HasSkyAmbient ? m_SkyColor * m_SkyAmbientStrength : glm::vec3(0.03f), 0.0f);
     constants.shadowDebugMode = static_cast<uint32>(m_ShadowDebugMode);
     constants.enableShadows   = m_EnableShadows ? 1u : 0u;
+    if (m_SplitShadows) {
+        constants.splitX = m_SplitPosition * static_cast<float>(m_Device->GetSwapChain()->GetWidth());
+    }
     constants.shadowRays      = static_cast<uint32>(m_ShadowRays);
     const auto& lights = m_Scene->GetLights();
     for (size_t i = 0; i < lights.size() && i < 16; ++i) {
@@ -1586,136 +1599,10 @@ void Application::DrawSkybox(Ref<rhi::CommandBuffer> cmd, const Ref<rhi::Descrip
     m_Metrics.drawCalls++;
 }
 
-// In Render():
-void Application::Render() {
+// Draws the image into a texture of the swap chain's size and format. Leaves the pass open, for the UI.
+void Application::DrawMainPass(Ref<rhi::CommandBuffer> cmd, const Ref<rhi::Texture>& target, const ActiveMirror& mirror,
+                               const UniformBufferObject& camera, bool showRayTracedView) {
     using namespace rhi;
-
-    if (!m_Device) return;
-
-    // Process pending backend switch (deferred from ImGui to avoid mid-render teardown)
-    if (m_HasPendingBackendSwitch) {
-        m_HasPendingBackendSwitch = false;
-        SwitchBackend(m_PendingBackendAPI);
-        return;  // Resources recreated; skip the rest of this frame
-    }
-
-    // Recreate instance buffer if dirty (deferred from ImGui to avoid destroying a
-    // buffer that the previous frame's command buffer is still referencing)
-    if (m_InstanceBufferDirty) {
-        m_InstanceBufferDirty = false;
-        m_Device->WaitIdle();  // The previous frame may still be reading the old buffers
-        CreateInstanceBuffer();
-    }
-
-    // Process pending model load (deferred from ImGui UI)
-    if (m_HasPendingModel) {
-        m_HasPendingModel = false;
-
-        // Queue old model for deletion after 2 frames
-        if (m_Model) {
-            m_DeletionQueue.push_back({std::move(m_Model), 2});
-        }
-
-        // Load new model
-        LoadModel(m_PendingModelPath);
-    }
-
-    if (m_RayTracingPathChanged) {
-        m_RayTracingPathChanged = false;
-        ReleaseRayTracingScene();
-    }
-    if (m_CompareRayTracing) {
-        m_CompareRayTracing = false;
-        CompareRayTracing();
-    }
-
-    // Replaces the image, so the passes below are skipped
-    const bool showRayTracedView = m_ShowRayTracedView && PrepareRayTracedView();
-    UpdateShadowMethod();
-
-    // Process deletion queue
-    for (auto it = m_DeletionQueue.begin(); it != m_DeletionQueue.end(); ) {
-        it->frameCount--;
-        if (it->frameCount == 0) {
-            it = m_DeletionQueue.erase(it);
-        } else {
-            ++it;
-        }
-    }
-
-    auto swapChain = m_Device->GetSwapChain();
-    auto backBuffer = swapChain->GetCurrentBackBuffer();
-
-    // Update uniform buffer
-    UniformBufferObject ubo{};
-    // Model matrix: identity (no transformation)
-    glm::mat4 modelMatrix = glm::mat4(1.0f);
-    ubo.model = modelMatrix;
-    ubo.view = m_Camera->GetViewMatrix();
-    ubo.projection = m_Camera->GetProjectionMatrix();
-
-    // Metal uses OpenGL clip space convention (Y-up), while Vulkan requires Y-flip.
-    // The Camera flips Y for Vulkan, so we undo it for Metal.
-    if (m_Device->GetDeviceInfo().api == rhi::GraphicsAPI::Metal) {
-        ubo.projection[1][1] *= -1.0f;
-    }
-
-    // Use per-frame uniform buffer for proper double buffering
-    m_UniformBuffers[m_CurrentFrame]->CopyData(&ubo, sizeof(ubo));
-
-    // Update light buffer before rendering
-    m_Scene->UpdateLightBuffer();
-
-    // Create command buffer
-    auto cmd = m_Device->CreateCommandBuffer();
-
-    // Written before encoding: the values apply to every draw in the main pass
-    const ModelPushConstants modelPushConst = MakeModelPushConstants();
-    m_ModelPushConstantBuffer[m_CurrentFrame]->CopyData(&modelPushConst, sizeof(modelPushConst));
-
-    const ActiveMirror mirror = showRayTracedView ? ActiveMirror{} : ResolveActiveMirror();
-    if (mirror.active) {
-        EnsureMirrorResources();
-    }
-
-    cmd->Begin();
-
-    // Advanced features now working on Metal - all features enabled
-    bool debugDisableAdvancedFeatures = false;  // All features enabled: shadows, ground plane, skybox
-
-    // DEBUG: For WebGPU, gradually enable features
-    #ifdef METAGFX_USE_WEBGPU
-    bool enableWebGPUDrawing = true;  // Clear color works! Now test rendering
-    #else
-    bool enableWebGPUDrawing = true;
-    #endif
-
-    // Add buffer memory barrier to ensure light buffer writes are visible to GPU
-    auto lightBuffer = m_Scene->GetLightBuffer();
-    if (lightBuffer && !debugDisableAdvancedFeatures) {
-        cmd->BufferMemoryBarrier(lightBuffer);
-    }
-
-    // =============================================================================
-    // Shadow Pass: Render scene depth from each shadow-casting light
-    // =============================================================================
-    if (showRayTracedView) {
-        const float distance = glm::distance(m_Camera->GetPosition(), m_Camera->GetOrbitTarget());
-        m_RayTracingView->Trace(*cmd, m_CurrentFrame, *m_Camera, m_RayTracingViewMode, distance);
-    } else {
-        RenderShadowPass(cmd);
-    }
-
-    // =============================================================================
-    // Reflection Pass: Render scene from the reflected camera for the active mirror
-    // =============================================================================
-    if (mirror.active) {
-        RenderReflectionPass(cmd, mirror, ubo);
-    }
-
-    // =============================================================================
-    // Main Pass: Render scene with shadow sampling
-    // =============================================================================
 
     // Begin rendering
     ClearValue colorClear{};
@@ -1728,36 +1615,28 @@ void Application::Render() {
     depthClear.depthStencil.depth = 1.0f;
     depthClear.depthStencil.stencil = 0;
 
-    // Re-enabled depth buffer for Metal testing (Step 2)
-    cmd->BeginRendering({ backBuffer }, m_DepthBuffer, { colorClear, depthClear });
+    cmd->BeginRendering({ target }, m_DepthBuffer, { colorClear, depthClear });
     
     // Set viewport and scissor
     Viewport viewport{};
-    viewport.width = static_cast<float>(swapChain->GetWidth());
-    viewport.height = static_cast<float>(swapChain->GetHeight());
+    viewport.width = static_cast<float>(target->GetWidth());
+    viewport.height = static_cast<float>(target->GetHeight());
     viewport.minDepth = 0.0f;
     viewport.maxDepth = 1.0f;
     cmd->SetViewport(viewport);
     
     Rect2D scissor{};
-    scissor.width = swapChain->GetWidth();
-    scissor.height = swapChain->GetHeight();
+    scissor.width = target->GetWidth();
+    scissor.height = target->GetHeight();
     cmd->SetScissor(scissor);
-
-    // DEBUG: Model rendering test (Step 3)
-    static bool loggedModelTest = false;
-    if (debugDisableAdvancedFeatures && !loggedModelTest) {
-        METAGFX_INFO << "DEBUG: Testing model rendering (shadows/skybox/ground still disabled)";
-        loggedModelTest = true;
-    }
 
     if (showRayTracedView) {
         m_RayTracingView->Draw(*cmd, m_CurrentFrame);
         m_Metrics.drawCalls++;
     }
 
-    // Draw the model FIRST - now enabled for Metal testing
-    if (!showRayTracedView && enableWebGPUDrawing && m_Model && m_Model->IsValid()) {
+    // Draw the model first
+    if (!showRayTracedView && m_Model && m_Model->IsValid()) {
         // Frustum culling + instance count resolution
         //
         // • Instancing ON  → per-instance sphere test; upload only visible transforms.
@@ -1815,7 +1694,7 @@ void Application::Render() {
 
     // Render ground plane with simple grey material (if enabled)
     const bool floorMirrorActive = mirror.active && !mirror.fromScene;
-    if (!showRayTracedView && !debugDisableAdvancedFeatures && m_ShowGroundPlane && !floorMirrorActive && m_GroundPlane && m_GroundPlane->IsValid()) {
+    if (!showRayTracedView && m_ShowGroundPlane && !floorMirrorActive && m_GroundPlane && m_GroundPlane->IsValid()) {
         // Create a simple grey material for the ground
         // Use darker grey to make shadows more visible
         MaterialProperties groundMat{};
@@ -1834,27 +1713,157 @@ void Application::Render() {
         cmd->BindDescriptorSet(GetModelPipeline(), m_GroundPlaneDescriptorSet[m_CurrentFrame], 0);
 
         // Draw ground plane (non-instanced: bind identity matrix to slot 1 so Vulkan is satisfied)
-        if (enableWebGPUDrawing) {
-            for (const auto& mesh : m_GroundPlane->GetMeshes()) {
-                if (mesh && mesh->IsValid()) {
-                    cmd->BindVertexBuffer(mesh->GetVertexBuffer(), 0);
-                    cmd->BindVertexBuffer(m_SingleInstanceBuffer, 1);
-                    cmd->BindIndexBuffer(mesh->GetIndexBuffer());
-                    cmd->DrawIndexed(mesh->GetIndexCount(), 1);
-                    m_Metrics.drawCalls++;
-                }
+        for (const auto& mesh : m_GroundPlane->GetMeshes()) {
+            if (mesh && mesh->IsValid()) {
+                cmd->BindVertexBuffer(mesh->GetVertexBuffer(), 0);
+                cmd->BindVertexBuffer(m_SingleInstanceBuffer, 1);
+                cmd->BindIndexBuffer(mesh->GetIndexBuffer());
+                cmd->DrawIndexed(mesh->GetIndexCount(), 1);
+                m_Metrics.drawCalls++;
             }
         }
     }
 
     if (mirror.active) {
-        DrawMirrorSurface(cmd, mirror, ubo);
+        DrawMirrorSurface(cmd, mirror, camera);
     }
 
     // Render skybox LAST (only where depth >= model depth)
-    if (!showRayTracedView && enableWebGPUDrawing && !debugDisableAdvancedFeatures && m_ShowSkybox) {
+    if (!showRayTracedView && m_ShowSkybox) {
         DrawSkybox(cmd, m_SkyboxDescriptorSet[m_CurrentFrame]);
     }
+}
+
+// In Render():
+void Application::Render() {
+    using namespace rhi;
+
+    if (!m_Device) return;
+
+    // Process pending backend switch (deferred from ImGui to avoid mid-render teardown)
+    if (m_HasPendingBackendSwitch) {
+        m_HasPendingBackendSwitch = false;
+        SwitchBackend(m_PendingBackendAPI);
+        return;  // Resources recreated; skip the rest of this frame
+    }
+
+    // Recreate instance buffer if dirty (deferred from ImGui to avoid destroying a
+    // buffer that the previous frame's command buffer is still referencing)
+    if (m_InstanceBufferDirty) {
+        m_InstanceBufferDirty = false;
+        m_Device->WaitIdle();  // The previous frame may still be reading the old buffers
+        CreateInstanceBuffer();
+    }
+
+    // Process pending model load (deferred from ImGui UI)
+    if (m_HasPendingModel) {
+        m_HasPendingModel = false;
+
+        // Queue old model for deletion after 2 frames
+        if (m_Model) {
+            m_DeletionQueue.push_back({std::move(m_Model), 2});
+        }
+
+        // Load new model
+        LoadModel(m_PendingModelPath);
+    }
+
+    if (m_RayTracingPathChanged) {
+        m_RayTracingPathChanged = false;
+        ReleaseRayTracingScene();
+    }
+    if (m_CompareRayTracing) {
+        m_CompareRayTracing = false;
+        CompareRayTracing();
+    }
+
+    // Replaces the image, so the passes below are skipped
+    const bool showRayTracedView = m_ShowRayTracedView && PrepareRayTracedView();
+    UpdateShadowMethod();
+
+    // Process deletion queue
+    for (auto it = m_DeletionQueue.begin(); it != m_DeletionQueue.end(); ) {
+        it->frameCount--;
+        if (it->frameCount == 0) {
+            it = m_DeletionQueue.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    if (IsScreenshotFrame()) PrepareScreenshot();
+
+    auto swapChain = m_Device->GetSwapChain();
+    auto backBuffer = swapChain->GetCurrentBackBuffer();
+
+    // Update uniform buffer
+    UniformBufferObject ubo{};
+    // Model matrix: identity (no transformation)
+    glm::mat4 modelMatrix = glm::mat4(1.0f);
+    ubo.model = modelMatrix;
+    ubo.view = m_Camera->GetViewMatrix();
+    ubo.projection = m_Camera->GetProjectionMatrix();
+
+    // Metal uses OpenGL clip space convention (Y-up), while Vulkan requires Y-flip.
+    // The Camera flips Y for Vulkan, so we undo it for Metal.
+    if (m_Device->GetDeviceInfo().api == rhi::GraphicsAPI::Metal) {
+        ubo.projection[1][1] *= -1.0f;
+    }
+
+    // Use per-frame uniform buffer for proper double buffering
+    m_UniformBuffers[m_CurrentFrame]->CopyData(&ubo, sizeof(ubo));
+
+    // Update light buffer before rendering
+    m_Scene->UpdateLightBuffer();
+
+    // Create command buffer
+    auto cmd = m_Device->CreateCommandBuffer();
+
+    // Written before encoding: the values apply to every draw in the main pass
+    const ModelPushConstants modelPushConst = MakeModelPushConstants();
+    m_ModelPushConstantBuffer[m_CurrentFrame]->CopyData(&modelPushConst, sizeof(modelPushConst));
+
+    const ActiveMirror mirror = showRayTracedView ? ActiveMirror{} : ResolveActiveMirror();
+    if (mirror.active) {
+        EnsureMirrorResources();
+    }
+
+    cmd->Begin();
+
+    // Add buffer memory barrier to ensure light buffer writes are visible to GPU
+    auto lightBuffer = m_Scene->GetLightBuffer();
+    if (lightBuffer) {
+        cmd->BufferMemoryBarrier(lightBuffer);
+    }
+
+    // =============================================================================
+    // Shadow Pass: Render scene depth from each shadow-casting light
+    // =============================================================================
+    if (showRayTracedView) {
+        const float distance = glm::distance(m_Camera->GetPosition(), m_Camera->GetOrbitTarget());
+        m_RayTracingView->Trace(*cmd, m_CurrentFrame, *m_Camera, m_RayTracingViewMode, distance);
+    } else {
+        RenderShadowPass(cmd);
+    }
+
+    // =============================================================================
+    // Reflection Pass: Render scene from the reflected camera for the active mirror
+    // =============================================================================
+    if (mirror.active) {
+        RenderReflectionPass(cmd, mirror, ubo);
+    }
+
+    // =============================================================================
+    // Main Pass: Render scene with shadow sampling
+    // =============================================================================
+
+    if (IsScreenshotFrame()) {
+        DrawMainPass(cmd, m_ScreenshotTexture, mirror, ubo, showRayTracedView);
+        cmd->EndRendering();
+        CopyScreenshot(*cmd);
+    }
+
+    DrawMainPass(cmd, backBuffer, mirror, ubo, showRayTracedView);
 
     // ImGui rendering order depends on backend:
     // - Metal/WebGPU: ImGui must be rendered within the main render pass (BEFORE EndRendering)
@@ -1878,6 +1887,8 @@ void Application::Render() {
 
     // Present (advances VulkanSwapChain's internal frame counter)
     swapChain->Present();
+    if (IsScreenshotFrame()) SaveScreenshot();
+    ++m_FrameNumber;
 
     // Synchronize Application's frame counter with swap chain's frame counter
     // This ensures buffer/descriptor set selection matches the sync objects
@@ -1896,6 +1907,8 @@ void Application::ShutdownGPUResources() {
     if (m_Device) {
         m_Device->WaitIdle();
     }
+    m_ScreenshotTexture.reset();
+    m_ScreenshotBuffer.reset();
 
     // Force drain deferred deletion queue before tearing down the device
     for (auto& pending : m_DeletionQueue) {
@@ -2309,6 +2322,8 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
 #endif
 
     ImGui::NewFrame();
+
+    DrawShadowSplit();
 
     // Define UI
     // METAGFX_INFO << "RenderImGui: Creating UI";

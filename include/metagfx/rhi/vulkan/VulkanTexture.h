@@ -31,6 +31,7 @@ public:
     VkImage GetImage() const { return m_Image; }
     VkImageView GetImageView() const { return m_ImageView; }
     uint32 GetArrayLayers() const { return m_ArrayLayers; }
+    uint32 GetBytesPerPixel() const;
     bool IsSampled() const {
         return (static_cast<uint32>(m_Usage) & static_cast<uint32>(TextureUsage::Sampled)) != 0;
     }

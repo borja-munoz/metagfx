@@ -241,7 +241,10 @@ void VulkanDevice::CreateLogicalDevice() {
     queueCreateInfos.push_back(queueCreateInfo);
     
     // Device features
+    VkPhysicalDeviceFeatures supportedFeatures{};
+    vkGetPhysicalDeviceFeatures(m_Context.physicalDevice, &supportedFeatures);
     VkPhysicalDeviceFeatures deviceFeatures{};
+    deviceFeatures.samplerAnisotropy = supportedFeatures.samplerAnisotropy;
     deviceFeatures.fillModeNonSolid = VK_TRUE; // For wireframe mode
     deviceFeatures.fragmentStoresAndAtomics = VK_TRUE; // Required for storage buffers in fragment shaders
     deviceFeatures.vertexPipelineStoresAndAtomics = VK_TRUE; // Required for storage buffers in vertex shaders

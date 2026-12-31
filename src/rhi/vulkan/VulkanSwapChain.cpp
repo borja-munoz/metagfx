@@ -154,7 +154,7 @@ void VulkanSwapChain::CreateImageViews() {
 
 void VulkanSwapChain::CreateSyncObjects() {
     m_ImageAvailableSemaphores.resize(MAX_FRAMES_IN_FLIGHT);
-    m_RenderFinishedSemaphores.resize(MAX_FRAMES_IN_FLIGHT);
+    m_RenderFinishedSemaphores.resize(m_Images.size());
     m_InFlightFences.resize(MAX_FRAMES_IN_FLIGHT);
     
     VkSemaphoreCreateInfo semaphoreInfo{};
@@ -166,8 +166,11 @@ void VulkanSwapChain::CreateSyncObjects() {
     
     for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
         VK_CHECK(vkCreateSemaphore(m_Context.device, &semaphoreInfo, nullptr, &m_ImageAvailableSemaphores[i]));
-        VK_CHECK(vkCreateSemaphore(m_Context.device, &semaphoreInfo, nullptr, &m_RenderFinishedSemaphores[i]));
         VK_CHECK(vkCreateFence(m_Context.device, &fenceInfo, nullptr, &m_InFlightFences[i]));
+    }
+
+    for (VkSemaphore& semaphore : m_RenderFinishedSemaphores) {
+        VK_CHECK(vkCreateSemaphore(m_Context.device, &semaphoreInfo, nullptr, &semaphore));
     }
 
     // Between frames the current slot's fence is always unsignaled: the next submit signals it
@@ -179,14 +182,16 @@ void VulkanSwapChain::Cleanup() {
         if (m_ImageAvailableSemaphores[i] != VK_NULL_HANDLE) {
             vkDestroySemaphore(m_Context.device, m_ImageAvailableSemaphores[i], nullptr);
         }
-        if (m_RenderFinishedSemaphores[i] != VK_NULL_HANDLE) {
-            vkDestroySemaphore(m_Context.device, m_RenderFinishedSemaphores[i], nullptr);
-        }
         if (m_InFlightFences[i] != VK_NULL_HANDLE) {
             vkDestroyFence(m_Context.device, m_InFlightFences[i], nullptr);
         }
     }
     
+    for (VkSemaphore semaphore : m_RenderFinishedSemaphores) {
+        vkDestroySemaphore(m_Context.device, semaphore, nullptr);
+    }
+    m_RenderFinishedSemaphores.clear();
+
     m_Textures.clear();
     
     for (auto imageView : m_ImageViews) {
@@ -202,7 +207,7 @@ void VulkanSwapChain::Present() {
     VkPresentInfoKHR presentInfo{};
     presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
 
-    VkSemaphore signalSemaphores[] = { m_RenderFinishedSemaphores[m_CurrentFrame] };
+    VkSemaphore signalSemaphores[] = { GetRenderFinishedSemaphore() };
     presentInfo.waitSemaphoreCount = 1;
     presentInfo.pWaitSemaphores = signalSemaphores;
 
@@ -263,15 +268,16 @@ void VulkanSwapChain::Resize(uint32 width, uint32 height) {
             vkDestroySemaphore(m_Context.device, m_ImageAvailableSemaphores[i], nullptr);
             m_ImageAvailableSemaphores[i] = VK_NULL_HANDLE;
         }
-        if (m_RenderFinishedSemaphores[i] != VK_NULL_HANDLE) {
-            vkDestroySemaphore(m_Context.device, m_RenderFinishedSemaphores[i], nullptr);
-            m_RenderFinishedSemaphores[i] = VK_NULL_HANDLE;
-        }
         if (m_InFlightFences[i] != VK_NULL_HANDLE) {
             vkDestroyFence(m_Context.device, m_InFlightFences[i], nullptr);
             m_InFlightFences[i] = VK_NULL_HANDLE;
         }
     }
+
+    for (VkSemaphore semaphore : m_RenderFinishedSemaphores) {
+        vkDestroySemaphore(m_Context.device, semaphore, nullptr);
+    }
+    m_RenderFinishedSemaphores.clear();
 
     m_Textures.clear();
 

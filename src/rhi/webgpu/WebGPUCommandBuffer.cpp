@@ -322,6 +322,23 @@ void WebGPUCommandBuffer::CopyBuffer(Ref<Buffer> src, Ref<Buffer> dst,
     );
 }
 
+void WebGPUCommandBuffer::CopyTextureToBuffer(Ref<Texture> src, Ref<Buffer> dst, uint32 bytesPerRow) {
+    if (m_RenderPassEncoder) {
+        METAGFX_ERROR << "CopyTextureToBuffer called during active render pass";
+        return;
+    }
+    EndComputePass();
+
+    wgpu::TexelCopyTextureInfo source{};
+    source.texture = static_cast<WebGPUTexture*>(src.get())->GetHandle();
+    wgpu::TexelCopyBufferInfo destination{};
+    destination.buffer = static_cast<WebGPUBuffer*>(dst.get())->GetHandle();
+    destination.layout.bytesPerRow = bytesPerRow;
+    destination.layout.rowsPerImage = src->GetHeight();
+    const wgpu::Extent3D size{ src->GetWidth(), src->GetHeight(), 1 };
+    m_CommandEncoder.CopyTextureToBuffer(&source, &destination, &size);
+}
+
 void WebGPUCommandBuffer::BindDescriptorSet(Ref<Pipeline> pipeline, Ref<DescriptorSet> descriptorSet,
                                               uint32 frameIndex) {
     if (!m_RenderPassEncoder && !m_ComputePassEncoder) {

@@ -53,3 +53,7 @@ if(METAGFX_USE_WEBGPU AND APPLE)
 endif()
 
 add_test(NAME metagfx_gpu_tests COMMAND metagfx_gpu_tests)
+
+# Compares screenshots of the application with tests/images, see image_tests.sh
+add_executable(metagfx_compare_images CompareImages.cpp)
+target_include_directories(metagfx_compare_images SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/external/stb)

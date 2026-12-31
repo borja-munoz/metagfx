@@ -227,7 +227,7 @@ Define abstract interfaces for:
 **Deliverable**: Scene with dynamic rasterized shadows from directional lights
 
 **Note**: This implements the **Rasterization Mode** shadow system. Future milestones will add:
-- **Milestone 6.3** (Hybrid Mode): Ray traced shadows for point/spot lights
+- **Milestone 6.3** (Hybrid Mode): Ray-traced shadows for every light, with soft edges
 - **Milestone 7.1** (Path Tracing Mode): Physically accurate soft shadows via path tracing
 
 ---
@@ -692,7 +692,7 @@ This means:
 - Ray queries on hardware (Metal, Vulkan) and in compute shaders
 - Automated tests, **ray-traced shadows**
 - **Deliverable**: Hybrid rasterization + RT (30-60 FPS)
-- **Current Status**: Milestones 6.1 and 6.2 complete
+- **Current Status**: Milestones 6.1 to 6.3 complete
 
 ### Phase 7: Path Tracing Mode (Milestones 7.1-7.4)
 - Materials for ray tracing
@@ -710,4 +710,4 @@ This means:
 - Production pipeline (asset management, offline rendering, editor)
 - Final optimization and documentation
 
-**Current Focus**: Milestone 6.3 - Ray-Traced Shadows
+**Current Focus**: Milestone 6.4 - Vulkan Ray Queries

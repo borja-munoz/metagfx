@@ -47,7 +47,7 @@ layout(binding = 13) uniform ShadowUBO {
     vec4 atlasRect[4];    // xy = offset, zw = size, in atlas UVs
     ivec4 lightIndex;     // Light drawn in each tile, -1 = unused
     float bias;           // World-space distance
-    int debugTile;        // Tile shown by the debug modes, -1 = all
+    int debugTile;        // Tile shown by the debug modes, or light with TRACE_SHADOWS, -1 = all
 } shadow;
 
 // Light data structure (64 bytes, matches CPU struct)
@@ -85,7 +85,7 @@ layout(binding = 3, std140) uniform LightBuffer {
 // (converted from push constants for WebGPU compatibility)
 layout(binding = 14) uniform PushConstants {
     vec4 cameraPosition;
-    uint materialFlags;     // Legacy (unused, kept for struct alignment)
+    float splitX;     // In pixels: lights in tracedLights use rays from here on, and shadow maps before it
     float exposure;
     uint enableIBL;  // 0 = disabled, 1 = enabled
     float iblIntensity;  // IBL contribution multiplier
@@ -456,9 +456,15 @@ void main() {
     // For metals, F0 is the albedo color
     vec3 F0 = mix(vec3(0.04), albedo, metallic);
 
+#ifdef TRACE_SHADOWS
+    bool useRays = gl_FragCoord.x >= pushConstants.splitX;
+#else
+    const bool useRays = false;
+#endif
+
     // One shadow factor per atlas tile
     float shadowFactors[4] = float[4](1.0, 1.0, 1.0, 1.0);
-    if (pushConstants.enableShadows != 0u) {
+    if (pushConstants.enableShadows != 0u && !useRays) {
         for (int tile = 0; tile < MAX_SHADOW_TILES; tile++) {
             if (shadow.lightIndex[tile] >= 0) {
                 shadowFactors[tile] = calculateShadow(tile, fragPosition);
@@ -466,7 +472,7 @@ void main() {
         }
     }
 #ifdef TRACE_SHADOWS
-    float darkestShadow = 1.0;
+    float debugShadow = 1.0;  // The darkest of the lights selected for the debug mode
 #endif
 
     // Accumulate lighting from all lights using PBR
@@ -479,9 +485,11 @@ void main() {
             }
         }
 #ifdef TRACE_SHADOWS
-        if ((pushConstants.tracedLights & (1u << i)) != 0u) {
+        if (useRays && (pushConstants.tracedLights & (1u << i)) != 0u) {
             lightShadow = traceLightShadow(i, fragPosition, N, surfaceNormal);
-            darkestShadow = min(darkestShadow, lightShadow);
+        }
+        if (shadow.debugTile < 0 || shadow.debugTile == int(i)) {
+            debugShadow = min(debugShadow, lightShadow);
         }
 #endif
 
@@ -610,12 +618,13 @@ void main() {
 
     // Shadow debug modes
     if (pushConstants.shadowDebugMode == 1u) {
+#ifdef TRACE_SHADOWS
+        float factor = debugShadow;
+#else
         // Shadow factor of the selected tile, or the darkest of all
         float factor = shadow.debugTile >= 0
             ? shadowFactors[shadow.debugTile]
             : min(min(shadowFactors[0], shadowFactors[1]), min(shadowFactors[2], shadowFactors[3]));
-#ifdef TRACE_SHADOWS
-        factor = min(factor, darkestShadow);
 #endif
         outColor = vec4(vec3(factor), 1.0);
         return;

@@ -49,6 +49,11 @@ struct ApplicationConfig {
     uint32 height = 720;
     bool vsync = true;
     rhi::GraphicsAPI graphicsAPI = rhi::GraphicsAPI::Vulkan;  // Default to Vulkan
+
+    std::string scene;  // Shown first, empty for the default one
+    enum class Shadows { Maps, Traced, Both } shadows = Shadows::Maps;
+    int shadowRays = 4;  // Per light with a size, 0 = hard shadows
+    std::string screenshot;  // PNG to save before exiting, empty for the usual interactive mode
 };
 
 class Application {
@@ -57,6 +62,9 @@ public:
     ~Application();
 
     void Run();
+
+    // 0 unless a screenshot was asked for and could not be saved, or caused validation errors
+    int GetExitCode() const { return m_ExitCode; }
     void Shutdown();
 
 private:
@@ -100,6 +108,8 @@ private:
     ApplicationConfig m_Config;
     SDL_Window* m_Window = nullptr;
     bool m_Running = false;
+    int m_ExitCode = 0;
+    uint32 m_FrameNumber = 0;
     
     // Graphics resources
     Ref<rhi::GraphicsDevice> m_Device;
@@ -132,7 +142,7 @@ private:
     // Settings for the model shader's PushConstants block (std140, 80 bytes)
     struct ModelPushConstants {
         glm::vec4 cameraPosition{ 0.0f, 0.0f, 0.0f, 1.0f };
-        uint32 materialFlags = 0;  // Unused, kept for alignment
+        float splitX = 0.0f;  // In pixels. Shadows are traced to the right of it, and use shadow maps to the left
         float exposure = 1.0f;
         uint32 enableIBL = 0;
         float iblIntensity = 1.0f;
@@ -198,7 +208,17 @@ private:
     void RestoreCameraLens();
     void LoadPbrtEnvironment(const PbrtLoadResult& scene);
 
+    // Screenshot for the image tests (ApplicationScreenshot.cpp)
+    bool IsScreenshotFrame() const;
+    void PrepareScreenshot();
+    void CopyScreenshot(rhi::CommandBuffer& cmd);
+    void SaveScreenshot();
+    Ref<rhi::Texture> m_ScreenshotTexture;
+    Ref<rhi::Buffer> m_ScreenshotBuffer;
+
     // Shadows (ApplicationShadows.cpp)
+    void DrawShadowSplit();
+    int GetShadowRaysPerPixel() const;
     void CreateShadowBuffers();
     void ReleaseShadowResources();
     void RenderShadowPass(Ref<rhi::CommandBuffer> cmd);
@@ -265,6 +285,8 @@ private:
     };
     MirrorSurface GetMirrorSurface(const ActiveMirror& mirror, const UniformBufferObject& mainCamera) const;
     rhi::Rect2D GetReflectionArea(const MirrorSurface& surface) const;
+    void DrawMainPass(Ref<rhi::CommandBuffer> cmd, const Ref<rhi::Texture>& target, const ActiveMirror& mirror,
+                      const UniformBufferObject& camera, bool showRayTracedView);
     void RenderReflectionPass(Ref<rhi::CommandBuffer> cmd, const ActiveMirror& mirror,
                               const UniformBufferObject& mainCamera);
     void DrawMirrorSurface(Ref<rhi::CommandBuffer> cmd, const ActiveMirror& mirror,
@@ -303,6 +325,7 @@ private:
     ShadowBounds m_ShadowBounds;
     int m_ShadowDebugMode = 0;  // 0 = off, 1 = shadow factor, 2 = normals, 3 = tile coordinates
     int m_ShadowDebugTile = -1;  // Atlas tile shown by the debug modes, -1 = all
+    int m_ShadowDebugLight = -1;  // The same for ray-traced shadows, -1 = all
 
     // Ray-traced shadows. The model shader then has another version, with the scene in its descriptor sets.
     bool m_TraceShadows = false;  // Method selected in the UI
@@ -311,6 +334,8 @@ private:
     bool m_TraceBindingsChanged = false;
     TracedPipelines m_TracedPipelines[2];  // [uses hardware], created on first use
     bool m_ShadowsUseHardware = false;
+    bool m_SplitShadows = false;  // Shadow maps on the left, traced on the right
+    float m_SplitPosition = 0.5f;  // Relative to the width of the window
     int m_ShadowRays = 4;  // Per light with a size, 0 = hard shadows
 
     // Without the meshes that do not block light. Null if there are none, or no others: m_RayTracingScene is used then.
