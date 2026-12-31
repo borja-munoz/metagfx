@@ -1,9 +1,9 @@
-#version 450
+#version 460
 #extension GL_GOOGLE_include_directive : require
 
 // Traces a buffer of rays, to compare the results with the CPU (RayTracingCheck.cpp)
 
-#include "trace_bvh.glsl"
+#include "trace.glsl"
 
 layout(local_size_x = 64) in;
 
@@ -14,7 +14,7 @@ struct RayResult {
     uint instance;
     vec2 barycentrics;
     uint frontFace;
-    uint padding;
+    uint stamp;  // Shows that this run wrote the result
 };
 
 layout(std430, binding = 4) readonly buffer Rays { Ray rays[]; };
@@ -22,19 +22,21 @@ layout(std430, binding = 5) writeonly buffer Results { RayResult results[]; };
 layout(std140, binding = 6) uniform Settings {
     uint rayCount;
     uint anyHit;  // Results only tell whether something was hit
+    uint stamp;
 } settings;
 
 void main() {
     const uint index = gl_GlobalInvocationID.x;
     if (index >= settings.rayCount) return;
 
-    RayResult result = RayResult(-1.0, 0u, 0u, 0u, vec2(0.0), 0u, 0u);
+    RayResult result = RayResult(-1.0, 0u, 0u, 0u, vec2(0.0), 0u, settings.stamp);
     if (settings.anyHit != 0u) {
         if (traceAny(rays[index])) result.t = 1.0;
     } else {
         Hit hit;
         if (traceClosest(rays[index], hit)) {
-            result = RayResult(hit.t, hit.mesh, hit.triangle, hit.instance, hit.barycentrics, hit.frontFace ? 1u : 0u, 0u);
+            result = RayResult(hit.t, hit.mesh, hit.triangle, hit.instance, hit.barycentrics, hit.frontFace ? 1u : 0u,
+                               settings.stamp);
         }
     }
     results[index] = result;

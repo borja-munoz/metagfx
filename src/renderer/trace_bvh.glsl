@@ -1,25 +1,7 @@
 // ============================================================================
 // src/renderer/trace_bvh.glsl
-//
-// Traces rays through a RayTracingScene in a compute shader. Uses bindings 0 to 3.
+// Compute path of trace.glsl, for a ComputeRayTracingScene
 // ============================================================================
-
-// Hits count when tMin < t < tMax. The direction does not have to be normalized. tMax must be finite.
-struct Ray {
-    vec3 origin;
-    float tMin;
-    vec3 direction;
-    float tMax;
-};
-
-struct Hit {
-    float t;  // In multiples of the ray's direction
-    uint mesh;
-    uint triangle;  // Triangle in the mesh
-    uint instance;  // Index into the transforms
-    vec2 barycentrics;  // Weights of the triangle's second and third vertex
-    bool frontFace;
-};
 
 struct BVHNode {
     vec3 boundsMin;

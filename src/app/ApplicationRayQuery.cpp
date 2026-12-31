@@ -67,30 +67,58 @@ bool Application::EnsureSceneBVH() {
     return !m_SceneBVH->IsEmpty();
 }
 
-// The same on the GPU. Must not be called while recording a frame.
-bool Application::EnsureRayTracingScene() {
-    if (!EnsureSceneBVH()) return false;
-    if (!m_RayTracingScene) {
+bool Application::HasHardwareRayTracing() const {
+    return m_Device->GetDeviceInfo().rayTracing == rhi::RayTracingSupport::Hardware;
+}
+
+// Null if there is nothing to trace or the GPU cannot. Must not be called while recording a frame.
+RayTracingScene* Application::EnsureRayTracingScene() {
+    if (m_RayTracingScene) return m_RayTracingScene.get();
+    if (!m_Model || !m_Model->IsValid()) return nullptr;
+
+    if (m_UseHardwareRayTracing && HasHardwareRayTracing()) {
+        std::vector<HardwareRayTracingScene::MeshBuffers> meshes;
+        for (const auto& mesh : m_Model->GetMeshes()) {
+            HardwareRayTracingScene::MeshBuffers buffers;
+            if (mesh && mesh->IsValid() && mesh->GetMaterial()) {
+                buffers = { mesh->GetVertexBuffer(), static_cast<uint32>(mesh->GetVertices().size()),
+                            mesh->GetIndexBuffer(), static_cast<uint32>(mesh->GetIndices().size()) };
+            }
+            meshes.push_back(buffers);
+        }
         const auto start = std::chrono::steady_clock::now();
-        m_RayTracingScene = RayTracingScene::Create(m_Device, *m_SceneBVH);
-        m_RayTracingUploadMs = MillisecondsSince(start);
+        m_RayTracingScene = HardwareRayTracingScene::Create(m_Device, meshes, m_InstanceTransforms);
+        m_RayTracingBuildMs = MillisecondsSince(start);
+    } else if (EnsureSceneBVH()) {
+        const auto start = std::chrono::steady_clock::now();
+        m_RayTracingScene = ComputeRayTracingScene::Create(m_Device, *m_SceneBVH);
+        m_RayTracingBuildMs = MillisecondsSince(start);
     }
-    return m_RayTracingScene != nullptr;
+    return m_RayTracingScene.get();
+}
+
+void Application::ReleaseRayTracingScene() {
+    m_RayTracingScene.reset();
+    m_RayTracingStatus.clear();
 }
 
 // After a change of m_InstanceTransforms
 void Application::UpdateSceneBVHInstances() {
     m_PickedSurface.reset();
     m_RayTracingStatus.clear();
-    if (!m_SceneBVH) return;
-    m_SceneBVH->SetTransforms(m_InstanceTransforms);
-    m_SceneBVHStats = m_SceneBVH->GetStats();
-    if (m_RayTracingScene && !m_RayTracingScene->SetInstances(*m_SceneBVH)) m_RayTracingScene.reset();
+    if (m_SceneBVH) {
+        m_SceneBVH->SetTransforms(m_InstanceTransforms);
+        m_SceneBVHStats = m_SceneBVH->GetStats();
+    }
+    if (auto* hardware = dynamic_cast<HardwareRayTracingScene*>(m_RayTracingScene.get())) {
+        if (!hardware->SetTransforms(m_InstanceTransforms)) m_RayTracingScene.reset();
+    } else if (auto* compute = dynamic_cast<ComputeRayTracingScene*>(m_RayTracingScene.get())) {
+        if (!compute->SetInstances(*m_SceneBVH)) m_RayTracingScene.reset();
+    }
 }
 
 void Application::ReleaseSceneBVH() {
-    m_RayTracingScene.reset();
-    m_RayTracingStatus.clear();
+    ReleaseRayTracingScene();
     m_SceneBVH.reset();
     m_SceneBVHStats = {};
     m_PickedSurface.reset();
@@ -187,18 +215,23 @@ std::vector<Ray> Application::GetViewRays() const {
 
 // Traces the current view on the GPU and the CPU
 void Application::CompareRayTracing() {
-    if (!EnsureRayTracingScene()) {
-        m_RayTracingStatus = m_SceneBVH && !m_SceneBVH->IsEmpty() ? "The GPU cannot trace this model"
-                                                                  : "Nothing to trace";
+    if (!EnsureSceneBVH()) {
+        m_RayTracingStatus = "Nothing to trace";
+        return;
+    }
+    const RayTracingScene* scene = EnsureRayTracingScene();
+    if (!scene) {
+        m_RayTracingStatus = "The GPU cannot trace this model";
         return;
     }
     RayTracingComparison comparison;
-    if (!CompareWithCPU(m_Device, *m_RayTracingScene, *m_SceneBVH, GetViewRays(), comparison)) {
+    if (!CompareWithCPU(m_Device, *scene, *m_SceneBVH, GetViewRays(), comparison)) {
         m_RayTracingStatus = "The GPU returned no results";
         return;
     }
     m_RayTracingStatus = comparison.ToString();
-    METAGFX_INFO << "GPU ray tracing compared with the CPU:\n" << m_RayTracingStatus;
+    const bool hardware = scene->GetPath() == rhi::RayTracingSupport::Hardware;
+    METAGFX_INFO << (hardware ? "Hardware" : "Compute") << " ray tracing compared with the CPU:\n" << m_RayTracingStatus;
 }
 
 void Application::DrawRayQueryControls() {
@@ -215,6 +248,12 @@ void Application::DrawRayQueryControls() {
         ImGui::TextWrapped("%s", m_NormalsImageStatus.c_str());
     }
 
+    if (HasHardwareRayTracing()) {
+        if (ImGui::Checkbox("Hardware Ray Tracing", &m_UseHardwareRayTracing)) m_RayTracingPathChanged = true;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off: a compute shader traverses the BVH, as on the other backends");
+    } else {
+        ImGui::TextDisabled("GPU path: compute shader");
+    }
     if (ImGui::Button("Compare GPU with CPU")) {
         m_CompareRayTracing = true;
     }
@@ -226,6 +265,10 @@ void Application::DrawRayQueryControls() {
         ImGui::TextUnformatted(m_RayTracingStatus.c_str());
     }
 
+    if (m_RayTracingScene) {
+        ImGui::Text("GPU memory:    %.1f MB", static_cast<double>(m_RayTracingScene->GetMemory()) / 1e6);
+        ImGui::Text("GPU build:     %.0f ms", m_RayTracingBuildMs);
+    }
     if (!m_SceneBVH) {
         ImGui::TextDisabled("BVH: built on first use");
         return;
@@ -235,10 +278,6 @@ void Application::DrawRayQueryControls() {
     ImGui::Text("BVH nodes:     %u (depth %u)", m_SceneBVHStats.nodes, m_SceneBVHStats.depth);
     ImGui::Text("BVH memory:    %.1f MB", static_cast<double>(m_SceneBVHStats.memory) / 1e6);
     ImGui::Text("BVH build:     %.0f ms", m_SceneBVHBuildMs);
-    if (m_RayTracingScene) {
-        ImGui::Text("GPU memory:    %.1f MB", static_cast<double>(m_RayTracingScene->GetMemory()) / 1e6);
-        ImGui::Text("GPU upload:    %.0f ms", m_RayTracingUploadMs);
-    }
 }
 
 // Details of the picked surface, and a marker on it that shows its normal

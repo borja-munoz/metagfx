@@ -25,10 +25,14 @@ MetalShader::MetalShader(MetalContext& context, const ShaderDesc& desc)
 
     spirv_cross::CompilerMSL mslCompiler(spirvData);
 
+    spirv_cross::ShaderResources resources = mslCompiler.get_shader_resources();
+
     // Set MSL options
     spirv_cross::CompilerMSL::Options mslOptions;
     mslOptions.platform = spirv_cross::CompilerMSL::Options::macOS;
-    mslOptions.msl_version = spirv_cross::CompilerMSL::Options::make_msl_version(2, 0);
+    mslOptions.msl_version = resources.acceleration_structures.empty()
+        ? spirv_cross::CompilerMSL::Options::make_msl_version(2, 0)
+        : spirv_cross::CompilerMSL::Options::make_msl_version(2, 4);  // For ray queries
     mslCompiler.set_msl_options(mslOptions);
 
     // Override resource bindings to preserve Vulkan binding indices in MSL
@@ -59,10 +63,10 @@ MetalShader::MetalShader(MetalContext& context, const ShaderDesc& desc)
         }
     };
 
-    // Get shader resources and add explicit binding overrides
-    spirv_cross::ShaderResources resources = mslCompiler.get_shader_resources();
+    // Add explicit binding overrides
     addResourceBindings(resources.uniform_buffers, spirv_cross::SPIRType::Struct, true);   // Buffers need offset
     addResourceBindings(resources.storage_buffers, spirv_cross::SPIRType::Struct, true);   // Buffers need offset
+    addResourceBindings(resources.acceleration_structures, spirv_cross::SPIRType::AccelerationStructure, true);  // Bound like buffers
     addResourceBindings(resources.sampled_images, spirv_cross::SPIRType::SampledImage, false);  // Textures, no offset
     addResourceBindings(resources.separate_images, spirv_cross::SPIRType::Image, false);        // Textures, no offset
     addResourceBindings(resources.separate_samplers, spirv_cross::SPIRType::Sampler, false);    // Samplers, no offset

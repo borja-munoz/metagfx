@@ -97,7 +97,8 @@ enum class DescriptorType {
     ReadWriteStorageBuffer,  // Compute shaders only
     SampledTexture,      // Texture + sampler combined
     StorageTexture,      // Read/write texture
-    Sampler              // Standalone sampler
+    Sampler,             // Standalone sampler
+    AccelerationStructure  // Top level. Compute shaders only.
 };
 
 enum class PrimitiveTopology {
@@ -400,6 +401,7 @@ struct ClearValue {
 };
 
 // Forward declarations for descriptor binding
+class AccelerationStructure;
 class Buffer;
 class Texture;
 class Sampler;
@@ -414,6 +416,7 @@ struct DescriptorBindingDesc {
     Ref<Buffer> buffer;    // For UniformBuffer, StorageBuffer
     Ref<Texture> texture;  // For SampledTexture, StorageTexture
     Ref<Sampler> sampler;  // For SampledTexture, Sampler
+    Ref<AccelerationStructure> accelerationStructure;
 };
 
 // Descriptor set layout description

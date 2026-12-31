@@ -3,6 +3,7 @@
 // ============================================================================
 #include "metagfx/core/Logger.h"
 #include "metagfx/rhi/metal/MetalDescriptorSet.h"
+#include "metagfx/rhi/metal/MetalAccelerationStructure.h"
 #include "metagfx/rhi/metal/MetalBuffer.h"
 #include "metagfx/rhi/metal/MetalTexture.h"
 #include "metagfx/rhi/metal/MetalSampler.h"
@@ -145,6 +146,9 @@ void MetalDescriptorSet::ApplyToEncoder(MTL::RenderCommandEncoder* encoder, uint
                     }
                 }
                 break;
+
+            case DescriptorType::AccelerationStructure:  // Compute shaders only
+                break;
         }
     }
 }
@@ -161,6 +165,10 @@ void MetalDescriptorSet::ApplyToEncoder(MTL::ComputeCommandEncoder* encoder) con
         }
         if (binding.sampler) {
             encoder->setSamplerState(static_cast<MetalSampler*>(binding.sampler.get())->GetHandle(), binding.binding);
+        }
+        if (binding.accelerationStructure) {
+            static_cast<MetalAccelerationStructure*>(binding.accelerationStructure.get())
+                ->Bind(encoder, binding.binding + BUFFER_OFFSET);
         }
     }
 }

@@ -30,6 +30,9 @@ namespace {
 const std::vector<uint8> TRACE_RAYS_SHADER = {
 #include "trace_rays.comp.spv.inl"
 };
+const std::vector<uint8> TRACE_RAYS_HARDWARE_SHADER = {
+#include "trace_rays_hardware.comp.spv.inl"
+};
 
 constexpr uint32 WORKGROUP_SIZE = 64;     // Set in the shader
 constexpr uint32 BATCH_SIZE = 1u << 20;   // Keeps the buffers at 32 MB
@@ -52,14 +55,15 @@ struct GPUResult {
     uint32 mesh, triangle, instance;
     glm::vec2 barycentrics;
     uint32 frontFace;
-    uint32 padding;
+    uint32 stamp;
 };
 static_assert(sizeof(GPUResult) == 32);
 
 struct Settings {
     uint32 rayCount;
     uint32 anyHit;
-    uint32 padding[2] = {};
+    uint32 stamp;
+    uint32 padding = 0;
 };
 
 using Clock = std::chrono::steady_clock;
@@ -90,7 +94,7 @@ public:
 
         ShaderDesc shaderDesc{};
         shaderDesc.stage = ShaderStage::Compute;
-        shaderDesc.code = TRACE_RAYS_SHADER;
+        shaderDesc.code = scene.GetPath() == RayTracingSupport::Hardware ? TRACE_RAYS_HARDWARE_SHADER : TRACE_RAYS_SHADER;
         ComputePipelineDesc pipelineDesc;
         pipelineDesc.shader = device->CreateShader(shaderDesc);
         pipelineDesc.descriptorSetLayout = m_Set;
@@ -109,7 +113,8 @@ public:
 
     bool Trace(bool anyHit, std::vector<GPUResult>& results, float& ms) {
         if (!m_Pipeline) return false;
-        const Settings settings{ m_Count, anyHit ? 1u : 0u };
+        static std::atomic<uint32> nextStamp{ 1 };
+        const Settings settings{ m_Count, anyHit ? 1u : 0u, nextStamp++ };
         m_Settings->CopyData(&settings, sizeof(settings));
 
         ms = 0.0f;
@@ -140,7 +145,9 @@ public:
         results.resize(m_Count);
         std::memcpy(results.data(), data, size);
         m_Readback->Unmap();
-        return true;
+        // Otherwise the shader did not run, and this is whatever the memory held before
+        return std::all_of(results.begin(), results.end(),
+                           [&](const GPUResult& result) { return result.stamp == settings.stamp; });
     }
 
 private:

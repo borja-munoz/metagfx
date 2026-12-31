@@ -27,6 +27,7 @@ public:
     Ref<Pipeline> CreateComputePipeline(const ComputePipelineDesc& desc) override;
     Ref<Framebuffer> CreateFramebuffer(const FramebufferDesc& desc) override;
     Ref<DescriptorSet> CreateDescriptorSet(const DescriptorSetDesc& desc) override;
+    Ref<AccelerationStructure> CreateAccelerationStructure(const AccelerationStructureDesc& desc) override;
 
     Ref<CommandBuffer> CreateCommandBuffer() override;
     void SubmitCommandBuffer(Ref<CommandBuffer> commandBuffer) override;

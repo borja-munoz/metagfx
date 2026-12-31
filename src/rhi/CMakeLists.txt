@@ -56,6 +56,7 @@ endif()
 if(METAGFX_USE_METAL AND APPLE)
     list(APPEND RHI_SOURCES
         metal/MetalTypes.cpp
+        metal/MetalAccelerationStructure.cpp
         metal/MetalDevice.cpp
         metal/MetalSwapChain.cpp
         metal/MetalSDLBridge.mm      # Only Obj-C file: SDL_Metal_GetLayer bridging
@@ -70,6 +71,7 @@ if(METAGFX_USE_METAL AND APPLE)
     )
     list(APPEND RHI_HEADERS
         ${CMAKE_SOURCE_DIR}/include/metagfx/rhi/metal/MetalTypes.h
+        ${CMAKE_SOURCE_DIR}/include/metagfx/rhi/metal/MetalAccelerationStructure.h
         ${CMAKE_SOURCE_DIR}/include/metagfx/rhi/metal/MetalDevice.h
         ${CMAKE_SOURCE_DIR}/include/metagfx/rhi/metal/MetalSwapChain.h
         ${CMAKE_SOURCE_DIR}/include/metagfx/rhi/metal/MetalBuffer.h

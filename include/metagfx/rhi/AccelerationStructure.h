@@ -38,8 +38,9 @@ inline AccelerationStructureFlags operator&(AccelerationStructureFlags a, Accele
     return static_cast<AccelerationStructureFlags>(static_cast<int>(a) & static_cast<int>(b));
 }
 
-// Indexed triangles, whose front side is the one where they are counterclockwise. Both buffers need BufferUsage::AccelerationStructureInput. Offsets are in
-// bytes; offsets and stride must be multiples of 4.
+// Indexed triangles, whose front side is the one where they are counterclockwise. Both buffers need
+// BufferUsage::AccelerationStructureInput. Offsets are in bytes; offsets and stride must be
+// multiples of 4.
 struct AccelerationStructureGeometry {
     Ref<Buffer> vertexBuffer;  // Each vertex starts with its position, as three floats
     uint64 vertexOffset = 0;

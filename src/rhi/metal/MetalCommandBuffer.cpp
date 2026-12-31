@@ -3,6 +3,7 @@
 // ============================================================================
 #include "metagfx/core/Logger.h"
 #include "metagfx/rhi/metal/MetalCommandBuffer.h"
+#include "metagfx/rhi/metal/MetalAccelerationStructure.h"
 #include "metagfx/rhi/metal/MetalPipeline.h"
 #include "metagfx/rhi/metal/MetalBuffer.h"
 #include "metagfx/rhi/metal/MetalTexture.h"
@@ -310,6 +311,30 @@ void MetalCommandBuffer::CopyBuffer(Ref<Buffer> src, Ref<Buffer> dst,
             size
         );
     }
+}
+
+void MetalCommandBuffer::BuildAccelerationStructure(Ref<AccelerationStructure> structure,
+                                                    const std::vector<AccelerationStructureInstance>& instances) {
+    EncodeAccelerationStructure(structure, instances, false);
+}
+
+void MetalCommandBuffer::UpdateAccelerationStructure(Ref<AccelerationStructure> structure,
+                                                     const std::vector<AccelerationStructureInstance>& instances) {
+    EncodeAccelerationStructure(structure, instances, true);
+}
+
+void MetalCommandBuffer::EncodeAccelerationStructure(const Ref<AccelerationStructure>& structure,
+                                                     const std::vector<AccelerationStructureInstance>& instances,
+                                                     bool update) {
+    if (m_RenderEncoder) {
+        MTL_LOG_ERROR("Acceleration structures cannot be built while rendering");
+        return;
+    }
+    // One encoder per structure: Metal then puts builds that depend on each other in order
+    EndEncoders();
+    auto* encoder = m_CommandBuffer->accelerationStructureCommandEncoder();
+    static_cast<MetalAccelerationStructure*>(structure.get())->Encode(encoder, instances, update);
+    encoder->endEncoding();
 }
 
 // Abstract interface implementations

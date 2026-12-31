@@ -7,6 +7,9 @@
 
 #include "metagfx/renderer/RayTracingCheck.h"
 #include "metagfx/renderer/RayTracingScene.h"
+#include "metagfx/rhi/AccelerationStructure.h"
+#include "metagfx/rhi/Buffer.h"
+#include "metagfx/rhi/CommandBuffer.h"
 #include "metagfx/scene/SceneBVH.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -46,24 +49,90 @@ void CheckSame(const Ref<rhi::GraphicsDevice>& device, const RayTracingScene& sc
     }
 }
 
+bool HasHardware(const Ref<rhi::GraphicsDevice>& device) {
+    return device->GetDeviceInfo().rayTracing == rhi::RayTracingSupport::Hardware;
+}
+
+HardwareRayTracingScene::MeshBuffers MakeBuffers(rhi::GraphicsDevice& device, const Geometry& geometry) {
+    HardwareRayTracingScene::MeshBuffers buffers;
+    if (geometry.indices.empty()) return buffers;
+    rhi::BufferDesc desc{};
+    desc.usage = rhi::BufferUsage::AccelerationStructureInput;
+    desc.memoryUsage = rhi::MemoryUsage::CPUToGPU;
+    desc.size = geometry.vertices.size() * sizeof(Vertex);
+    buffers.vertices = device.CreateBuffer(desc);
+    buffers.vertices->CopyData(geometry.vertices.data(), desc.size);
+    buffers.vertexCount = static_cast<uint32>(geometry.vertices.size());
+    desc.size = geometry.indices.size() * sizeof(uint32);
+    buffers.indices = device.CreateBuffer(desc);
+    buffers.indices->CopyData(geometry.indices.data(), desc.size);
+    buffers.indexCount = static_cast<uint32>(geometry.indices.size());
+    return buffers;
+}
+
+// The same model on the CPU and on every path of the device
+struct Scenes {
+    Ref<rhi::GraphicsDevice> device;
+    SceneBVH bvh;
+    std::unique_ptr<ComputeRayTracingScene> compute;
+    std::unique_ptr<HardwareRayTracingScene> hardware;
+
+    Scenes(const Ref<rhi::GraphicsDevice>& device, const std::vector<const Geometry*>& geometries) : device(device) {
+        std::vector<SceneBVH::MeshView> views;
+        std::vector<HardwareRayTracingScene::MeshBuffers> buffers;
+        for (const Geometry* geometry : geometries) {
+            views.push_back({ geometry->vertices, geometry->indices });
+            buffers.push_back(MakeBuffers(*device, *geometry));
+        }
+        bvh.Build(views);
+        compute = ComputeRayTracingScene::Create(device, bvh);
+        hardware = HardwareRayTracingScene::Create(device, buffers);
+        CHECK(compute && compute->GetPath() == rhi::RayTracingSupport::Compute && compute->GetMemory() > 0);
+        CHECK((hardware != nullptr) == HasHardware(device));
+        CHECK(!hardware || (hardware->GetPath() == rhi::RayTracingSupport::Hardware && hardware->GetMemory() > 0));
+    }
+
+    void SetTransforms(const std::vector<glm::mat4>& transforms) {
+        bvh.SetTransforms(transforms);
+        CHECK(compute && compute->SetInstances(bvh));
+        CHECK(!hardware || hardware->SetTransforms(transforms));
+    }
+
+    std::vector<const RayTracingScene*> All() const {
+        std::vector<const RayTracingScene*> all;
+        if (compute) all.push_back(compute.get());
+        if (hardware) all.push_back(hardware.get());
+        return all;
+    }
+
+    void Check(const std::vector<Ray>& rays, uint64 allowed) const {
+        for (const RayTracingScene* scene : All()) CheckSame(device, *scene, bvh, rays, allowed);
+    }
+};
+
+// For structures that the test builds itself
+class ManualScene : public RayTracingScene {
+public:
+    explicit ManualScene(Ref<rhi::AccelerationStructure> top) : m_Top(std::move(top)) {}
+    rhi::RayTracingSupport GetPath() const override { return rhi::RayTracingSupport::Hardware; }
+    std::vector<rhi::DescriptorBindingDesc> GetBindings() const override {
+        return { { 0, rhi::DescriptorType::AccelerationStructure, rhi::ShaderStage::Compute, nullptr, nullptr, nullptr,
+                   m_Top } };
+    }
+    uint64 GetMemory() const override { return m_Top->GetSize(); }
+
+private:
+    Ref<rhi::AccelerationStructure> m_Top;
+};
+
 } // namespace
 
 GPU_TEST(RayTracing) {
     Random random;
     const Geometry soup = TriangleSoup(random, 3000, 0.2f), grid = Grid(random, 30, 0.2f), empty,
                    sphere = Sphere(24, 48), thin = LongThin(random, 500), one = TriangleSoup(random, 1, 1.0f);
-    std::vector<SceneBVH::MeshView> meshes;
-    for (const Geometry* geometry : { &soup, &empty, &grid, &sphere, &thin, &one }) {
-        meshes.push_back({ geometry->vertices, geometry->indices });
-    }
-
-    SceneBVH bvh;
-    bvh.Build(meshes);
-    const auto scene = RayTracingScene::Create(device, bvh);
-    CHECK(scene != nullptr);
-    if (!scene) return;
-    CHECK(scene->GetMemory() > 0);
-    CheckSame(device, *scene, bvh, MakeRays(random, 50000, 2.0f), 5);
+    Scenes scenes(device, { &soup, &empty, &grid, &sphere, &thin, &one });
+    scenes.Check(MakeRays(random, 50000, 2.0f), 5);
 
     // More copies, rotated, stretched and mirrored
     std::vector<glm::mat4> transforms;
@@ -72,28 +141,23 @@ GPU_TEST(RayTracing) {
         transform = glm::rotate(transform, random.Float(0.0f, 6.0f), glm::normalize(random.Vec3(0.1f, 1.0f)));
         transforms.push_back(glm::scale(transform, random.Vec3(0.3f, 2.0f) * glm::vec3(i % 3 == 0 ? -1.0f : 1.0f, 1.0f, 1.0f)));
     }
-    bvh.SetTransforms(transforms);
-    CHECK(scene->SetInstances(bvh));
-    CheckSame(device, *scene, bvh, MakeRays(random, 50000, 10.0f), 5);
+    transforms[5] = glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, 0.0f, 1.0f));  // Left out
+    scenes.SetTransforms(transforms);
+    scenes.Check(MakeRays(random, 50000, 10.0f), 5);
 
     // Fewer again
-    bvh.SetTransforms({ transforms[3] });
-    CHECK(scene->SetInstances(bvh));
+    scenes.SetTransforms({ transforms[3] });
     const glm::vec3 center(transforms[3][3]);
     std::vector<Ray> rays = MakeRays(random, 20000, 3.0f);
     for (Ray& ray : rays) ray.origin += center;
-    CheckSame(device, *scene, bvh, rays, 5);
+    scenes.Check(rays, 5);
 }
 
 // No ray may leave a closed mesh between its triangles
 GPU_TEST(RayTracingWatertight) {
     Random random;
     const Geometry sphere = Sphere(24, 48);
-    SceneBVH bvh;
-    bvh.Build({ { sphere.vertices, sphere.indices } });
-    const auto scene = RayTracingScene::Create(device, bvh);
-    CHECK(scene != nullptr);
-    if (!scene) return;
+    const Scenes scenes(device, { &sphere });
 
     // Half of them at vertices and midpoints of edges
     std::vector<Ray> rays;
@@ -104,26 +168,94 @@ GPU_TEST(RayTracingWatertight) {
         const glm::vec3 targets[] = { a, 0.5f * (a + b), random.Vec3(-1.0f, 1.0f), random.Vec3(-1.0f, 1.0f) };
         rays.push_back(MakeRay(origin, targets[i % 4] - origin));
     }
-    RayTracingComparison result;
-    CHECK(CompareWithCPU(device, *scene, bvh, rays, result));
-    CHECK(result.hits == rays.size());
-    CHECK(result.hitOrMiss == 0);
-    CHECK(result.anyHit == 0);
+    for (const RayTracingScene* scene : scenes.All()) {
+        RayTracingComparison result;
+        CHECK(CompareWithCPU(device, *scene, scenes.bvh, rays, result));
+        CHECK(result.hits == rays.size());
+        CHECK(result.hitOrMiss == 0);
+        CHECK(result.anyHit == 0);
+    }
+}
+
+// Moved vertices and instances, without building again
+GPU_TEST(RayTracingUpdate) {
+    if (!HasHardware(device)) return;
+    Random random;
+    Geometry grid = Grid(random, 40, 0.1f);
+    const auto buffers = MakeBuffers(*device, grid);
+
+    rhi::AccelerationStructureDesc desc;
+    desc.flags = rhi::AccelerationStructureFlags::PreferFastTrace | rhi::AccelerationStructureFlags::AllowUpdate;
+    desc.geometries = { { buffers.vertices, 0, sizeof(Vertex), buffers.vertexCount,
+                          buffers.indices, 0, buffers.indexCount } };
+    const auto bottom = device->CreateAccelerationStructure(desc);
+    desc.level = rhi::AccelerationStructureLevel::Top;
+    desc.geometries.clear();
+    desc.maxInstanceCount = 2;
+    const auto top = device->CreateAccelerationStructure(desc);
+    CHECK(bottom && top);
+    if (!bottom || !top) return;
+
+    std::vector<rhi::AccelerationStructureInstance> instances(2);
+    std::vector<glm::mat4> transforms(2);
+    SceneBVH bvh;
+    for (int step = 0; step < 3; ++step) {
+        for (Vertex& vertex : grid.vertices) vertex.position.y += random.Float(-0.1f, 0.1f);
+        buffers.vertices->CopyData(grid.vertices.data(), grid.vertices.size() * sizeof(Vertex));
+        for (uint32 i = 0; i < 2; ++i) {
+            transforms[i] = glm::translate(glm::mat4(1.0f), random.Vec3(-1.0f, 1.0f));
+            instances[i].transform = transforms[i];
+            instances[i].bottomLevel = bottom;
+            instances[i].customIndex = i;
+        }
+        // Together, since the second one needs the result of the first
+        auto cmd = device->CreateCommandBuffer();
+        cmd->Begin();
+        if (step == 0) {
+            cmd->BuildAccelerationStructure(bottom);
+            cmd->BuildAccelerationStructure(top, instances);
+        } else {
+            cmd->UpdateAccelerationStructure(bottom);
+            cmd->UpdateAccelerationStructure(top, instances);
+        }
+        cmd->End();
+        device->SubmitAndWait(cmd);
+
+        bvh.Build({ { grid.vertices, grid.indices } }, transforms);
+        CheckSame(device, ManualScene(top), bvh, MakeRays(random, 20000, 2.0f), 5);
+    }
 }
 
 GPU_TEST(RayTracingInvalidInput) {
-    CHECK(RayTracingScene::Create(device, SceneBVH()) == nullptr);
+    CHECK(ComputeRayTracingScene::Create(device, SceneBVH()) == nullptr);
+    CHECK(HardwareRayTracingScene::Create(device, {}) == nullptr);
+    CHECK(HardwareRayTracingScene::Create(device, { {}, {} }) == nullptr);
 
     Random random;
     const Geometry soup = TriangleSoup(random, 10, 0.5f);
-    SceneBVH bvh, other;
-    bvh.Build({ { soup.vertices, soup.indices } });
+    const Scenes scenes(device, { &soup });
+    SceneBVH other;
     other.Build({ { soup.vertices, soup.indices }, { soup.vertices, soup.indices } });
-    const auto scene = RayTracingScene::Create(device, bvh);
-    CHECK(scene != nullptr);
-    CHECK(scene && !scene->SetInstances(other));       // Other meshes
-    CHECK(scene && !scene->SetInstances(SceneBVH()));  // Nothing left
+    CHECK(scenes.compute && !scenes.compute->SetInstances(other));       // Other meshes
+    CHECK(scenes.compute && !scenes.compute->SetInstances(SceneBVH()));  // Nothing left
+    CHECK(!scenes.hardware || !scenes.hardware->SetTransforms({}));
+    CHECK(!scenes.hardware || !scenes.hardware->SetTransforms({ glm::mat4(0.0f) }));
 
-    RayTracingComparison result;
-    CHECK(scene && CompareWithCPU(device, *scene, bvh, {}, result) && result.rays == 0);
+    for (const RayTracingScene* scene : scenes.All()) {
+        RayTracingComparison result;
+        CHECK(CompareWithCPU(device, *scene, scenes.bvh, {}, result) && result.rays == 0);
+    }
+
+    if (HasHardware(device)) {
+        // Buffers that were not created for it
+        auto buffers = MakeBuffers(*device, soup);
+        rhi::BufferDesc desc{};
+        desc.usage = rhi::BufferUsage::Vertex;
+        desc.memoryUsage = rhi::MemoryUsage::CPUToGPU;
+        desc.size = buffers.vertices->GetSize();
+        buffers.vertices = device->CreateBuffer(desc);
+        CHECK(HardwareRayTracingScene::Create(device, { buffers }) == nullptr);
+    } else {
+        CHECK(device->CreateAccelerationStructure({}) == nullptr);
+    }
 }

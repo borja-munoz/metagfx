@@ -50,6 +50,11 @@ public:
     void BufferMemoryBarrier(Ref<Buffer> buffer, BufferAccess from = BufferAccess::HostWrite,
                              BufferAccess to = BufferAccess::FragmentRead) override;
 
+    void BuildAccelerationStructure(Ref<AccelerationStructure> structure,
+                                    const std::vector<AccelerationStructureInstance>& instances = {}) override;
+    void UpdateAccelerationStructure(Ref<AccelerationStructure> structure,
+                                     const std::vector<AccelerationStructureInstance>& instances = {}) override;
+
     // Metal-specific
     MTL::CommandBuffer* GetHandle() const { return m_CommandBuffer; }
     MTL::RenderCommandEncoder* GetRenderEncoder() const { return m_RenderEncoder; }
@@ -60,6 +65,9 @@ private:
     MTL::RenderCommandEncoder* m_RenderEncoder = nullptr;
     MTL::BlitCommandEncoder* m_BlitEncoder = nullptr;
     MTL::ComputeCommandEncoder* m_ComputeEncoder = nullptr;
+
+    void EncodeAccelerationStructure(const Ref<AccelerationStructure>& structure,
+                                     const std::vector<AccelerationStructureInstance>& instances, bool update);
 
     void EndEncoders();  // Only one encoder can be active at a time
 

@@ -1589,6 +1589,11 @@ void Application::Render() {
         LoadModel(m_PendingModelPath);
     }
 
+    if (m_RayTracingPathChanged) {
+        m_RayTracingPathChanged = false;
+        m_Device->WaitIdle();
+        ReleaseRayTracingScene();
+    }
     if (m_CompareRayTracing) {
         m_CompareRayTracing = false;
         CompareRayTracing();

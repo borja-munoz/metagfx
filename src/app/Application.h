@@ -207,7 +207,9 @@ private:
     };
     std::vector<SceneBVH::MeshView> GetMeshViews() const;
     bool EnsureSceneBVH();
-    bool EnsureRayTracingScene();
+    bool HasHardwareRayTracing() const;
+    RayTracingScene* EnsureRayTracingScene();
+    void ReleaseRayTracingScene();
     void UpdateSceneBVHInstances();
     void ReleaseSceneBVH();
     void PickSurface(const glm::vec2& screen);
@@ -296,9 +298,11 @@ private:
     float m_SceneBVHBuildMs = 0.0f;
     std::optional<PickedSurface> m_PickedSurface;
     std::string m_NormalsImageStatus;
-    std::unique_ptr<RayTracingScene> m_RayTracingScene;  // m_SceneBVH on the GPU, also built on first use
-    float m_RayTracingUploadMs = 0.0f;
+    std::unique_ptr<RayTracingScene> m_RayTracingScene;  // On the GPU, for the selected path. Built on first use.
+    bool m_UseHardwareRayTracing = true;                 // Where the device supports it
+    float m_RayTracingBuildMs = 0.0f;
     std::string m_RayTracingStatus;
+    bool m_RayTracingPathChanged = false;
     bool m_CompareRayTracing = false;  // At the start of the next frame, since it waits for the GPU
 
     // Model management

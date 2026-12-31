@@ -1,6 +1,6 @@
 # Milestone 6.2: GPU Ray Tracing – Implementation Plan
 
-**Status**: Phase 1 complete, Phase 2 implemented
+**Status**: Phases 1 and 2 complete, Phase 3 implemented
 
 ## Goal
 
@@ -83,7 +83,7 @@ void GraphicsDevice::SubmitAndWait(Ref<CommandBuffer> commandBuffer);
 
 ## Phase 2 – Compute Path
 
-New class `RayTracingScene`, above the RHI, since it uses both `SceneBVH` and GPU resources:
+New class `RayTracingScene` (`ComputeRayTracingScene` since Phase 3), above the RHI, since it uses both `SceneBVH` and GPU resources:
 
 - **Upload**: one buffer each for the nodes of all meshes, their triangles, the instance-level nodes and the instances. The CPU structures already match std430. Indices are made relative to the whole buffers, so the shader needs no table of meshes. Copied through staging buffers into GPU memory.
 - **Shader**: `trace_bvh.glsl` offers `bool traceClosest(Ray, out Hit)` and `bool traceAny(Ray)`. Traversal is one loop with one stack for both levels, as in the prototype.
@@ -118,11 +118,25 @@ The closest hit took 6 to 14 ms in the classroom and 4 to 8 ms in the bathroom, 
 
 - `MetalAccelerationStructure`, with create, build and update as designed in 6.1. The prototype from that milestone is the starting point.
 - **Bindings**: `DescriptorType::AccelerationStructure`. The Metal backend also marks the bottom-level structures as used.
-- **Shader**: `trace_hardware.glsl` offers the same functions through `GL_EXT_ray_query`. Each ray tracing shader is compiled twice, once per path.
+- **Shader**: `trace_hardware.glsl` offers the same functions through `GL_EXT_ray_query`. Shaders include `trace.glsl`, which picks the path, and are compiled twice, once per path.
+- **One bottom level for the whole model**, with one geometry per mesh, instead of one per mesh. A hit then gives the mesh and the copy directly, and there are fewer instances to test.
 - **Buffers**: mesh vertex and index buffers get `AccelerationStructureInput`.
 - `DeviceInfo::rayTracing` becomes `Hardware` where Metal supports it. The UI can switch to the compute path, to compare.
 
 **Exit criteria**: the same comparison as in Phase 2 passes on both paths.
+
+**Results** on the hardware path, 874,800 camera rays:
+
+| Scene | Hit or miss | Other distance | Closest hit | Build | Memory |
+|---|---|---|---|---|---|
+| Classroom | 0 | 0 | 5 to 6 ms | 19 to 33 ms | 8.6 MB |
+| Classroom, 5 x 5 grid | 0 | 0 | 16 ms | | 8.6 MB |
+| Bathroom | 0 | 0 | 3 ms | 39 ms | 49.7 MB |
+| Bunny, 1 and 49 copies | 0 | 0 | 2 to 3 ms | 8 to 10 ms | 0.4 MB |
+
+**Test**: `metagfx_gpu_tests` runs every scene on both paths, and checks updates of vertices and instances. `UpdateAccelerationStructure()` is not used by the application yet.
+
+**Found on the way**: the comparison accepted old memory as results when a shader had failed to compile. The shader now stamps every result.
 
 ---
 
