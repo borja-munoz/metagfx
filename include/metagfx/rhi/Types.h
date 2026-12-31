@@ -251,6 +251,7 @@ struct DeviceInfo {
     uint32 apiVersion;
     uint64 deviceMemory;
     RayTracingSupport rayTracing = RayTracingSupport::None;
+    uint64 maxStorageBufferSize = 128 * 1024 * 1024;  // That a shader can use. Every API allows this much.
 };
 
 struct BufferDesc {

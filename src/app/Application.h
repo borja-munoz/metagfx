@@ -11,6 +11,7 @@
 #include "metagfx/scene/Camera.h"
 #include "metagfx/scene/Model.h"
 #include "metagfx/scene/Scene.h"
+#include "metagfx/renderer/RayTracingScene.h"
 #include "metagfx/scene/SceneBVH.h"
 #include "metagfx/scene/PlanarMirror.h"
 #include "metagfx/scene/ShadowMap.h"
@@ -194,7 +195,7 @@ private:
     void OnShadowSceneLoaded();
     void DrawShadowControls();
 
-    // Ray queries on the CPU (ApplicationRayQuery.cpp)
+    // Ray queries (ApplicationRayQuery.cpp)
     struct PickedSurface {
         SceneRayHit hit;
         SurfacePoint surface;
@@ -206,9 +207,13 @@ private:
     };
     std::vector<SceneBVH::MeshView> GetMeshViews() const;
     bool EnsureSceneBVH();
+    bool EnsureRayTracingScene();
+    void UpdateSceneBVHInstances();
     void ReleaseSceneBVH();
     void PickSurface(const glm::vec2& screen);
     void SaveNormalsImage();
+    std::vector<Ray> GetViewRays() const;
+    void CompareRayTracing();
     void DrawRayQueryControls();
     void DrawPickedSurface();
 
@@ -291,6 +296,10 @@ private:
     float m_SceneBVHBuildMs = 0.0f;
     std::optional<PickedSurface> m_PickedSurface;
     std::string m_NormalsImageStatus;
+    std::unique_ptr<RayTracingScene> m_RayTracingScene;  // m_SceneBVH on the GPU, also built on first use
+    float m_RayTracingUploadMs = 0.0f;
+    std::string m_RayTracingStatus;
+    bool m_CompareRayTracing = false;  // At the start of the next frame, since it waits for the GPU
 
     // Model management
     std::vector<std::string> m_AvailableModels;

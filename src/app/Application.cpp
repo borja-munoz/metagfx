@@ -1268,11 +1268,7 @@ void Application::CreateInstanceBuffer() {
 
     // Store CPU-side so per-frame frustum culling can filter them
     m_InstanceTransforms = transforms;
-    if (m_SceneBVH) {
-        m_SceneBVH->SetTransforms(transforms);
-        m_SceneBVHStats = m_SceneBVH->GetStats();
-    }
-    m_PickedSurface.reset();
+    UpdateSceneBVHInstances();
 
     // Size the GPU buffer for the maximum number of instances so per-frame uploads
     // of a culled subset never need to reallocate
@@ -1591,6 +1587,11 @@ void Application::Render() {
 
         // Load new model
         LoadModel(m_PendingModelPath);
+    }
+
+    if (m_CompareRayTracing) {
+        m_CompareRayTracing = false;
+        CompareRayTracing();
     }
 
     // Process deletion queue

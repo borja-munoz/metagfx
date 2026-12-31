@@ -34,6 +34,8 @@ MetalDevice::MetalDevice(SDL_Window* window) : m_Window(window) {
     m_DeviceInfo.deviceName = std::string(deviceName);
     m_DeviceInfo.api = GraphicsAPI::Metal;
     m_DeviceInfo.apiVersion = 0; // Metal doesn't have a version number like Vulkan
+    m_DeviceInfo.rayTracing = RayTracingSupport::Compute;
+    m_DeviceInfo.maxStorageBufferSize = m_Context.device->maxBufferLength();
 
     METAGFX_INFO << "Metal device initialized: " << m_DeviceInfo.deviceName;
 }

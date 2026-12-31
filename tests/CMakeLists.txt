@@ -25,7 +25,16 @@ add_test(NAME metagfx_tests COMMAND metagfx_tests)
 add_executable(metagfx_gpu_tests
     main.cpp
     ComputeTests.cpp
+    GPUTest.h
+    RayTracingTests.cpp
     Test.h
+    TestGeometry.h
+    TestUtils.h
+    # Compiled in directly, to avoid building the whole engine
+    ${CMAKE_SOURCE_DIR}/src/renderer/RayTracingCheck.cpp
+    ${CMAKE_SOURCE_DIR}/src/renderer/RayTracingScene.cpp
+    ${CMAKE_SOURCE_DIR}/src/scene/BVH.cpp
+    ${CMAKE_SOURCE_DIR}/src/scene/SceneBVH.cpp
 )
 
 target_link_libraries(metagfx_gpu_tests PRIVATE metagfx_rhi SDL3::SDL3)

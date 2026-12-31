@@ -2,16 +2,13 @@
 // tests/ComputeTests.cpp
 // Compute shaders on every backend of the build
 // ============================================================================
-#include "Test.h"
+#include "GPUTest.h"
 
 #include "metagfx/rhi/Buffer.h"
 #include "metagfx/rhi/CommandBuffer.h"
 #include "metagfx/rhi/DescriptorSet.h"
-#include "metagfx/rhi/GraphicsDevice.h"
 #include "metagfx/rhi/Pipeline.h"
 #include "metagfx/rhi/Shader.h"
-
-#include <SDL3/SDL.h>
 
 #include <cstring>
 
@@ -110,32 +107,9 @@ void CheckCompute(GraphicsDevice& device) {
     }
 }
 
-// Twice, since the application can return to a backend it has left
-void CheckBackend(GraphicsAPI api, SDL_WindowFlags flags) {
-    CHECK(SDL_Init(SDL_INIT_VIDEO));
-    for (int i = 0; i < 2; ++i) {
-        SDL_Window* window = SDL_CreateWindow("Compute test", 64, 64, flags | SDL_WINDOW_HIDDEN);
-        CHECK(window != nullptr);
-        if (!window) return;
-        if (auto device = CreateGraphicsDevice(api, window)) {
-            CheckCompute(*device);
-            CheckCompute(*device);
-            device->WaitIdle();
-        } else {
-            CHECK(!"No device");
-        }
-        SDL_DestroyWindow(window);
-    }
-}
-
 } // namespace
 
-#ifdef METAGFX_USE_VULKAN
-TEST(Compute_Vulkan) { CheckBackend(GraphicsAPI::Vulkan, SDL_WINDOW_VULKAN); }
-#endif
-#ifdef METAGFX_USE_METAL
-TEST(Compute_Metal) { CheckBackend(GraphicsAPI::Metal, SDL_WINDOW_METAL); }
-#endif
-#ifdef METAGFX_USE_WEBGPU
-TEST(Compute_WebGPU) { CheckBackend(GraphicsAPI::WebGPU, 0); }
-#endif
+GPU_TEST(Compute) {
+    CheckCompute(*device);
+    CheckCompute(*device);
+}

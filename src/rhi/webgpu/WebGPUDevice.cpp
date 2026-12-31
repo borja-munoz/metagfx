@@ -46,6 +46,7 @@ WebGPUDevice::WebGPUDevice(SDL_Window* window)
     m_DeviceInfo.deviceName = "WebGPU Device (Dawn)";
     m_DeviceInfo.api = GraphicsAPI::WebGPU;
     m_DeviceInfo.apiVersion = 1;  // WebGPU version
+    m_DeviceInfo.rayTracing = RayTracingSupport::Compute;
     m_DeviceInfo.deviceMemory = 0;  // Not easily queryable in WebGPU
 
     METAGFX_INFO << "WebGPU device initialized successfully";
@@ -287,6 +288,7 @@ void WebGPUDevice::QueryDeviceCapabilities() {
         m_Context.maxBindGroups = limits.maxBindGroups;
         m_Context.maxUniformBufferBindingSize = static_cast<uint32>(limits.maxUniformBufferBindingSize);
         m_Context.minUniformBufferOffsetAlignment = limits.minUniformBufferOffsetAlignment;
+        m_DeviceInfo.maxStorageBufferSize = std::min(limits.maxStorageBufferBindingSize, limits.maxBufferSize);
     }
 
     // Query features (these would need to be checked individually in Dawn)

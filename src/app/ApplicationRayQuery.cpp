@@ -1,11 +1,12 @@
 // ============================================================================
 // src/app/ApplicationRayQuery.cpp
 //
-// Ray queries against the loaded model on the CPU: click to pick a surface, and an image
-// of the surface normals to compare with the rasterized ones.
+// Ray queries against the loaded model: click to pick a surface, an image of the surface
+// normals to compare with the rasterized ones, and a comparison of the GPU with the CPU.
 // ============================================================================
 #include "Application.h"
 #include "metagfx/core/Logger.h"
+#include "metagfx/renderer/RayTracingCheck.h"
 #include "metagfx/rhi/GraphicsDevice.h"
 #include "metagfx/rhi/SwapChain.h"
 #include "metagfx/scene/Material.h"
@@ -66,7 +67,30 @@ bool Application::EnsureSceneBVH() {
     return !m_SceneBVH->IsEmpty();
 }
 
+// The same on the GPU. Must not be called while recording a frame.
+bool Application::EnsureRayTracingScene() {
+    if (!EnsureSceneBVH()) return false;
+    if (!m_RayTracingScene) {
+        const auto start = std::chrono::steady_clock::now();
+        m_RayTracingScene = RayTracingScene::Create(m_Device, *m_SceneBVH);
+        m_RayTracingUploadMs = MillisecondsSince(start);
+    }
+    return m_RayTracingScene != nullptr;
+}
+
+// After a change of m_InstanceTransforms
+void Application::UpdateSceneBVHInstances() {
+    m_PickedSurface.reset();
+    m_RayTracingStatus.clear();
+    if (!m_SceneBVH) return;
+    m_SceneBVH->SetTransforms(m_InstanceTransforms);
+    m_SceneBVHStats = m_SceneBVH->GetStats();
+    if (m_RayTracingScene && !m_RayTracingScene->SetInstances(*m_SceneBVH)) m_RayTracingScene.reset();
+}
+
 void Application::ReleaseSceneBVH() {
+    m_RayTracingScene.reset();
+    m_RayTracingStatus.clear();
     m_SceneBVH.reset();
     m_SceneBVHStats = {};
     m_PickedSurface.reset();
@@ -147,6 +171,36 @@ void Application::SaveNormalsImage() {
     SDL_DestroySurface(image);
 }
 
+// One through the center of each pixel, row by row
+std::vector<Ray> Application::GetViewRays() const {
+    const auto swapChain = m_Device->GetSwapChain();
+    const uint32 width = swapChain->GetWidth(), height = swapChain->GetHeight();
+    std::vector<Ray> rays;
+    rays.reserve(static_cast<size_t>(width) * height);
+    for (uint32 y = 0; y < height; ++y) {
+        for (uint32 x = 0; x < width; ++x) {
+            rays.push_back(m_Camera->GetRay((glm::vec2(x, y) + 0.5f) / glm::vec2(width, height)));
+        }
+    }
+    return rays;
+}
+
+// Traces the current view on the GPU and the CPU
+void Application::CompareRayTracing() {
+    if (!EnsureRayTracingScene()) {
+        m_RayTracingStatus = m_SceneBVH && !m_SceneBVH->IsEmpty() ? "The GPU cannot trace this model"
+                                                                  : "Nothing to trace";
+        return;
+    }
+    RayTracingComparison comparison;
+    if (!CompareWithCPU(m_Device, *m_RayTracingScene, *m_SceneBVH, GetViewRays(), comparison)) {
+        m_RayTracingStatus = "The GPU returned no results";
+        return;
+    }
+    m_RayTracingStatus = comparison.ToString();
+    METAGFX_INFO << "GPU ray tracing compared with the CPU:\n" << m_RayTracingStatus;
+}
+
 void Application::DrawRayQueryControls() {
     ImGui::TextWrapped("Click the model to pick a surface.");
     if (ImGui::Button("Save Ray-Cast Normals")) {
@@ -161,6 +215,17 @@ void Application::DrawRayQueryControls() {
         ImGui::TextWrapped("%s", m_NormalsImageStatus.c_str());
     }
 
+    if (ImGui::Button("Compare GPU with CPU")) {
+        m_CompareRayTracing = true;
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Traces the current view on both and counts the differences.\n"
+                          "A few pixels at the edges of the model are expected.");
+    }
+    if (!m_RayTracingStatus.empty()) {
+        ImGui::TextUnformatted(m_RayTracingStatus.c_str());
+    }
+
     if (!m_SceneBVH) {
         ImGui::TextDisabled("BVH: built on first use");
         return;
@@ -170,6 +235,10 @@ void Application::DrawRayQueryControls() {
     ImGui::Text("BVH nodes:     %u (depth %u)", m_SceneBVHStats.nodes, m_SceneBVHStats.depth);
     ImGui::Text("BVH memory:    %.1f MB", static_cast<double>(m_SceneBVHStats.memory) / 1e6);
     ImGui::Text("BVH build:     %.0f ms", m_SceneBVHBuildMs);
+    if (m_RayTracingScene) {
+        ImGui::Text("GPU memory:    %.1f MB", static_cast<double>(m_RayTracingScene->GetMemory()) / 1e6);
+        ImGui::Text("GPU upload:    %.0f ms", m_RayTracingUploadMs);
+    }
 }
 
 // Details of the picked surface, and a marker on it that shows its normal

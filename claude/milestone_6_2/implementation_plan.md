@@ -1,6 +1,6 @@
 # Milestone 6.2: GPU Ray Tracing – Implementation Plan
 
-**Status**: Phase 1 implemented
+**Status**: Phase 1 complete, Phase 2 implemented
 
 ## Goal
 
@@ -35,7 +35,7 @@ Both paths were tried outside the project, on Metal (Apple M3), with 921,600 ray
 
 - **One GLSL source for hardware too**: SPIRV-Cross translates `GL_EXT_ray_query` to Metal's `intersection_query`. No hand-written Metal code is needed, and the same source would serve the Vulkan extensions later. It needs MSL 2.4; `MetalShader` asks for 2.0.
 - **The compute shader translates to WGSL** with Tint. It has not run on WebGPU yet.
-- **No double precision**: WGSL and Metal do not have it, so the triangle test uses floats. `precise` keeps the edge test symmetric on Metal and Vulkan; WGSL has no equivalent.
+- **No double precision**: WGSL and Metal do not have it, so the triangle test uses floats. `precise` keeps the edge test symmetric on Metal and Vulkan. WGSL has no equivalent, and rays did leak between triangles there, so the test now always takes the two points of an edge in the same order.
 - **No infinities or NaN**: fast math and WGSL may assume there are none. The box test must not rely on them as the CPU one does, and rays need a finite `tMax`.
 - **No `.length()`** on buffer arrays: SPIRV-Cross needs an extra buffer for it. Sizes go in a uniform buffer.
 
@@ -48,7 +48,7 @@ Both paths were tried outside the project, on Metal (Apple M3), with 921,600 ray
 | Metal | `SubmitCommandBuffer()` presents a drawable. Only render encoders receive bindings |
 | WebGPU | Storage buffers are always read-only. Bindings and push constants need a render pass. `WaitIdle()` does nothing. `Map()` ignores a failed mapping |
 
-WebGPU guarantees 8 storage buffers per shader stage and the device asks for up to 128 MB each. The compute path needs 6, and the bathroom's largest is 26 MB.
+WebGPU guarantees 8 storage buffers per shader stage and the device asks for up to 128 MB each. The compute path needs 4, plus those of each shader, and the bathroom's largest is 26 MB.
 
 ---
 
@@ -85,19 +85,32 @@ void GraphicsDevice::SubmitAndWait(Ref<CommandBuffer> commandBuffer);
 
 New class `RayTracingScene`, above the RHI, since it uses both `SceneBVH` and GPU resources:
 
-- **Upload**: one node buffer with the instance level first and then every mesh, one triangle buffer, one instance buffer, and one with the start of each mesh. The CPU structures already match std430.
+- **Upload**: one buffer each for the nodes of all meshes, their triangles, the instance-level nodes and the instances. The CPU structures already match std430. Indices are made relative to the whole buffers, so the shader needs no table of meshes. Copied through staging buffers into GPU memory.
 - **Shader**: `trace_bvh.glsl` offers `bool traceClosest(Ray, out Hit)` and `bool traceAny(Ray)`. Traversal is one loop with one stack for both levels, as in the prototype.
-- **Moving instances** uploads only the instance level.
+- **Moving instances** uploads only the instance level, into new buffers.
 - **Lifetime**: built on first use and dropped with the model, like the CPU BVH.
 - `DeviceInfo::rayTracing` becomes `Compute` on the three backends, Metal included until Phase 3.
 
-**Check**: a "Compare with CPU" button traces the current view on both and reports the differences and the times.
+**Check**: a "Compare GPU with CPU" button (Ray Queries) traces the current view on both and reports the differences and the times.
 
 **Exit criteria**, on the classroom, bathroom, bunny and an instance grid, on the three backends:
 
 - No differences in hit or miss, except at edges of the geometry
 - The same triangle, or another at the same distance (relative error up to 1e-5), for at least 99.99% of the rays
 - `traceAny` agrees with `traceClosest`
+
+**Results** (camera rays, 576,000 or 874,800 per run), on the three backends:
+
+| Scene | Hit or miss | Other distance | Another triangle, same distance | Any hit |
+|---|---|---|---|---|
+| Classroom | 0 | 0 | up to 589 | 0 |
+| Classroom, 5 x 5 grid | 0 | up to 2 | up to 81,062 (the copies overlap) | 0 |
+| Bathroom | 0 | up to 1 | up to 6 | 0 |
+| Bunny, 1 and 49 copies | 0 | 0 | 0 | 0 |
+
+The closest hit took 6 to 14 ms in the classroom and 4 to 8 ms in the bathroom, waiting for the GPU included. The times vary between runs, and show no clear difference between backends.
+
+**Test**: `metagfx_gpu_tests` compares generated scenes, with moved, stretched and mirrored instances, and checks that no ray leaves a closed mesh.
 
 ---
 

@@ -34,6 +34,8 @@ VulkanDevice::VulkanDevice(SDL_Window* window) : m_Window(window) {
     m_DeviceInfo.deviceName = std::string(m_Context.deviceProperties.deviceName);
     m_DeviceInfo.api = GraphicsAPI::Vulkan;
     m_DeviceInfo.apiVersion = m_Context.deviceProperties.apiVersion;
+    m_DeviceInfo.rayTracing = RayTracingSupport::Compute;
+    m_DeviceInfo.maxStorageBufferSize = m_Context.deviceProperties.limits.maxStorageBufferRange;
 
     METAGFX_INFO << "Vulkan device initialized: " << m_DeviceInfo.deviceName;
 }
