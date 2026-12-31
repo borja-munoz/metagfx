@@ -93,6 +93,8 @@ glslangValidator -V name.comp -o name.comp.spv
 glslangValidator -V --target-env vulkan1.2 -DTRACE_HARDWARE name.comp -o name_hardware.comp.spv
 ```
 
+`model.frag` has three versions: shadow maps, and ray-traced shadows on each path. After changing it, `model.vert`, `light_shadow.glsl` or `trace*.glsl`, run `src/app/compile_model_shader.sh`.
+
 **Available Shaders**:
 - `triangle.vert/frag` - Simple vertex color rendering
 - `model.vert/frag` - Full vertex layout with normals and UVs, with PBR lighting and shadows

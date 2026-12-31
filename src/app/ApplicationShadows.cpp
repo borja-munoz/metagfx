@@ -2,10 +2,12 @@
 // src/app/ApplicationShadows.cpp
 //
 // Shadow pass: draws the scene's depth from each shadow-casting light into its own
-// tile of the shadow atlas, which model.frag then samples.
+// tile of the shadow atlas, which model.frag then samples. With ray-traced shadows, other
+// versions of model.frag trace a ray to each light instead.
 // ============================================================================
 #include "Application.h"
 #include "BindingLayout.h"
+#include "metagfx/core/Logger.h"
 #include "metagfx/math/Frustum.h"
 #include "metagfx/rhi/Buffer.h"
 #include "metagfx/rhi/CommandBuffer.h"
@@ -85,7 +87,7 @@ void Application::RenderShadowPass(Ref<rhi::CommandBuffer> cmd) {
     }
 
     static const std::vector<std::unique_ptr<Light>> noLights;
-    m_ShadowMap->Update(hasModel && m_EnableShadows ? m_Scene->GetLights() : noLights, bounds);
+    m_ShadowMap->Update(hasModel && m_EnableShadows && !UsesTracedShadows() ? m_Scene->GetLights() : noLights, bounds);
 
     // Written every frame, so a scene without shadow lights does not keep the previous one's
     const ShadowUniforms uniforms = m_ShadowMap->GetUniforms(m_ShadowBias * bounds.radius, m_ShadowDebugTile);
@@ -161,6 +163,59 @@ void Application::OnShadowSceneLoaded() {
     }
 }
 
+const Application::TracedPipelines& Application::GetTracedPipelines() const {
+    return m_TracedPipelines[m_RayTracingScene->GetPath() == rhi::RayTracingSupport::Hardware];
+}
+
+const Ref<rhi::Pipeline>& Application::GetModelPipeline() const {
+    return UsesTracedShadows() ? GetTracedPipelines().color : m_ModelPipeline;
+}
+
+// Before recording a frame. Both methods need their own descriptor sets, which are rebuilt when it changes.
+void Application::UpdateShadowMethod() {
+    const RayTracingScene* scene = nullptr;
+    if (m_TraceShadows && m_EnableShadows && m_Model && m_Model->IsValid()) {
+        scene = EnsureRayTracingScene();
+        if (!scene) {
+            m_TraceShadows = false;  // Trying again every frame would be slow
+            m_TraceShadowsStatus = "The GPU cannot trace this model";
+            METAGFX_WARN << "Ray-traced shadows: " << m_TraceShadowsStatus;
+        }
+    }
+    if (!m_TraceBindingsChanged && (scene != nullptr) == UsesTracedShadows()) return;
+
+    m_Device->WaitIdle();  // Frames in flight may use the old sets
+    m_TraceBindingsChanged = false;
+    m_TraceBindings.clear();
+    if (scene) {
+        m_TraceBindings = scene->GetBindings(rhi::ShaderStage::Fragment, BINDING(m_Config.graphicsAPI, ModelBindings::TRACE));
+    }
+    CreateGroundPlaneDescriptorSets();
+    if (m_Model) BuildMeshDescriptorSets(m_MeshDescriptorSets, m_UniformBuffers, m_ModelPushConstantBuffer);
+    m_ReflectionMeshDescriptorSets.clear();  // Rebuilt on demand by EnsureMirrorResources
+    if (!scene) return;
+
+    // The bindings, and with them the layout, are different on each path
+    const bool hardware = scene->GetPath() == rhi::RayTracingSupport::Hardware;
+    TracedPipelines& pipelines = m_TracedPipelines[hardware];
+    if (pipelines.color) return;
+    static const std::vector<uint8> DEPTH_SHADER = {
+        #include "shadowmap.frag.spv.inl"
+    };
+    static const std::vector<uint8> COMPUTE_PATH_SHADER = {
+        #include "model_traced.frag.spv.inl"
+    };
+    static const std::vector<uint8> HARDWARE_PATH_SHADER = {
+        #include "model_traced_hardware.frag.spv.inl"
+    };
+    const auto& layout = m_GroundPlaneDescriptorSet[0];
+    m_Device->SetActiveDescriptorSetLayout(layout);
+    pipelines.depth = MakeModelPipeline(DEPTH_SHADER, layout, ModelPass::DepthOnly);
+    pipelines.color = MakeModelPipeline(hardware ? HARDWARE_PATH_SHADER : COMPUTE_PATH_SHADER, layout,
+                                        ModelPass::ColorAfterDepth);
+    m_Device->SetActiveDescriptorSetLayout(m_DescriptorSet[0]);
+}
+
 void Application::DrawShadowControls() {
     ImGui::Checkbox("Enable Shadows", &m_EnableShadows);
     ImGui::Checkbox("Show Ground Plane", &m_ShowGroundPlane);
@@ -183,17 +238,33 @@ void Application::DrawShadowControls() {
     if (!m_EnableShadows) return;
 
     ImGui::Spacing();
+    int method = m_TraceShadows ? 1 : 0;
+    if (ImGui::Combo("Method", &method, "Shadow Maps\0Ray Traced\0")) {
+        m_TraceShadows = method == 1;
+        m_TraceShadowsStatus.clear();
+        if (m_TraceShadows && m_ShadowDebugMode == 3) m_ShadowDebugMode = 0;  // There are no tiles
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Ray Traced: one ray per pixel to every light, point lights included.\n"
+                          "The model is drawn at full detail.");
+    }
+    if (!m_TraceShadowsStatus.empty()) ImGui::TextDisabled("%s", m_TraceShadowsStatus.c_str());
     ImGui::SliderFloat("Shadow Bias", &m_ShadowBias, 0.0f, 0.01f, "%.4f");
 
-    ImGui::Text("Shadow-Casting Lights (max %u):", ShadowMap::MAX_TILES);
+    if (m_TraceShadows) {
+        ImGui::Text("Shadow-Casting Lights:");
+    } else {
+        ImGui::Text("Shadow-Casting Lights (max %u):", ShadowMap::MAX_TILES);
+    }
     const auto& lights = m_Scene->GetLights();
     bool anyEligible = false;
     for (uint32 i = 0; i < lights.size(); ++i) {
         Light& light = *lights[i];
-        if (!ShadowMap::CanCastShadows(light)) continue;
+        if (!m_TraceShadows && !ShadowMap::CanCastShadows(light)) continue;
         anyEligible = true;
 
-        const char* type = light.GetType() == LightType::Directional ? "Directional" : "Spot";
+        const char* type = light.GetType() == LightType::Directional ? "Directional"
+                         : light.GetType() == LightType::Point ? "Point" : "Spot";
         const std::string label = std::string(type) + "##shadow" + std::to_string(i);
         bool casts = light.GetCastsShadows();
         if (ImGui::Checkbox(label.c_str(), &casts)) {
@@ -208,18 +279,18 @@ void Application::DrawShadowControls() {
         }
     }
     if (!anyEligible) {
-        ImGui::TextDisabled("No directional or spot lights in this scene");
+        ImGui::TextDisabled(m_TraceShadows ? "No lights in this scene" : "No directional or spot lights in this scene");
     }
 
     ImGui::Spacing();
     ImGui::Combo("Debug Mode", &m_ShadowDebugMode,
-                 "Off\0Shadow Factor\0Normals\0Tile Coordinates\0");
+                 m_TraceShadows ? "Off\0Shadow Factor\0Normals\0" : "Off\0Shadow Factor\0Normals\0Tile Coordinates\0");
     if (m_ShadowDebugMode == 1) {
         ImGui::TextDisabled("White = lit, black = shadowed");
     } else if (m_ShadowDebugMode == 3) {
         ImGui::TextDisabled("RG = tile UV, B = depth, magenta = outside");
     }
-    if (m_ShadowDebugMode == 1 || m_ShadowDebugMode == 3) {
+    if (!m_TraceShadows && (m_ShadowDebugMode == 1 || m_ShadowDebugMode == 3)) {
         ImGui::SliderInt("Tile", &m_ShadowDebugTile, -1, ShadowMap::MAX_TILES - 1,
                          m_ShadowDebugTile < 0 ? "All" : "%d");
     }

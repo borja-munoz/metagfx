@@ -115,7 +115,7 @@ class ManualScene : public RayTracingScene {
 public:
     explicit ManualScene(Ref<rhi::AccelerationStructure> top) : m_Top(std::move(top)) {}
     rhi::RayTracingSupport GetPath() const override { return rhi::RayTracingSupport::Hardware; }
-    std::vector<rhi::DescriptorBindingDesc> GetBindings() const override {
+    std::vector<rhi::DescriptorBindingDesc> GetBindings(rhi::ShaderStage, uint32) const override {
         return { { 0, rhi::DescriptorType::AccelerationStructure, rhi::ShaderStage::Compute, nullptr, nullptr, nullptr,
                    m_Top } };
     }
@@ -244,6 +244,22 @@ GPU_TEST(RayTracingInvalidInput) {
     for (const RayTracingScene* scene : scenes.All()) {
         RayTracingComparison result;
         CHECK(CompareWithCPU(device, *scene, scenes.bvh, {}, result) && result.rays == 0);
+    }
+
+    // Rays that are not finite hit nothing. In a large model they could hang the GPU.
+    std::vector<Ray> rays;
+    for (const float bad : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() }) {
+        for (int axis = 0; axis < 3; ++axis) {
+            rays.push_back(MakeRay(random.Vec3(-1.0f, 1.0f), random.Vec3(-1.0f, 1.0f)));
+            rays.back().origin[axis] = bad;
+            rays.push_back(MakeRay(random.Vec3(-1.0f, 1.0f), random.Vec3(-1.0f, 1.0f)));
+            rays.back().direction[axis] = bad;
+        }
+    }
+    for (const RayTracingScene* scene : scenes.All()) {
+        RayTracingComparison result;
+        CHECK(CompareWithCPU(device, *scene, scenes.bvh, rays, result));
+        CHECK(result.hits == 0 && result.hitOrMiss == 0 && result.anyHit == 0);
     }
 
     if (HasHardware(device)) {

@@ -20,6 +20,7 @@
 #include "metagfx/scene/Model.h"
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <cfloat>
 
 namespace metagfx {
 
@@ -222,6 +223,58 @@ void Application::EnsureMirrorResources() {
     }
 }
 
+Application::MirrorSurface Application::GetMirrorSurface(const ActiveMirror& mirror,
+                                                         const UniformBufferObject& mainCamera) const {
+    MirrorSurface surface;
+    glm::mat4 model(1.0f);  // Scene meshes are already in world space
+    if (mirror.fromScene) {
+        surface.mesh = m_Model->GetMeshes()[m_SceneMirror.meshIndex].get();
+    } else {
+        surface.mesh = m_MirrorMesh.get();
+        const glm::vec3 center = m_Model->GetCenter();
+        model = glm::translate(model, glm::vec3(center.x, m_MirrorY, center.z));
+        model = glm::scale(model, glm::vec3(m_MirrorSize, 1.0f, m_MirrorSize));
+    }
+
+    surface.mvp = mainCamera.projection * mainCamera.view * model;
+    surface.reflectionMVP =
+        mainCamera.projection * mainCamera.view * ReflectionMatrix(mirror.plane) * model;
+    if (m_Config.graphicsAPI != rhi::GraphicsAPI::Vulkan) {
+        // Clip-space Y points up here but texture rows go down, so flip the lookup
+        surface.reflectionMVP =
+            glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, -1.0f, 1.0f)) * surface.reflectionMVP;
+    }
+    return surface;
+}
+
+// The part of the reflection texture that the mirror looks up. Empty if it is out of view.
+rhi::Rect2D Application::GetReflectionArea(const MirrorSurface& surface) const {
+    const glm::vec2 size(m_ReflectionColorTexture->GetWidth(), m_ReflectionColorTexture->GetHeight());
+    glm::vec2 lower(FLT_MAX), upper(-FLT_MAX);
+    for (const Vertex& vertex : surface.mesh->GetVertices()) {
+        const glm::vec4 clip = surface.reflectionMVP * glm::vec4(vertex.position, 1.0f);
+        if (clip.w < 1e-3f) {  // Reaches behind the camera
+            lower = glm::vec2(0.0f);
+            upper = size;
+            break;
+        }
+        const glm::vec2 pixel = (glm::vec2(clip) / clip.w * 0.5f + 0.5f) * size;
+        lower = glm::min(lower, pixel);
+        upper = glm::max(upper, pixel);
+    }
+    // Neighboring pixels are read too when filtering
+    lower = glm::clamp(glm::floor(lower) - 2.0f, glm::vec2(0.0f), size);
+    upper = glm::clamp(glm::ceil(upper) + 2.0f, glm::vec2(0.0f), size);
+
+    rhi::Rect2D area;
+    if (upper.x <= lower.x || upper.y <= lower.y) return area;
+    area.x = static_cast<int32>(lower.x);
+    area.y = static_cast<int32>(lower.y);
+    area.width = static_cast<uint32>(upper.x - lower.x);
+    area.height = static_cast<uint32>(upper.y - lower.y);
+    return area;
+}
+
 void Application::RenderReflectionPass(Ref<rhi::CommandBuffer> cmd, const ActiveMirror& mirror,
                                        const UniformBufferObject& mainCamera) {
     using namespace rhi;
@@ -249,15 +302,18 @@ void Application::RenderReflectionPass(Ref<rhi::CommandBuffer> cmd, const Active
     viewport.height = static_cast<float>(m_ReflectionColorTexture->GetHeight());
     cmd->SetViewport(viewport);
 
-    Rect2D scissor{};
-    scissor.width = m_ReflectionColorTexture->GetWidth();
-    scissor.height = m_ReflectionColorTexture->GetHeight();
-    cmd->SetScissor(scissor);
+    const Rect2D area = GetReflectionArea(GetMirrorSurface(mirror, mainCamera));
+    if (area.width == 0) {
+        cmd->EndRendering();
+        return;
+    }
+    cmd->SetScissor(area);
 
     // Not frustum culled: objects outside the main view can still be visible in the mirror
     const int instanceCount = static_cast<int>(m_InstanceTransforms.size());
+    // Depth is not drawn first here: its shader cannot leave out what is behind the mirror
     DrawModelMeshes(cmd, m_ReflectionMeshDescriptorSets, instanceCount,
-                    mirror.fromScene ? m_SceneMirror.meshIndex : NO_MESH);
+                    mirror.fromScene ? m_SceneMirror.meshIndex : NO_MESH, false);
 
     if (m_ShowSkybox) {
         DrawSkybox(cmd, m_ReflectionSkyboxDescriptorSet[m_CurrentFrame]);
@@ -268,32 +324,17 @@ void Application::RenderReflectionPass(Ref<rhi::CommandBuffer> cmd, const Active
 
 void Application::DrawMirrorSurface(Ref<rhi::CommandBuffer> cmd, const ActiveMirror& mirror,
                                     const UniformBufferObject& mainCamera) {
-    glm::mat4 model(1.0f);  // Scene meshes are already in world space
-    const Mesh* mesh = nullptr;
+    const MirrorSurface surface = GetMirrorSurface(mirror, mainCamera);
+    const Mesh* mesh = surface.mesh;
     MirrorParams params{};
-
     if (mirror.fromScene) {
-        mesh = m_Model->GetMeshes()[m_SceneMirror.meshIndex].get();
         params.tint = glm::vec4(mesh->GetMaterial()->GetAlbedo(), 1.0f);
     } else {
-        mesh = m_MirrorMesh.get();
-        const glm::vec3 center = m_Model->GetCenter();
-        model = glm::translate(model, glm::vec3(center.x, m_MirrorY, center.z));
-        model = glm::scale(model, glm::vec3(m_MirrorSize, 1.0f, m_MirrorSize));
         params.tint = glm::vec4(1.0f, 1.0f, 1.0f, m_MirrorReflectivity);
         params.baseColor = glm::vec4(0.05f, 0.05f, 0.05f, 1.0f);
     }
 
-    MirrorTransforms transforms{};
-    transforms.mvp = mainCamera.projection * mainCamera.view * model;
-    transforms.reflectionMVP =
-        mainCamera.projection * mainCamera.view * ReflectionMatrix(mirror.plane) * model;
-    if (m_Config.graphicsAPI != rhi::GraphicsAPI::Vulkan) {
-        // Clip-space Y points up here but texture rows go down, so flip the lookup
-        transforms.reflectionMVP =
-            glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, -1.0f, 1.0f)) * transforms.reflectionMVP;
-    }
-
+    const MirrorTransforms transforms{ surface.mvp, surface.reflectionMVP };
     m_MirrorTransformsBuffer[m_CurrentFrame]->CopyData(&transforms, sizeof(transforms));
     m_MirrorParamsBuffer[m_CurrentFrame]->CopyData(&params, sizeof(params));
 

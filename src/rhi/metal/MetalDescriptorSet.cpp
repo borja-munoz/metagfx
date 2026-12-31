@@ -147,7 +147,12 @@ void MetalDescriptorSet::ApplyToEncoder(MTL::RenderCommandEncoder* encoder, uint
                 }
                 break;
 
-            case DescriptorType::AccelerationStructure:  // Compute shaders only
+            case DescriptorType::AccelerationStructure:
+                if (binding.accelerationStructure &&
+                    (static_cast<int>(binding.stageFlags) & static_cast<int>(ShaderStage::Fragment))) {
+                    static_cast<MetalAccelerationStructure*>(binding.accelerationStructure.get())
+                        ->Bind(encoder, binding.binding + BUFFER_OFFSET);
+                }
                 break;
         }
     }

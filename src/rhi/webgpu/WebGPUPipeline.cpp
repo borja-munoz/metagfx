@@ -160,7 +160,7 @@ WebGPUPipeline::WebGPUPipeline(WebGPUContext& context, const PipelineDesc& desc)
         } else if (desc.colorAttachments.empty()) {
             // Default: one color attachment with BGRA8
             colorTarget.format = wgpu::TextureFormat::BGRA8Unorm;
-            colorTarget.writeMask = wgpu::ColorWriteMask::All;
+            colorTarget.writeMask = desc.colorWriteEnable ? wgpu::ColorWriteMask::All : wgpu::ColorWriteMask::None;
 
             fragmentState.targetCount = 1;
             fragmentState.targets = &colorTarget;
@@ -168,7 +168,7 @@ WebGPUPipeline::WebGPUPipeline(WebGPUContext& context, const PipelineDesc& desc)
             // Use specified color attachments
             // For simplicity, use first attachment's settings
             colorTarget.format = wgpu::TextureFormat::BGRA8Unorm;
-            colorTarget.writeMask = wgpu::ColorWriteMask::All;
+            colorTarget.writeMask = desc.colorWriteEnable ? wgpu::ColorWriteMask::All : wgpu::ColorWriteMask::None;
 
             if (desc.colorAttachments[0].blendEnable) {
                 // Default alpha blending

@@ -45,6 +45,7 @@ namespace ModelBindings {
     // 22: shadow sampler (auto-inserted by Tint)
     constexpr uint32_t SHADOW_UBO = 23;
     constexpr uint32_t PUSH_CONSTANTS = 24;
+    constexpr uint32_t TRACE = 25;  // Up to 28, only with ray-traced shadows
 }
 
 namespace SkyboxBindings {
@@ -83,6 +84,7 @@ namespace ModelBindings {
     constexpr uint32_t SHADOWMAP = 12;
     constexpr uint32_t SHADOW_UBO = 13;
     constexpr uint32_t PUSH_CONSTANTS = 14;
+    constexpr uint32_t TRACE = 15;  // Up to 18, only with ray-traced shadows. TRACE_BINDING in light_shadow.glsl.
 }
 
 namespace SkyboxBindings {

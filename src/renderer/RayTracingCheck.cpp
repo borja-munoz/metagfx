@@ -84,7 +84,7 @@ public:
         m_Settings = MakeBuffer(sizeof(Settings), BufferUsage::Uniform, MemoryUsage::CPUToGPU);
 
         DescriptorSetDesc setDesc;
-        setDesc.bindings = scene.GetBindings();
+        setDesc.bindings = scene.GetBindings(ShaderStage::Compute, 0);
         setDesc.bindings.push_back({ 4, DescriptorType::StorageBuffer, ShaderStage::Compute, m_Rays, nullptr, nullptr });
         setDesc.bindings.push_back({ 5, DescriptorType::ReadWriteStorageBuffer, ShaderStage::Compute, m_Results,
                                      nullptr, nullptr });

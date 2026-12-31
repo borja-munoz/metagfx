@@ -39,6 +39,7 @@ bool UploadStorageBuffers(GraphicsDevice& device, const std::vector<BufferUpload
         buffers.push_back(device.CreateBuffer(desc));
         cmd->CopyBuffer(staging.back(), buffers.back(), upload.size);
         cmd->BufferMemoryBarrier(buffers.back(), BufferAccess::CopyWrite, BufferAccess::ComputeRead);
+        cmd->BufferMemoryBarrier(buffers.back(), BufferAccess::CopyWrite, BufferAccess::FragmentRead);
     }
     cmd->End();
     device.SubmitAndWait(cmd);

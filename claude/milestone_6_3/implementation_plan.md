@@ -1,6 +1,6 @@
 # Milestone 6.3: Ray-Traced Shadows – Implementation Plan
 
-**Status**: Phase 1 written and tested locally. Its first run on GitHub is pending
+**Status**: Phases 1 and 2 complete. Phase 3 in progress
 
 ## Goal
 
@@ -77,6 +77,18 @@ Therefore glass and glowing meshes must not cast ray-traced shadows. A scene can
 - **UI**: Shadow Mapping > Method: Shadow Maps or Ray Traced.
 
 **Measure**: frame time with 1 and 5 lights, on both paths, with and without drawing depth first. **Decide here** between A and B.
+
+**Decision: A, drawing depth first.** GPU time per frame at 1215x720 on an Apple M3, waiting included. Single runs of 40 frames, so small differences mean nothing:
+
+| | Shadow maps | Rays, hardware (Metal) | Rays, compute (Metal) | Rays, compute (Vulkan) |
+|---|---|---|---|---|
+| Classroom, 1 light | 5 ms | 6 ms | not measured | 8 ms |
+| Bathroom, 5 lights and a mirror | 5 ms | 24 ms | 46 ms | 50 ms |
+
+- Without depth first, the classroom took 9 ms on hardware and 12 ms in compute.
+- The reflection pass took 36 of the bathroom's 56 ms. It now draws only the part of the image that the mirror shows.
+- Not in the plan: rays with NaN are rejected. One pixel with a broken normal was enough to hang the GPU.
+- Rays end slightly before the light. Rounding decided otherwise whether an area light was blocked by its own mesh.
 
 **Exit criteria**: ray-traced and mapped shadows agree in the classroom, except at the edges. Shadow map frames are identical to before. Three backends match.
 

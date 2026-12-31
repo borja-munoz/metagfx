@@ -63,11 +63,19 @@ private:
     void Init();
     void CreateTriangle();
     void CreateModelPipeline();
+    enum class ModelPass {
+        Color,            // Depth and color together
+        DepthOnly,        // The first of two passes over the same meshes
+        ColorAfterDepth,  // The second one, which only shades what is visible
+    };
+    Ref<rhi::Pipeline> MakeModelPipeline(const std::vector<uint8>& fragmentCode, const Ref<rhi::DescriptorSet>& layout,
+                                         ModelPass pass);
     void CreateSkyboxPipeline();
     void CreateShadowPipeline();
     void CreateSkyboxCube();
     void CreateTestLights();
     void CreateGroundPlane();
+    void CreateGroundPlaneDescriptorSets();
     void UpdateGroundPlanePosition();
     void LoadModel(const std::string& path);
     void LoadNextModel();
@@ -130,7 +138,8 @@ private:
         float iblIntensity = 1.0f;
         uint32 shadowDebugMode = 0;
         uint32 enableShadows = 0;
-        float padding[2] = { 0.0f, 0.0f };
+        uint32 tracedLights = 0;  // One bit per light, only read with ray-traced shadows
+        float padding = 0.0f;
         glm::vec4 ambientLight{ 0.0f };  // rgb, used when IBL is off
         glm::vec4 clipPlane{ 0.0f };  // All zero = no clipping
     };
@@ -178,7 +187,7 @@ private:
     void BuildSkyboxDescriptorSets(Ref<rhi::DescriptorSet> (&outSets)[2],
                                    const Ref<rhi::Buffer> (&cameraBuffers)[2]);
     void DrawModelMeshes(Ref<rhi::CommandBuffer> cmd, const MeshDescriptorSets& sets,
-                         int instanceCount, size_t skipMesh);
+                         int instanceCount, size_t skipMesh, bool depthFirst);
     void DrawSkybox(Ref<rhi::CommandBuffer> cmd, const Ref<rhi::DescriptorSet>& descriptorSet);
 
     // PBRT scene environment (ApplicationEnvironment.cpp)
@@ -194,7 +203,15 @@ private:
     void ReleaseShadowResources();
     void RenderShadowPass(Ref<rhi::CommandBuffer> cmd);
     DirectionalLight* GetMainDirectionalLight() const;
+    struct TracedPipelines {
+        Ref<rhi::Pipeline> depth;  // Drawn first, so that hidden surfaces trace no rays
+        Ref<rhi::Pipeline> color;
+    };
     void OnShadowSceneLoaded();
+    void UpdateShadowMethod();
+    bool UsesTracedShadows() const { return !m_TraceBindings.empty(); }
+    const TracedPipelines& GetTracedPipelines() const;
+    const Ref<rhi::Pipeline>& GetModelPipeline() const;
     void DrawShadowControls();
 
     // Ray queries (ApplicationRayQuery.cpp)
@@ -235,6 +252,13 @@ private:
     void CreateMirrorPipeline();
     void UpdateMirrorPlacement();
     void EnsureMirrorResources();
+    struct MirrorSurface {
+        const Mesh* mesh;
+        glm::mat4 mvp;            // Main camera
+        glm::mat4 reflectionMVP;  // Lookup into the reflection texture
+    };
+    MirrorSurface GetMirrorSurface(const ActiveMirror& mirror, const UniformBufferObject& mainCamera) const;
+    rhi::Rect2D GetReflectionArea(const MirrorSurface& surface) const;
     void RenderReflectionPass(Ref<rhi::CommandBuffer> cmd, const ActiveMirror& mirror,
                               const UniformBufferObject& mainCamera);
     void DrawMirrorSurface(Ref<rhi::CommandBuffer> cmd, const ActiveMirror& mirror,
@@ -273,6 +297,13 @@ private:
     ShadowBounds m_ShadowBounds;
     int m_ShadowDebugMode = 0;  // 0 = off, 1 = shadow factor, 2 = normals, 3 = tile coordinates
     int m_ShadowDebugTile = -1;  // Atlas tile shown by the debug modes, -1 = all
+
+    // Ray-traced shadows. The model shader then has another version, with the scene in its descriptor sets.
+    bool m_TraceShadows = false;  // Method selected in the UI
+    std::string m_TraceShadowsStatus;
+    std::vector<rhi::DescriptorBindingDesc> m_TraceBindings;  // In the current descriptor sets, empty with shadow maps
+    bool m_TraceBindingsChanged = false;
+    TracedPipelines m_TracedPipelines[2];  // [uses hardware], created on first use
     bool m_ShowGroundPlane = true;  // Show/hide ground plane
     struct ViewSettings {
         bool groundPlane, skybox;

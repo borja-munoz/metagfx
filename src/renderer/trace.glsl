@@ -1,11 +1,11 @@
 // ============================================================================
 // src/renderer/trace.glsl
 //
-// Traces rays through a RayTracingScene in a compute shader:
+// Traces rays through a RayTracingScene in a compute or fragment shader:
 //   bool traceClosest(Ray ray, out Hit hit)
 //   bool traceAny(Ray ray)
 //
-// Uses bindings 0 to 3. Compile each shader twice, once per path:
+// Uses four bindings, from TRACE_BINDING on (0 if it is not defined). Compile each shader twice, once per path:
 //   glslangValidator -V name.comp -o name.comp.spv
 //   glslangValidator -V --target-env vulkan1.2 -DTRACE_HARDWARE name.comp -o name_hardware.comp.spv
 // ============================================================================
@@ -26,6 +26,10 @@ struct Hit {
     vec2 barycentrics;  // Weights of the triangle's second and third vertex
     bool frontFace;
 };
+
+#ifndef TRACE_BINDING
+#define TRACE_BINDING 0
+#endif
 
 #ifdef TRACE_HARDWARE
 #include "trace_hardware.glsl"

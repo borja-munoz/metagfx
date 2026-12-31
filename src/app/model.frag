@@ -1,5 +1,11 @@
 #version 450
 
+// Compiled three times by compile_model_shader.sh: with shadow maps, and with ray-traced shadows
+// (TRACE_SHADOWS) on both paths of trace.glsl
+#ifdef TRACE_SHADOWS
+#extension GL_GOOGLE_include_directive : require
+#endif
+
 // Inputs from vertex shader
 layout(location = 0) in vec3 fragPosition;
 layout(location = 1) in vec3 fragNormal;
@@ -74,6 +80,9 @@ layout(binding = 14) uniform PushConstants {
     float iblIntensity;  // IBL contribution multiplier
     uint shadowDebugMode;  // 0 = off, 1 = shadow factor, 2 = normals, 3 = tile coordinates
     uint enableShadows;  // 0 = disabled, 1 = enabled
+#ifdef TRACE_SHADOWS
+    uint tracedLights;  // One bit per light whose shadows are traced. The others use their atlas tile, if any.
+#endif
     vec4 ambientLight;  // rgb = flat ambient, used when IBL is off
     vec4 clipPlane;  // Reflection pass: discard where dot(plane, position) < 0 (all zero = off)
 } pushConstants;
@@ -87,6 +96,10 @@ const int LIGHT_TYPE_POINT = 1;
 const int LIGHT_TYPE_SPOT = 2;
 const float PI = 3.14159265359;
 const float NORMAL_BIAS_SCALE = 3.0;  // Relative to the shadow bias
+
+#ifdef TRACE_SHADOWS
+#include "light_shadow.glsl"
+#endif
 
 // ============================================================================
 // PBR Utility Functions
@@ -409,6 +422,9 @@ void main() {
             }
         }
     }
+#ifdef TRACE_SHADOWS
+    float darkestShadow = 1.0;
+#endif
 
     // Accumulate lighting from all lights using PBR
     vec3 Lo = vec3(0.0);
@@ -419,6 +435,12 @@ void main() {
                 lightShadow = shadowFactors[tile];
             }
         }
+#ifdef TRACE_SHADOWS
+        if ((pushConstants.tracedLights & (1u << i)) != 0u) {
+            lightShadow = traceLightShadow(lightBuffer.lights[i], fragPosition, N, fragNormal);
+            darkestShadow = min(darkestShadow, lightShadow);
+        }
+#endif
 
         Lo += calculatePBRLighting(
             lightBuffer.lights[i],
@@ -549,6 +571,9 @@ void main() {
         float factor = shadow.debugTile >= 0
             ? shadowFactors[shadow.debugTile]
             : min(min(shadowFactors[0], shadowFactors[1]), min(shadowFactors[2], shadowFactors[3]));
+#ifdef TRACE_SHADOWS
+        factor = min(factor, darkestShadow);
+#endif
         outColor = vec4(vec3(factor), 1.0);
         return;
     } else if (pushConstants.shadowDebugMode == 2u) {

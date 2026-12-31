@@ -409,32 +409,7 @@ void Application::InitGPUResources() {
         m_DescriptorSet[frameIndex] = m_Device->CreateDescriptorSet(descriptorSetDesc);
     }
 
-    // Create ground plane descriptor sets (double buffered, same layout as model but separate instance)
-    // We MUST use the same layout because they share the same pipeline
-    for (uint32 frameIndex = 0; frameIndex < 2; frameIndex++) {
-        std::vector<DescriptorBindingDesc> groundPlaneBindings = {
-            { BINDING(m_Config.graphicsAPI, ModelBindings::MVP), DescriptorType::UniformBuffer, ShaderStage::Vertex, m_UniformBuffers[frameIndex], nullptr, nullptr },  // MVP (per-frame)
-            { BINDING(m_Config.graphicsAPI, ModelBindings::MATERIAL), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_GroundPlaneMaterialBuffer, nullptr, nullptr },  // Ground plane material
-            { BINDING(m_Config.graphicsAPI, ModelBindings::ALBEDO), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // Albedo
-            { BINDING(m_Config.graphicsAPI, ModelBindings::LIGHTS), lightBufferType, ShaderStage::Fragment, m_Scene->GetLightBuffer(), nullptr, nullptr },  // Lights
-            { BINDING(m_Config.graphicsAPI, ModelBindings::NORMAL), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultNormalMap, m_LinearRepeatSampler },  // Normal
-            { BINDING(m_Config.graphicsAPI, ModelBindings::METALLIC), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // Metallic
-            { BINDING(m_Config.graphicsAPI, ModelBindings::ROUGHNESS), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // Roughness
-            { BINDING(m_Config.graphicsAPI, ModelBindings::AO), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // AO
-            { BINDING(m_Config.graphicsAPI, ModelBindings::IRRADIANCE), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_IrradianceMap, m_CubemapSampler },  // Irradiance
-            { BINDING(m_Config.graphicsAPI, ModelBindings::PREFILTERED), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_PrefilteredMap, m_CubemapSampler },  // Prefiltered
-            { BINDING(m_Config.graphicsAPI, ModelBindings::BRDF_LUT), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_BRDF_LUT, m_CubemapSampler },  // BRDF LUT
-            { BINDING(m_Config.graphicsAPI, ModelBindings::EMISSIVE), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultBlackTexture, m_LinearRepeatSampler },  // Emissive
-            { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOWMAP), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_ShadowMap->GetDepthTexture(), m_ShadowMap->GetSampler() },  // Shadow map
-            { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOW_UBO), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_ShadowUniformBuffer[frameIndex], nullptr, nullptr },  // Shadow UBO
-            { BINDING(m_Config.graphicsAPI, ModelBindings::PUSH_CONSTANTS), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_ModelPushConstantBuffer[frameIndex], nullptr, nullptr }  // Push constants (double-buffered per frame)
-        };
-
-        rhi::DescriptorSetDesc groundPlaneDescriptorSetDesc;
-        groundPlaneDescriptorSetDesc.bindings = groundPlaneBindings;
-        groundPlaneDescriptorSetDesc.debugName = "GroundPlaneDescriptorSet";
-        m_GroundPlaneDescriptorSet[frameIndex] = m_Device->CreateDescriptorSet(groundPlaneDescriptorSetDesc);
-    }
+    CreateGroundPlaneDescriptorSets();
 
     // Create skybox descriptor sets (double buffered)
     // Use BINDING() macro to get correct binding numbers per backend
@@ -625,6 +600,41 @@ void Application::LoadModel(const std::string& path) {
     CreateMeshDescriptorSets();
 }
 
+void Application::CreateGroundPlaneDescriptorSets() {
+    using rhi::DescriptorType;
+    using rhi::ShaderStage;
+    using rhi::DescriptorBindingDesc;
+    const DescriptorType lightBufferType = DescriptorType::UniformBuffer;
+
+    // Double buffered, same layout as model but separate instance
+    // We MUST use the same layout because they share the same pipeline
+    for (uint32 frameIndex = 0; frameIndex < 2; frameIndex++) {
+        std::vector<DescriptorBindingDesc> groundPlaneBindings = {
+            { BINDING(m_Config.graphicsAPI, ModelBindings::MVP), DescriptorType::UniformBuffer, ShaderStage::Vertex, m_UniformBuffers[frameIndex], nullptr, nullptr },  // MVP (per-frame)
+            { BINDING(m_Config.graphicsAPI, ModelBindings::MATERIAL), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_GroundPlaneMaterialBuffer, nullptr, nullptr },  // Ground plane material
+            { BINDING(m_Config.graphicsAPI, ModelBindings::ALBEDO), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // Albedo
+            { BINDING(m_Config.graphicsAPI, ModelBindings::LIGHTS), lightBufferType, ShaderStage::Fragment, m_Scene->GetLightBuffer(), nullptr, nullptr },  // Lights
+            { BINDING(m_Config.graphicsAPI, ModelBindings::NORMAL), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultNormalMap, m_LinearRepeatSampler },  // Normal
+            { BINDING(m_Config.graphicsAPI, ModelBindings::METALLIC), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // Metallic
+            { BINDING(m_Config.graphicsAPI, ModelBindings::ROUGHNESS), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // Roughness
+            { BINDING(m_Config.graphicsAPI, ModelBindings::AO), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // AO
+            { BINDING(m_Config.graphicsAPI, ModelBindings::IRRADIANCE), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_IrradianceMap, m_CubemapSampler },  // Irradiance
+            { BINDING(m_Config.graphicsAPI, ModelBindings::PREFILTERED), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_PrefilteredMap, m_CubemapSampler },  // Prefiltered
+            { BINDING(m_Config.graphicsAPI, ModelBindings::BRDF_LUT), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_BRDF_LUT, m_CubemapSampler },  // BRDF LUT
+            { BINDING(m_Config.graphicsAPI, ModelBindings::EMISSIVE), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultBlackTexture, m_LinearRepeatSampler },  // Emissive
+            { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOWMAP), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_ShadowMap->GetDepthTexture(), m_ShadowMap->GetSampler() },  // Shadow map
+            { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOW_UBO), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_ShadowUniformBuffer[frameIndex], nullptr, nullptr },  // Shadow UBO
+            { BINDING(m_Config.graphicsAPI, ModelBindings::PUSH_CONSTANTS), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_ModelPushConstantBuffer[frameIndex], nullptr, nullptr }  // Push constants (double-buffered per frame)
+        };
+        groundPlaneBindings.insert(groundPlaneBindings.end(), m_TraceBindings.begin(), m_TraceBindings.end());
+
+        rhi::DescriptorSetDesc groundPlaneDescriptorSetDesc;
+        groundPlaneDescriptorSetDesc.bindings = groundPlaneBindings;
+        groundPlaneDescriptorSetDesc.debugName = "GroundPlaneDescriptorSet";
+        m_GroundPlaneDescriptorSet[frameIndex] = m_Device->CreateDescriptorSet(groundPlaneDescriptorSetDesc);
+    }
+}
+
 void Application::UpdateModelDescriptorTextures(Material* material) {
     if (!material) return;
 
@@ -762,6 +772,7 @@ void Application::BuildMeshDescriptorSets(MeshDescriptorSets& outSets,
                 { BINDING(api, ModelBindings::SHADOW_UBO),    rhi::DescriptorType::UniformBuffer,  rhi::ShaderStage::Fragment, m_ShadowUniformBuffer[frame],           nullptr,                                      nullptr                },
                 { BINDING(api, ModelBindings::PUSH_CONSTANTS),rhi::DescriptorType::UniformBuffer,  rhi::ShaderStage::Fragment, pushConstantBuffers[frame],              nullptr,                                      nullptr                },
             };
+            bindings.insert(bindings.end(), m_TraceBindings.begin(), m_TraceBindings.end());
             rhi::DescriptorSetDesc desc{};
             desc.bindings = bindings;
             outSets[i][frame] = m_Device->CreateDescriptorSet(desc);
@@ -986,6 +997,14 @@ void Application::CreateTriangle() {
 }
 
 void Application::CreateModelPipeline() {
+    m_ModelPipeline = MakeModelPipeline({
+        #include "model.frag.spv.inl"
+    }, m_DescriptorSet[0], ModelPass::Color);
+    METAGFX_INFO << "Model pipeline created";
+}
+
+Ref<rhi::Pipeline> Application::MakeModelPipeline(const std::vector<uint8>& fragmentCode,
+                                                  const Ref<rhi::DescriptorSet>& layout, ModelPass pass) {
     using namespace rhi;
 
     // Load model shaders (SPIR-V bytecode)
@@ -1000,13 +1019,9 @@ void Application::CreateModelPipeline() {
 
     auto vertShader = m_Device->CreateShader(vertShaderDesc);
 
-    std::vector<uint8> fragShaderCode = {
-        #include "model.frag.spv.inl"
-    };
-
     rhi::ShaderDesc fragShaderDesc{};
     fragShaderDesc.stage = rhi::ShaderStage::Fragment;
-    fragShaderDesc.code = fragShaderCode;
+    fragShaderDesc.code = fragmentCode;
     fragShaderDesc.entryPoint = "main";
 
     auto fragShader = m_Device->CreateShader(fragShaderDesc);
@@ -1047,8 +1062,10 @@ void Application::CreateModelPipeline() {
     // Enable depth testing for proper 3D rendering
     pipelineDesc.depthStencil.depthTestEnable = true;
     pipelineDesc.depthStencil.depthWriteEnable = true;
-    pipelineDesc.depthStencil.depthCompareOp = CompareOp::Less;  // Standard depth test
-    pipelineDesc.descriptorSetLayout = m_DescriptorSet[0];  // WebGPU requires explicit pipeline layout
+    pipelineDesc.depthStencil.depthCompareOp =
+        pass == ModelPass::ColorAfterDepth ? CompareOp::LessOrEqual : CompareOp::Less;
+    pipelineDesc.colorWriteEnable = pass != ModelPass::DepthOnly;
+    pipelineDesc.descriptorSetLayout = layout;  // WebGPU requires explicit pipeline layout
 
     // WebGPU requires explicit color attachment (even if using default format)
     // Vulkan and Metal do NOT use this field - it causes pipeline creation to fail
@@ -1061,9 +1078,7 @@ void Application::CreateModelPipeline() {
         METAGFX_INFO << "Skipping colorAttachments for Vulkan/Metal";
     }
 
-    m_ModelPipeline = m_Device->CreateGraphicsPipeline(pipelineDesc);
-
-    METAGFX_INFO << "Model pipeline created";
+    return m_Device->CreateGraphicsPipeline(pipelineDesc);
 }
 
 void Application::CreateSkyboxPipeline() {
@@ -1503,36 +1518,44 @@ Application::ModelPushConstants Application::MakeModelPushConstants() const {
         m_HasSkyAmbient ? m_SkyColor * m_SkyAmbientStrength : glm::vec3(0.03f), 0.0f);
     constants.shadowDebugMode = static_cast<uint32>(m_ShadowDebugMode);
     constants.enableShadows   = m_EnableShadows ? 1u : 0u;
+    const auto& lights = m_Scene->GetLights();
+    for (size_t i = 0; i < lights.size() && i < 16; ++i) {
+        if (lights[i]->GetCastsShadows()) constants.tracedLights |= 1u << i;
+    }
     return constants;
 }
 
 // Each mesh's descriptor set carries its material plus the pass's camera and settings
 void Application::DrawModelMeshes(Ref<rhi::CommandBuffer> cmd, const MeshDescriptorSets& sets,
-                                  int instanceCount, size_t skipMesh) {
-    // LOD selection based on camera distance
+                                  int instanceCount, size_t skipMesh, bool depthFirst) {
+    // LOD selection based on camera distance. Rays hit the full detail, so a simpler surface would shadow itself.
     int lod = 0;
-    if (m_EnableLOD) {
+    if (m_EnableLOD && !UsesTracedShadows()) {
         float dist = glm::length(m_Camera->GetPosition() - m_Model->GetCenter());
         if (dist > m_LOD2Distance) lod = 2;
         else if (dist > m_LOD1Distance) lod = 1;
     }
 
-    cmd->BindPipeline(m_ModelPipeline);
+    const auto draw = [&](const Ref<rhi::Pipeline>& pipeline) {
+        cmd->BindPipeline(pipeline);
 
-    const auto& meshes = m_Model->GetMeshes();
-    for (size_t i = 0; i < meshes.size() && i < sets.size(); ++i) {
-        const auto& mesh = meshes[i];
-        if (i == skipMesh || !mesh || !mesh->IsValid() || !mesh->GetMaterial()) continue;
+        const auto& meshes = m_Model->GetMeshes();
+        for (size_t i = 0; i < meshes.size() && i < sets.size(); ++i) {
+            const auto& mesh = meshes[i];
+            if (i == skipMesh || !mesh || !mesh->IsValid() || !mesh->GetMaterial()) continue;
 
-        cmd->BindDescriptorSet(m_ModelPipeline, sets[i][m_CurrentFrame], 0);
-        cmd->BindVertexBuffer(mesh->GetVertexBuffer(), 0);
-        cmd->BindVertexBuffer(m_InstanceBuffer, 1);
-        cmd->BindIndexBuffer(mesh->GetIndexBuffer(lod));
-        cmd->DrawIndexed(mesh->GetIndexCount(lod), instanceCount);
+            cmd->BindDescriptorSet(pipeline, sets[i][m_CurrentFrame], 0);
+            cmd->BindVertexBuffer(mesh->GetVertexBuffer(), 0);
+            cmd->BindVertexBuffer(m_InstanceBuffer, 1);
+            cmd->BindIndexBuffer(mesh->GetIndexBuffer(lod));
+            cmd->DrawIndexed(mesh->GetIndexCount(lod), instanceCount);
 
-        m_Metrics.drawCalls++;
-        m_Metrics.triangles += mesh->GetIndexCount(lod) / 3 * instanceCount;
-    }
+            m_Metrics.drawCalls++;
+            m_Metrics.triangles += mesh->GetIndexCount(lod) / 3 * instanceCount;
+        }
+    };
+    if (depthFirst) draw(GetTracedPipelines().depth);
+    draw(GetModelPipeline());
 }
 
 void Application::DrawSkybox(Ref<rhi::CommandBuffer> cmd, const Ref<rhi::DescriptorSet>& descriptorSet) {
@@ -1600,6 +1623,7 @@ void Application::Render() {
 
     // Replaces the image, so the passes below are skipped
     const bool showRayTracedView = m_ShowRayTracedView && PrepareRayTracedView();
+    UpdateShadowMethod();
 
     // Process deletion queue
     for (auto it = m_DeletionQueue.begin(); it != m_DeletionQueue.end(); ) {
@@ -1777,7 +1801,7 @@ void Application::Render() {
 
         if (modelVisible) {
             DrawModelMeshes(cmd, m_MeshDescriptorSets, instanceCount,
-                            mirror.fromScene ? m_SceneMirror.meshIndex : NO_MESH);
+                            mirror.fromScene ? m_SceneMirror.meshIndex : NO_MESH, UsesTracedShadows());
         }
     }
 
@@ -1798,8 +1822,8 @@ void Application::Render() {
         // causes issues. Just bind the pre-configured descriptor set.
 
         // Bind ground plane's dedicated descriptor set (use current frame for double buffering)
-        cmd->BindPipeline(m_ModelPipeline);
-        cmd->BindDescriptorSet(m_ModelPipeline, m_GroundPlaneDescriptorSet[m_CurrentFrame], 0);
+        cmd->BindPipeline(GetModelPipeline());
+        cmd->BindDescriptorSet(GetModelPipeline(), m_GroundPlaneDescriptorSet[m_CurrentFrame], 0);
 
         // Draw ground plane (non-instanced: bind identity matrix to slot 1 so Vulkan is satisfied)
         if (enableWebGPUDrawing) {
@@ -1893,6 +1917,9 @@ void Application::ShutdownGPUResources() {
 
     // Clean up pipelines
     m_ModelPipeline.reset();
+    for (auto& pipelines : m_TracedPipelines) pipelines = {};
+    m_TraceBindings.clear();
+    m_TraceBindingsChanged = false;
     m_SkyboxPipeline.reset();
     m_Pipeline.reset();
 

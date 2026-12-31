@@ -118,6 +118,7 @@ void Application::ReleaseRayTracingScene() {
     if (m_RayTracingScene || m_RayTracingView) m_Device->WaitIdle();  // Frames in flight may use them
     m_RayTracingView.reset();
     m_RayTracingScene.reset();
+    m_TraceBindingsChanged = UsesTracedShadows();  // Those still in use keep their buffers until then
     m_RayTracingStatus.clear();
 }
 
@@ -137,6 +138,7 @@ void Application::UpdateSceneBVHInstances() {
     if (m_RayTracingView && !m_RayTracingView->SetTransforms(*m_RayTracingScene, m_InstanceTransforms)) {
         ReleaseRayTracingScene();
     }
+    m_TraceBindingsChanged = UsesTracedShadows();
 }
 
 void Application::ReleaseSceneBVH() {

@@ -114,6 +114,7 @@ VulkanPipeline::VulkanPipeline(VulkanContext& context, const PipelineDesc& desc,
     VkPipelineColorBlendAttachmentState colorBlendAttachment{};
     colorBlendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    if (!desc.colorWriteEnable) colorBlendAttachment.colorWriteMask = 0;
     colorBlendAttachment.blendEnable = VK_FALSE;
     
     VkPipelineColorBlendStateCreateInfo colorBlending{};
