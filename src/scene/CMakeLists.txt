@@ -2,6 +2,7 @@
 # src/scene/CMakeLists.txt
 # ============================================================================
 set(SCENE_SOURCES
+    BVH.cpp
     Camera.cpp
     Light.cpp
     LoopSubdivision.cpp
@@ -10,6 +11,7 @@ set(SCENE_SOURCES
     Model.cpp
     PlanarMirror.cpp
     Scene.cpp
+    SceneBVH.cpp
     ShadowMap.cpp
     pbrt/PbrtLexer.cpp
     pbrt/PbrtParser.cpp
@@ -17,6 +19,7 @@ set(SCENE_SOURCES
 )
 
 set(SCENE_HEADERS
+    ${CMAKE_SOURCE_DIR}/include/metagfx/scene/BVH.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/Camera.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/Light.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/LoopSubdivision.h
@@ -25,6 +28,7 @@ set(SCENE_HEADERS
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/Model.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/PlanarMirror.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/Scene.h
+    ${CMAKE_SOURCE_DIR}/include/metagfx/scene/SceneBVH.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/ShadowMap.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/pbrt/PbrtLexer.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/pbrt/PbrtParser.h

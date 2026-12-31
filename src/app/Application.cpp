@@ -523,6 +523,7 @@ void Application::InitGPUResources() {
 void Application::LoadModel(const std::string& path) {
     METAGFX_INFO << "Loading model: " << path;
 
+    ReleaseSceneBVH();
     RestoreDefaultEnvironment();
     RestoreCameraLens();
 
@@ -1267,6 +1268,11 @@ void Application::CreateInstanceBuffer() {
 
     // Store CPU-side so per-frame frustum culling can filter them
     m_InstanceTransforms = transforms;
+    if (m_SceneBVH) {
+        m_SceneBVH->SetTransforms(transforms);
+        m_SceneBVHStats = m_SceneBVH->GetStats();
+    }
+    m_PickedSurface.reset();
 
     // Size the GPU buffer for the maximum number of instances so per-frame uploads
     // of a culled subset never need to reallocate
@@ -1383,12 +1389,21 @@ void Application::ProcessEvents() {
                 if (event.button.button == SDL_BUTTON_LEFT) {
                     m_MouseButtonPressed = true;
                     m_FirstMouse = true;  // Reset for new drag
+                    m_MousePressPosition = { event.button.x, event.button.y };
+                    m_MouseDragged = false;
                     // METAGFX_INFO << "Mouse button pressed - drag enabled";
                 }
                 break;
 
             case SDL_EVENT_MOUSE_BUTTON_UP:
                 if (event.button.button == SDL_BUTTON_LEFT) {
+                    if (m_MouseButtonPressed && !m_MouseDragged) {
+                        int width = 0, height = 0;
+                        SDL_GetWindowSize(m_Window, &width, &height);
+                        if (width > 0 && height > 0) {
+                            PickSurface(glm::vec2(event.button.x, event.button.y) / glm::vec2(width, height));
+                        }
+                    }
                     m_MouseButtonPressed = false;
                     // METAGFX_INFO << "Mouse button released";
                 }
@@ -1397,6 +1412,10 @@ void Application::ProcessEvents() {
             case SDL_EVENT_MOUSE_MOTION:
                 if (io.WantCaptureMouse) break;
                 if (m_MouseButtonPressed) {
+                    constexpr float CLICK_TOLERANCE = 4.0f;  // Hands are not perfectly still
+                    if (glm::distance(m_MousePressPosition, glm::vec2(event.motion.x, event.motion.y)) > CLICK_TOLERANCE) {
+                        m_MouseDragged = true;
+                    }
                     if (m_FirstMouse) {
                         m_LastX = static_cast<float>(event.motion.x);
                         m_LastY = static_cast<float>(event.motion.y);
@@ -1838,6 +1857,7 @@ void Application::ShutdownGPUResources() {
     ShutdownImGui();
 
     // Clean up scene and model
+    ReleaseSceneBVH();
     m_Scene.reset();
     if (m_Model) {
         m_Model->Cleanup();
@@ -2444,12 +2464,20 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
     if (ImGui::CollapsingHeader("Shadow Mapping")) {
         DrawShadowControls();
     }
+    ImGui::Spacing();
+
+    // ── Ray Queries ───────────────────────────────────────────────────────────
+    if (ImGui::CollapsingHeader("Ray Queries")) {
+        DrawRayQueryControls();
+    }
 
     // Demo window toggle
     ImGui::Spacing();
     ImGui::Checkbox("Show Demo Window", &m_ShowDemoWindow);
 
     ImGui::End();
+
+    DrawPickedSurface();
 
     // Show demo window if enabled
     if (m_ShowDemoWindow) {

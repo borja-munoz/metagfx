@@ -68,6 +68,33 @@ void Camera::SetFlipY(bool flipY) {
     }
 }
 
+Ray Camera::GetRay(const glm::vec2& screen) const {
+    const double x = 2.0 * screen.x - 1.0;
+    const double y = m_FlipY ? 2.0 * screen.y - 1.0 : 1.0 - 2.0 * screen.y;
+
+    // The GPU clips depth to 0..1, whatever range the projection matrix was made for
+    const glm::dmat4 toWorld = glm::inverse(glm::dmat4(m_ProjectionMatrix) * glm::dmat4(m_ViewMatrix));
+    const glm::dvec4 nearPoint = toWorld * glm::dvec4(x, y, 0.0, 1.0);
+    const glm::dvec4 farPoint = toWorld * glm::dvec4(x, y, 1.0, 1.0);
+    const glm::dvec3 start = glm::dvec3(nearPoint) / nearPoint.w;
+    const glm::dvec3 offset = glm::dvec3(farPoint) / farPoint.w - start;
+    const double length = glm::length(offset);
+
+    Ray ray;
+    ray.origin = glm::vec3(start);
+    ray.direction = glm::vec3(offset / length);
+    ray.tMax = static_cast<float>(length);
+    return ray;
+}
+
+std::optional<glm::vec2> Camera::ToScreen(const glm::vec3& point) const {
+    const glm::vec4 clip = GetViewProjectionMatrix() * glm::vec4(point, 1.0f);
+    if (clip.w <= 0.0f || clip.z < 0.0f || clip.z > clip.w) return std::nullopt;
+
+    const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+    return glm::vec2(0.5f + 0.5f * ndc.x, m_FlipY ? 0.5f + 0.5f * ndc.y : 0.5f - 0.5f * ndc.y);
+}
+
 void Camera::SetPosition(const glm::vec3& position) {
     m_Position = position;
     UpdateViewMatrix();

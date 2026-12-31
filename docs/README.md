@@ -175,6 +175,17 @@ Comprehensive guide to safe resource management:
 
 ---
 
+#### [BVH and Ray Queries](bvh.md)
+**Topics**: Bounding volume hierarchy, ray intersection, picking
+
+Ray queries on the CPU (Milestone 6.1):
+- Watertight ray-triangle and ray-box tests
+- Building with the surface area heuristic; two levels with instances
+- Picking and the ray-cast normals image in the application
+- Performance, unit tests and limitations
+
+---
+
 #### [Performance Metrics](performance_metrics.md)
 **Topics**: Frame time, draw calls, triangle count, frustum culling counter
 
@@ -287,7 +298,8 @@ Per-milestone implementation notes and artifacts:
 10. [Performance Metrics](performance_metrics.md) - Frame time, draw calls, culling counters
 11. [Resource Management](resource_management.md) - GPU resource lifetimes
 12. [ImGui Integration](imgui_integration.md) - GUI system
-13. [Roadmap](../claude/metagfx_roadmap.md) - Future features
+13. [BVH and Ray Queries](bvh.md) - Ray intersection on the CPU, picking
+14. [Roadmap](../claude/metagfx_roadmap.md) - Future features
 
 **Development**:
 1. [CLAUDE.md](../CLAUDE.md) - Development guide
@@ -336,7 +348,7 @@ cd bin
 ```
 
 ### Project Status
-**Current Milestone**: 5.3 (Multi-Light Shadows, Mirrors, Subdivision) ✅ Complete
+**Current Milestone**: 6.1 (BVH and Ray Queries) ✅ Complete
 **Implemented Features**:
 - ✅ **Vulkan backend** (Windows, Linux, macOS)
 - ✅ **Metal backend** (macOS, iOS-ready)
@@ -359,6 +371,7 @@ cd bin
 - ✅ Shadow mapping with PCF filtering, up to 4 directional and spot lights
 - ✅ **Planar mirrors** — flat mirrors in PBRT scenes and an optional floor mirror
 - ✅ **Loop subdivision** — PBRT `loopsubdiv` shape
+- ✅ **CPU ray queries** — two-level BVH with instances, click-to-pick
 - ✅ Skybox rendering with LOD control (cubemap, all 6 faces)
 - ✅ ImGui integration (Vulkan + Metal + WebGPU backends)
 - ✅ **PBRT v4 basic parser** — trianglemesh, plymesh, all material types, lights, camera
@@ -366,7 +379,7 @@ cd bin
 - ✅ **HDR environment map pipeline** — PFM loader, equirectangular→cubemap (R16F), irradiance cubemap (Fibonacci Monte Carlo, R16F)
 
 **Next Milestones**:
-- 6.1: Ray Tracing Foundations (BVH, ray-AABB/triangle intersection)
+- 6.2: GPU Ray Tracing (compute shaders on Vulkan and WebGPU, hardware on Metal)
 - 8.1: Direct3D 12 Implementation (Windows) - Postponed to Phase 8
 
 ### Key Files

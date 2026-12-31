@@ -552,7 +552,8 @@ void main() {
         outColor = vec4(vec3(factor), 1.0);
         return;
     } else if (pushConstants.shadowDebugMode == 2u) {
-        outColor = vec4(fragNormal * 0.5 + 0.5, 1.0);
+        vec3 unitNormal = fragNormal * inversesqrt(max(dot(fragNormal, fragNormal), 1e-8));
+        outColor = vec4(unitNormal * 0.5 + 0.5, 1.0);
         return;
     } else if (pushConstants.shadowDebugMode == 3u) {
         // Tile UV and depth; magenta = outside the tile or no light in it

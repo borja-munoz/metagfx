@@ -41,3 +41,6 @@ assets/models/*.obj
 assets/models/*.fbx
 assets/scenes/classroom
 assets/scenes/contemporary-bathroom
+
+# Saved by the application
+raycast_normals.bmp

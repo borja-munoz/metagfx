@@ -330,30 +330,32 @@ See `claude/milestone_5_3/implementation_plan.md` for the detailed plan.
 
 **Deliverable**: Functional CPU BVH + Abstract AS interfaces in RHI
 
+See `claude/milestone_6_1/implementation_plan.md` for the detailed plan.
+
 ---
 
-### Milestone 6.2: Hardware Ray Tracing Pipeline
-**Goal**: Enable GPU-accelerated ray tracing
+### Milestone 6.2: GPU Ray Tracing
+**Goal**: Trace rays on the GPU on every backend
 
-- **GPU Acceleration Structure Implementation**:
-  - **Vulkan**: VK_KHR_acceleration_structure + VK_KHR_ray_query
-  - **Metal**: Metal Ray Tracing acceleration structures
-  - Automatic conversion from CPU BVH to hardware AS
+- **RHI Compute Support** (does not exist yet):
+  - Compute pipelines and `CommandBuffer::Dispatch()`
+  - Writable storage buffers and textures
 
-- **Ray Tracing Pipeline**:
-  - **Vulkan**: VK_KHR_ray_tracing_pipeline
-  - Ray generation shaders
-  - Closest hit shaders
-  - Any-hit shaders (for transparency)
-  - Miss shaders
+- **Compute Path** (Vulkan, WebGPU, and any device without hardware support):
+  - Upload the CPU BVH from Milestone 6.1 to storage buffers
+  - Two-level traversal and triangle intersection in compute shaders
 
-- **RHI Ray Tracing Extensions**:
+- **Hardware Path** (Metal):
+  - Bottom- and top-level acceleration structures built by the driver from the same meshes and instances
   - `CommandBuffer::BuildAccelerationStructure()`
-  - `CommandBuffer::TraceRays()`
-  - Shader binding table (SBT) management
-  - RT pipeline state objects
 
-**Deliverable**: Hardware-accelerated ray tracing pipeline working across Vulkan/Metal
+- **Common Interface**:
+  - The application queries which path the device offers
+  - The same ray queries and results on both paths, checked against the CPU BVH
+
+**Deliverable**: The same rays give matching hits on Vulkan, Metal and WebGPU
+
+**Later**: the Vulkan ray tracing extensions (VK_KHR_acceleration_structure, VK_KHR_ray_query). MoltenVK does not support them, and no other ray tracing hardware is available for testing.
 
 **Note**: D3D12/DXR ray tracing support is implemented in Phase 8 (Milestone 8.2)
 
@@ -747,6 +749,7 @@ This means:
 - Hardware ray tracing pipeline (Vulkan/Metal RT)
 - **Ray traced shadows** in hybrid renderer
 - **Deliverable**: Hybrid rasterization + RT (30-60 FPS)
+- **Current Status**: Milestone 6.1 complete
 
 ### Phase 7: Path Tracing Mode (Milestones 7.1-7.3)
 - CPU path tracer with global illumination
@@ -764,4 +767,4 @@ This means:
 - Production pipeline (asset management, denoising, editor)
 - Final optimization and documentation
 
-**Current Focus**: Milestone 6.1 - BVH (Bounding Volume Hierarchy)
+**Current Focus**: Milestone 6.2 - GPU Ray Tracing

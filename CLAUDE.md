@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 MetaGFX is a backend-agnostic physically-based renderer implementing a common abstract core with multiple graphics API backends (Vulkan, Direct3D 12, Metal, WebGPU). The project is organized around a phased roadmap with milestones tracked in `claude/metagfx_roadmap.md`.
 
-**Current Status**: Milestone 5.3 completed (Multi-Light Shadows, Mirrors, Subdivision). The renderer supports:
+**Current Status**: Milestone 6.1 completed (BVH and Ray Queries). The renderer supports:
 - **Multi-Backend Rendering**: Vulkan (Windows, Linux, macOS), Metal (macOS), and WebGPU (Windows, macOS, Linux, Web)
 - Physically-Based Rendering (PBR) with Cook-Torrance BRDF
 - Real-time shadow mapping with PCF filtering for up to 4 directional and spot lights (shadow atlas)
@@ -17,6 +17,7 @@ MetaGFX is a backend-agnostic physically-based renderer implementing a common ab
 - Full material system (albedo, roughness, metallic, emissive, normal maps)
 - Image-Based Lighting (IBL) with environment maps and cubemap skybox
 - Skybox rendering with LOD control (all 6 cubemap faces)
+- CPU ray queries: two-level BVH with instances, click-to-pick
 - Interactive UI controls (ImGui on Vulkan, Metal, and WebGPU backends)
 
 ## Build Commands
@@ -331,6 +332,7 @@ Key documentation files:
 - `docs/light_system.md` - Light system design and implementation
 - `docs/pbr_rendering.md` - PBR rendering with Cook-Torrance BRDF
 - `docs/shadow_mapping.md` - Shadow atlas for multiple lights, fitting, bias, PCF
+- `docs/bvh.md` - CPU BVH and ray queries: intersection tests, building, instances, picking, tests
 - `docs/planar_reflections.md` - Planar mirrors: reflection pass, scene mirror detection, floor mirror
 - `docs/resource_management.md` - GPU resource lifetimes, deferred deletion, and per-frame buffer double-buffering
 - `docs/imgui_integration.md` - ImGui GUI system integration and usage

@@ -37,7 +37,8 @@ enum class BufferUsage {
     Uniform     = 1 << 2,
     Storage     = 1 << 3,
     TransferSrc = 1 << 4,
-    TransferDst = 1 << 5
+    TransferDst = 1 << 5,
+    AccelerationStructureInput = 1 << 6  // Triangles for hardware ray tracing
 };
 
 inline BufferUsage operator|(BufferUsage a, BufferUsage b) {
@@ -47,6 +48,12 @@ inline BufferUsage operator|(BufferUsage a, BufferUsage b) {
 inline BufferUsage operator&(BufferUsage a, BufferUsage b) {
     return static_cast<BufferUsage>(static_cast<int>(a) & static_cast<int>(b));
 }
+
+enum class RayTracingSupport {
+    None,
+    Compute,  // Compute shaders can trace a BVH in storage buffers
+    Hardware  // AccelerationStructure is available
+};
 
 enum class MemoryUsage {
     GPUOnly,        // Device local, not visible to CPU
@@ -231,6 +238,7 @@ struct DeviceInfo {
     GraphicsAPI api;
     uint32 apiVersion;
     uint64 deviceMemory;
+    RayTracingSupport rayTracing = RayTracingSupport::None;
 };
 
 struct BufferDesc {

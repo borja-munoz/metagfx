@@ -19,6 +19,8 @@ class CommandBuffer;
 class SwapChain;
 class Framebuffer;
 class DescriptorSet;
+class AccelerationStructure;
+struct AccelerationStructureDesc;
 
 class GraphicsDevice {
 public:
@@ -35,6 +37,9 @@ public:
     virtual Ref<Pipeline> CreateGraphicsPipeline(const PipelineDesc& desc) = 0;
     virtual Ref<Framebuffer> CreateFramebuffer(const FramebufferDesc& desc) = 0;
     virtual Ref<DescriptorSet> CreateDescriptorSet(const DescriptorSetDesc& desc) = 0;
+
+    // Null unless DeviceInfo::rayTracing is Hardware
+    virtual Ref<AccelerationStructure> CreateAccelerationStructure(const AccelerationStructureDesc& desc);
 
     // Descriptor set layout management (for pipeline creation)
     // Sets the active descriptor set layout that will be used for subsequent pipeline creation
