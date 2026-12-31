@@ -150,7 +150,7 @@ cmake --build . --target metagfx_gpu_tests
 ./bin/metagfx_gpu_tests
 ```
 
-They run on every backend of the build and on both paths, and need a GPU and a display. They compare generated scenes with the CPU, including moved, stretched and mirrored copies, and check that no ray leaves a closed mesh. The debug view has no automated test.
+They run on every backend of the build and on both paths. They need a GPU, or a software driver such as Lavapipe, but no display. See [testing.md](testing.md) for the automated runs. They compare generated scenes with the CPU, including moved, stretched and mirrored copies, and check that no ray leaves a closed mesh. The debug view has no automated test.
 
 ## Limitations
 

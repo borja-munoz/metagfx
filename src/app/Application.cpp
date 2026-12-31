@@ -6,6 +6,7 @@
 #include "metagfx/core/Logger.h"
 #include "metagfx/rhi/Buffer.h"
 #include "metagfx/rhi/CommandBuffer.h"
+#include "metagfx/rhi/DescriptorSet.h"
 #include "metagfx/rhi/GraphicsDevice.h"
 #include "metagfx/rhi/Pipeline.h"
 #include "metagfx/rhi/Sampler.h"
@@ -17,7 +18,6 @@
 #include "metagfx/rhi/vulkan/VulkanBuffer.h"
 #include "metagfx/rhi/vulkan/VulkanCommandBuffer.h"
 #include "metagfx/rhi/vulkan/VulkanDevice.h"
-#include "metagfx/rhi/DescriptorSet.h"
 #include "metagfx/rhi/vulkan/VulkanPipeline.h"
 #include "metagfx/rhi/vulkan/VulkanSwapChain.h"
 #include "metagfx/rhi/vulkan/VulkanTexture.h"
@@ -118,16 +118,16 @@ void Application::Init() {
 
     // Initialize model list (static data — done once here, not in InitGPUResources)
     m_AvailableModels = {
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/models/AntiqueCamera.glb",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/models/bunny_tex_coords.obj",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/models/DamagedHelmet.glb",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/models/MetalRoughSpheres.glb",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/cornell-box.pbrt",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/cornell-box/scene-v4.pbrt",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/contemporary-bathroom/contemporary-bathroom.pbrt",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/milestone52-test.pbrt",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/milestone53-subdiv.pbrt",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/classroom/scene-v4.pbrt"
+        METAGFX_ASSETS_DIR "/models/AntiqueCamera.glb",
+        METAGFX_ASSETS_DIR "/models/bunny_tex_coords.obj",
+        METAGFX_ASSETS_DIR "/models/DamagedHelmet.glb",
+        METAGFX_ASSETS_DIR "/models/MetalRoughSpheres.glb",
+        METAGFX_ASSETS_DIR "/scenes/cornell-box.pbrt",
+        METAGFX_ASSETS_DIR "/scenes/cornell-box/scene-v4.pbrt",
+        METAGFX_ASSETS_DIR "/scenes/contemporary-bathroom/contemporary-bathroom.pbrt",
+        METAGFX_ASSETS_DIR "/scenes/milestone52-test.pbrt",
+        METAGFX_ASSETS_DIR "/scenes/milestone53-subdiv.pbrt",
+        METAGFX_ASSETS_DIR "/scenes/classroom/scene-v4.pbrt"
     };
     m_CurrentModelIndex = 4;  // Default: Cornell Box
 
@@ -314,13 +314,13 @@ void Application::InitGPUResources() {
     // These textures are pre-computed using the ibl_precompute tool
     METAGFX_INFO << "Loading IBL textures...";
     m_IrradianceMap = utils::LoadDDSCubemap(m_Device.get(),
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/envmaps/irradiance.dds");
+        METAGFX_ASSETS_DIR "/envmaps/irradiance.dds");
     m_PrefilteredMap = utils::LoadDDSCubemap(m_Device.get(),
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/envmaps/prefiltered.dds");
+        METAGFX_ASSETS_DIR "/envmaps/prefiltered.dds");
     m_BRDF_LUT = utils::LoadDDS2DTexture(m_Device.get(),
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/envmaps/brdf_lut.dds");
+        METAGFX_ASSETS_DIR "/envmaps/brdf_lut.dds");
     m_EnvironmentMap = utils::LoadDDSCubemap(m_Device.get(),
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/envmaps/environment.dds");
+        METAGFX_ASSETS_DIR "/envmaps/environment.dds");
 
     if (!m_IrradianceMap || !m_PrefilteredMap || !m_BRDF_LUT) {
         METAGFX_WARN << "Failed to load IBL textures! Using fallback textures.";
@@ -1849,13 +1849,15 @@ void Application::Render() {
 
     // Synchronize Application's frame counter with swap chain's frame counter
     // This ensures buffer/descriptor set selection matches the sync objects
+#ifdef METAGFX_USE_VULKAN
     if (api == GraphicsAPI::Vulkan) {
         auto vkSwapChain = std::static_pointer_cast<rhi::VulkanSwapChain>(swapChain);
         m_CurrentFrame = vkSwapChain->GetCurrentFrame();
-    } else {
-        // For Metal and WebGPU, advance normally
-        m_CurrentFrame = (m_CurrentFrame + 1) % 2;
+        return;
     }
+#endif
+    // For Metal and WebGPU, advance normally
+    m_CurrentFrame = (m_CurrentFrame + 1) % 2;
 }
 
 void Application::ShutdownGPUResources() {
@@ -2060,6 +2062,7 @@ void Application::InitImGui() {
         return;
     }
 
+#ifdef METAGFX_USE_VULKAN
     auto vkDevice = std::static_pointer_cast<rhi::VulkanDevice>(m_Device);
     auto& context = vkDevice->GetContext();
     auto swapChain = m_Device->GetSwapChain();
@@ -2164,6 +2167,7 @@ void Application::InitImGui() {
     // Initialize framebuffers vector (created lazily during rendering)
     // Need to match the swap chain image count (typically 2 or 3)
     m_ImGuiFramebuffers.resize(imageCount, VK_NULL_HANDLE);
+#endif
 }
 
 void Application::ShutdownImGui() {
@@ -2193,6 +2197,7 @@ void Application::ShutdownImGui() {
         return;
     }
 
+#ifdef METAGFX_USE_VULKAN
     auto vkDevice = std::static_pointer_cast<rhi::VulkanDevice>(m_Device);
     auto& context = vkDevice->GetContext();
 
@@ -2219,6 +2224,7 @@ void Application::ShutdownImGui() {
         vkDestroyDescriptorPool(context.device, m_ImGuiDescriptorPool, nullptr);
         m_ImGuiDescriptorPool = VK_NULL_HANDLE;
     }
+#endif
 }
 
 void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> backBuffer) {
@@ -2551,6 +2557,7 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
         return;
     }
 
+#ifdef METAGFX_USE_VULKAN
     // Vulkan rendering
     auto vkDevice = std::static_pointer_cast<rhi::VulkanDevice>(m_Device);
     auto& context = vkDevice->GetContext();
@@ -2618,6 +2625,7 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
 
     // METAGFX_INFO << "RenderImGui: EXIT";
     // Note: Command buffer will be ended and submitted by Render() after this function returns
+#endif
 }
 
 } // namespace metagfx

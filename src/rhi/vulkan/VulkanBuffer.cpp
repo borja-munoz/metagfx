@@ -5,6 +5,8 @@
 #include "metagfx/rhi/vulkan/VulkanBuffer.h"
 #include "metagfx/rhi/vulkan/VulkanDevice.h"
 
+#include <cstring>
+
 namespace metagfx {
 namespace rhi {
 

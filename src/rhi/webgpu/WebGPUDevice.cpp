@@ -15,6 +15,8 @@
 #include "metagfx/core/Logger.h"
 
 #include <SDL3/SDL.h>
+#include <algorithm>
+#include <stdexcept>
 
 namespace metagfx {
 namespace rhi {
@@ -34,13 +36,17 @@ WebGPUDevice::WebGPUDevice(SDL_Window* window)
     RequestDevice();
 
     // Create surface from SDL window
-    CreateSurface(window);
+    if (window) {
+        CreateSurface(window);
+    }
 
     // Query device capabilities and limits
     QueryDeviceCapabilities();
 
     // Create swap chain
-    m_SwapChain = CreateRef<WebGPUSwapChain>(m_Context, window);
+    if (window) {
+        m_SwapChain = CreateRef<WebGPUSwapChain>(m_Context, window);
+    }
 
     // Fill device info
     m_DeviceInfo.deviceName = "WebGPU Device (Dawn)";
@@ -186,7 +192,8 @@ void WebGPUDevice::RequestDevice() {
 
     // Uncaptured error callback
     auto errorCallback = [](WGPUDevice const * /* device */, WGPUErrorType type,
-                            WGPUStringView message, void* /* userdata1 */, void* /* userdata2 */) {
+                            WGPUStringView message, void* userdata1, void* /* userdata2 */) {
+        ++*static_cast<std::atomic<uint32>*>(userdata1);
         const char* typeStr = "Unknown";
         switch (type) {
             case WGPUErrorType_NoError: typeStr = "No Error"; break;
@@ -202,6 +209,7 @@ void WebGPUDevice::RequestDevice() {
 
     WGPUUncapturedErrorCallbackInfo errorCallbackInfo{};
     errorCallbackInfo.callback = errorCallback;
+    errorCallbackInfo.userdata1 = &m_ValidationErrors;
 
     // Create device descriptor
     WGPUQueueDescriptor queueDesc{};
@@ -346,11 +354,19 @@ void WebGPUDevice::SubmitCommandBuffer(Ref<CommandBuffer> commandBuffer) {
     if (cmd) {
         m_Context.queue.Submit(1, &cmd);
     }
+    if (!m_SwapChain) {
+        WaitForQueue();
+    }
 }
 
 void WebGPUDevice::SubmitAndWait(Ref<CommandBuffer> commandBuffer) {
     SubmitCommandBuffer(commandBuffer);  // Presenting is up to the swap chain
+    if (m_SwapChain) {
+        WaitForQueue();
+    }
+}
 
+void WebGPUDevice::WaitForQueue() {
     bool done = false;
     m_Context.queue.OnSubmittedWorkDone(
         wgpu::CallbackMode::AllowProcessEvents,

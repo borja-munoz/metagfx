@@ -5,7 +5,9 @@
 #include "metagfx/rhi/webgpu/WebGPUShader.h"
 #include "metagfx/rhi/webgpu/WebGPUDescriptorSet.h"
 #include "metagfx/core/Logger.h"
+#include <algorithm>
 #include <map>
+#include <stdexcept>
 
 namespace metagfx {
 namespace rhi {

@@ -7,9 +7,11 @@
 // Tint for SPIR-V → WGSL transpilation (high-level API)
 #include "src/tint/api/tint.h"
 
+#include <algorithm>
 #include <vector>
 #include <cstring>
 #include <fstream>
+#include <stdexcept>
 
 namespace metagfx {
 namespace rhi {

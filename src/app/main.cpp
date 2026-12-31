@@ -14,8 +14,14 @@ namespace {
 const char* CONFIG_FILE = "metagfx.cfg";
 
 metagfx::rhi::GraphicsAPI LoadBackendPreference() {
-    // Default to Vulkan
+    // Default to Vulkan, if it is part of the build
+#if defined(METAGFX_USE_VULKAN)
     metagfx::rhi::GraphicsAPI api = metagfx::rhi::GraphicsAPI::Vulkan;
+#elif defined(METAGFX_USE_METAL)
+    metagfx::rhi::GraphicsAPI api = metagfx::rhi::GraphicsAPI::Metal;
+#else
+    metagfx::rhi::GraphicsAPI api = metagfx::rhi::GraphicsAPI::WebGPU;
+#endif
 
     std::ifstream file(CONFIG_FILE);
     if (file.is_open()) {

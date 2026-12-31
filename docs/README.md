@@ -197,6 +197,13 @@ Ray tracing in shaders on every backend (Milestone 6.2):
 
 ---
 
+#### [Testing](testing.md)
+**Topics**: CPU and GPU tests, Vulkan validation, GitHub Actions
+
+How to run the tests, what the automated runs cover, and what they leave out.
+
+---
+
 #### [Performance Metrics](performance_metrics.md)
 **Topics**: Frame time, draw calls, triangle count, frustum culling counter
 

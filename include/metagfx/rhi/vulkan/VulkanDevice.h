@@ -56,6 +56,7 @@ private:
     DeviceInfo m_DeviceInfo;
     
     VkCommandPool m_CommandPool = VK_NULL_HANDLE;
+    VkDebugUtilsMessengerEXT m_DebugMessenger = VK_NULL_HANDLE;
     
     Ref<SwapChain> m_SwapChain;
 

@@ -28,7 +28,9 @@ MetalDevice::MetalDevice(SDL_Window* window) : m_Window(window) {
     CreateCommandQueue();
 
     // Create swap chain
-    m_SwapChain = CreateRef<MetalSwapChain>(m_Context, window);
+    if (window) {
+        m_SwapChain = CreateRef<MetalSwapChain>(m_Context, window);
+    }
 
     // Fill device info - get device name using metal-cpp
     const char* deviceName = m_Context.device->name()->utf8String();
@@ -69,18 +71,20 @@ MetalDevice::~MetalDevice() {
 }
 
 void MetalDevice::CreateDevice(SDL_Window* window) {
-    // Create Metal view from SDL window
-    m_Context.metalView = SDL_Metal_CreateView(window);
-    if (!m_Context.metalView) {
-        METAGFX_ERROR << "Failed to create Metal view: " << SDL_GetError();
-        return;
-    }
+    if (window) {
+        // Create Metal view from SDL window
+        m_Context.metalView = SDL_Metal_CreateView(window);
+        if (!m_Context.metalView) {
+            METAGFX_ERROR << "Failed to create Metal view: " << SDL_GetError();
+            return;
+        }
 
-    // Get the CA::MetalLayer from SDL view (uses Obj-C bridging)
-    m_Context.metalLayer = CreateMetalLayerFromSDL(m_Context.metalView);
-    if (!m_Context.metalLayer) {
-        METAGFX_ERROR << "Failed to get Metal layer from view";
-        return;
+        // Get the CA::MetalLayer from SDL view (uses Obj-C bridging)
+        m_Context.metalLayer = CreateMetalLayerFromSDL(m_Context.metalView);
+        if (!m_Context.metalLayer) {
+            METAGFX_ERROR << "Failed to get Metal layer from view";
+            return;
+        }
     }
 
     // Create the default Metal device using metal-cpp
@@ -91,7 +95,9 @@ void MetalDevice::CreateDevice(SDL_Window* window) {
     }
 
     // Configure the Metal layer (uses Obj-C bridging for property access)
-    ConfigureMetalLayer(m_Context.metalLayer, m_Context.device);
+    if (m_Context.metalLayer) {
+        ConfigureMetalLayer(m_Context.metalLayer, m_Context.device);
+    }
 
     // Query device capabilities
     m_Context.supportsArgumentBuffers =
@@ -173,6 +179,11 @@ Ref<CommandBuffer> MetalDevice::CreateCommandBuffer() {
 }
 
 void MetalDevice::SubmitCommandBuffer(Ref<CommandBuffer> commandBuffer) {
+    if (!m_SwapChain) {
+        SubmitAndWait(commandBuffer);
+        return;
+    }
+
     auto mtlCmd = std::static_pointer_cast<MetalCommandBuffer>(commandBuffer);
     auto swapChain = std::static_pointer_cast<MetalSwapChain>(m_SwapChain);
 

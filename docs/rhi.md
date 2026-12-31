@@ -120,6 +120,10 @@ device->GetSwapChain()->Present();
 
 10. **AccelerationStructure** - Hardware ray tracing (see below)
 
+## Without a Window
+
+`CreateGraphicsDevice(api, nullptr)` creates a device that cannot present: `GetSwapChain()` returns null. The GPU tests use it. `GetValidationErrorCount()` returns the errors reported so far by the Vulkan validation layers or by Dawn.
+
 ## Compute
 
 ```cpp

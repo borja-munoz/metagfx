@@ -22,6 +22,9 @@ target_include_directories(metagfx
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
+# The application reads its assets from the source tree
+target_compile_definitions(metagfx PRIVATE METAGFX_ASSETS_DIR=\"${CMAKE_SOURCE_DIR}/assets\")
+
 # Add metal-cpp include path if Metal is enabled
 if(METAGFX_USE_METAL)
     target_include_directories(metagfx PRIVATE ${CMAKE_SOURCE_DIR}/external/metal-cpp)

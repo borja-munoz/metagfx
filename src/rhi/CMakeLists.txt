@@ -197,7 +197,7 @@ if(METAGFX_USE_WEBGPU)
     # Add Dawn (includes Tint) and SPIRV-Cross include paths
     target_include_directories(metagfx_rhi
         PUBLIC
-            /Users/Borja/dev/dawn/dawn_install/include  # Dawn and Tint headers
+            ${DAWN_DIR}/include  # Dawn and Tint headers
         PRIVATE
             ${CMAKE_SOURCE_DIR}/external/SPIRV-Cross
     )
@@ -207,69 +207,69 @@ if(METAGFX_USE_WEBGPU)
     # Order matters: libraries must come before their dependencies
     target_link_libraries(metagfx_rhi
         PRIVATE
-            /Users/Borja/dev/dawn/dawn_install/lib/libwebgpu_dawn.a
+            ${DAWN_DIR}/lib/libwebgpu_dawn.a
 
             # Tint SPIR-V → WGSL transpilation libraries
             # High-level API
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_api.a
+            ${DAWN_DIR}/lib/libtint_api.a
 
             # WGSL writer (IR → WGSL)
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_wgsl_writer.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_wgsl_writer_raise.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_wgsl_writer_ir_to_program.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_wgsl_writer_ast_printer.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_wgsl_writer_common.a
+            ${DAWN_DIR}/lib/libtint_lang_wgsl_writer.a
+            ${DAWN_DIR}/lib/libtint_lang_wgsl_writer_raise.a
+            ${DAWN_DIR}/lib/libtint_lang_wgsl_writer_ir_to_program.a
+            ${DAWN_DIR}/lib/libtint_lang_wgsl_writer_ast_printer.a
+            ${DAWN_DIR}/lib/libtint_lang_wgsl_writer_common.a
 
             # SPIR-V reader (SPIR-V → IR) - NEW: Added main reader libraries
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_spirv_reader.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_spirv_reader_parser.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_spirv_reader_lower.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_spirv_reader_common.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_spirv_validate.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_spirv.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_spirv_ir.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_spirv_type.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_spirv_intrinsic.a
+            ${DAWN_DIR}/lib/libtint_lang_spirv_reader.a
+            ${DAWN_DIR}/lib/libtint_lang_spirv_reader_parser.a
+            ${DAWN_DIR}/lib/libtint_lang_spirv_reader_lower.a
+            ${DAWN_DIR}/lib/libtint_lang_spirv_reader_common.a
+            ${DAWN_DIR}/lib/libtint_lang_spirv_validate.a
+            ${DAWN_DIR}/lib/libtint_lang_spirv.a
+            ${DAWN_DIR}/lib/libtint_lang_spirv_ir.a
+            ${DAWN_DIR}/lib/libtint_lang_spirv_type.a
+            ${DAWN_DIR}/lib/libtint_lang_spirv_intrinsic.a
 
             # WGSL language support
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_wgsl.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_wgsl_program.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_wgsl_resolver.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_wgsl_sem.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_wgsl_ast.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_wgsl_intrinsic.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_wgsl_ir.a
+            ${DAWN_DIR}/lib/libtint_lang_wgsl.a
+            ${DAWN_DIR}/lib/libtint_lang_wgsl_program.a
+            ${DAWN_DIR}/lib/libtint_lang_wgsl_resolver.a
+            ${DAWN_DIR}/lib/libtint_lang_wgsl_sem.a
+            ${DAWN_DIR}/lib/libtint_lang_wgsl_ast.a
+            ${DAWN_DIR}/lib/libtint_lang_wgsl_intrinsic.a
+            ${DAWN_DIR}/lib/libtint_lang_wgsl_ir.a
 
             # Core IR
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_core_ir.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_core_ir_transform.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_core_ir_analysis.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_core_ir_binary.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_core_ir_type.a
+            ${DAWN_DIR}/lib/libtint_lang_core_ir.a
+            ${DAWN_DIR}/lib/libtint_lang_core_ir_transform.a
+            ${DAWN_DIR}/lib/libtint_lang_core_ir_analysis.a
+            ${DAWN_DIR}/lib/libtint_lang_core_ir_binary.a
+            ${DAWN_DIR}/lib/libtint_lang_core_ir_type.a
 
             # Core language support
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_core.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_core_type.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_core_constant.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_lang_core_intrinsic.a
+            ${DAWN_DIR}/lib/libtint_lang_core.a
+            ${DAWN_DIR}/lib/libtint_lang_core_type.a
+            ${DAWN_DIR}/lib/libtint_lang_core_constant.a
+            ${DAWN_DIR}/lib/libtint_lang_core_intrinsic.a
 
             # Utilities
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_utils.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_utils_text.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_utils_text_generator.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_utils_diagnostic.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_utils_ice.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_utils_rtti.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_utils_symbol.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_utils_containers.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_utils_math.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_utils_memory.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_utils_bytes.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_utils_command.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_utils_file.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_utils_macros.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_utils_strconv.a
-            /Users/Borja/dev/dawn/dawn_install/lib/libtint_utils_system.a
+            ${DAWN_DIR}/lib/libtint_utils.a
+            ${DAWN_DIR}/lib/libtint_utils_text.a
+            ${DAWN_DIR}/lib/libtint_utils_text_generator.a
+            ${DAWN_DIR}/lib/libtint_utils_diagnostic.a
+            ${DAWN_DIR}/lib/libtint_utils_ice.a
+            ${DAWN_DIR}/lib/libtint_utils_rtti.a
+            ${DAWN_DIR}/lib/libtint_utils_symbol.a
+            ${DAWN_DIR}/lib/libtint_utils_containers.a
+            ${DAWN_DIR}/lib/libtint_utils_math.a
+            ${DAWN_DIR}/lib/libtint_utils_memory.a
+            ${DAWN_DIR}/lib/libtint_utils_bytes.a
+            ${DAWN_DIR}/lib/libtint_utils_command.a
+            ${DAWN_DIR}/lib/libtint_utils_file.a
+            ${DAWN_DIR}/lib/libtint_utils_macros.a
+            ${DAWN_DIR}/lib/libtint_utils_strconv.a
+            ${DAWN_DIR}/lib/libtint_utils_system.a
 
             spirv-cross-glsl     # Keep for analysis/fallback
     )

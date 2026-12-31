@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# Pushing again stops the previous run of the same branch
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CMAKE_C_COMPILER_LAUNCHER: ccache
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 500M
+
+jobs:
+  linux:
+    name: Linux (Vulkan on Lavapipe)
+    # The validation layers of 24.04 do not notice missing barriers between compute shaders
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ccache ninja-build \
+            libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev
+      - uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: linux-${{ github.sha }}
+          restore-keys: linux-
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMETAGFX_USE_WEBGPU=OFF -DMETAGFX_BUILD_TESTS=ON
+      - name: Build
+        run: cmake --build build
+      - name: CPU tests
+        run: build/bin/metagfx_tests
+      - name: GPU tests
+        run: build/bin/metagfx_gpu_tests
+        env:
+          METAGFX_VALIDATION: 1
+          VK_LAYER_SYNCVAL_SHADER_ACCESSES_HEURISTIC: 1
+
+  macos:
+    name: macOS (Metal)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Install packages
+        run: brew install ccache ninja
+      - uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: macos-${{ github.sha }}
+          restore-keys: macos-
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMETAGFX_BUILD_TESTS=ON \
+            -DMETAGFX_USE_VULKAN=OFF -DMETAGFX_USE_WEBGPU=OFF
+      - name: Build
+        run: cmake --build build
+      - name: CPU tests
+        run: build/bin/metagfx_tests
+      # The virtual GPU has no hardware ray tracing, so this covers the compute path
+      - name: GPU tests
+        run: build/bin/metagfx_gpu_tests
+        env:
+          MTL_DEBUG_LAYER: 1
+
+  windows:
+    name: Windows (Vulkan, build only)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ""
+      CMAKE_CXX_COMPILER_LAUNCHER: ""
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Install Vulkan headers and loader
+        shell: pwsh
+        run: |
+          vcpkg install vulkan-headers vulkan-loader --triplet x64-windows
+          "VCPKG_INSTALLED=$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows" >> $env:GITHUB_ENV
+      - name: Configure
+        shell: pwsh
+        run: |
+          cmake -S . -B build -A x64 -DMETAGFX_USE_WEBGPU=OFF -DMETAGFX_BUILD_TESTS=ON `
+            "-DVulkan_INCLUDE_DIR=$env:VCPKG_INSTALLED/include" "-DVulkan_LIBRARY=$env:VCPKG_INSTALLED/lib/vulkan-1.lib"
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: CPU tests
+        run: build/bin/Release/metagfx_tests.exe

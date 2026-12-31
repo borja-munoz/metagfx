@@ -5,6 +5,7 @@
 #include "metagfx/core/Logger.h"
 
 #include <cstring>
+#include <stdexcept>
 
 namespace metagfx {
 namespace rhi {

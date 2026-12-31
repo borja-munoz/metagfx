@@ -16,6 +16,10 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+
 namespace metagfx {
 namespace rhi {
 
@@ -28,7 +32,9 @@ VulkanDevice::VulkanDevice(SDL_Window* window) : m_Window(window) {
     CreateCommandPool();
     
     // Create swap chain
-    m_SwapChain = CreateRef<VulkanSwapChain>(m_Context, window);
+    if (window) {
+        m_SwapChain = CreateRef<VulkanSwapChain>(m_Context, window);
+    }
     
     // Fill device info
     m_DeviceInfo.deviceName = std::string(m_Context.deviceProperties.deviceName);
@@ -58,6 +64,12 @@ VulkanDevice::~VulkanDevice() {
         vkDestroySurfaceKHR(m_Context.instance, m_Context.surface, nullptr);
     }
     
+    if (m_DebugMessenger != VK_NULL_HANDLE) {
+        const auto destroyMessenger = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
+            vkGetInstanceProcAddr(m_Context.instance, "vkDestroyDebugUtilsMessengerEXT"));
+        destroyMessenger(m_Context.instance, m_DebugMessenger, nullptr);
+    }
+
     if (m_Context.instance != VK_NULL_HANDLE) {
         vkDestroyInstance(m_Context.instance, nullptr);
     }
@@ -65,12 +77,41 @@ VulkanDevice::~VulkanDevice() {
     METAGFX_INFO << "Vulkan device destroyed";
 }
 
+namespace {
+
+constexpr const char* VALIDATION_LAYER = "VK_LAYER_KHRONOS_validation";
+
+bool IsValidationRequested() {
+    const char* value = std::getenv("METAGFX_VALIDATION");
+    return value && std::strcmp(value, "1") == 0;
+}
+
+bool HasValidationLayer() {
+    uint32 count = 0;
+    vkEnumerateInstanceLayerProperties(&count, nullptr);
+    std::vector<VkLayerProperties> layers(count);
+    vkEnumerateInstanceLayerProperties(&count, layers.data());
+    return std::any_of(layers.begin(), layers.end(), [](const VkLayerProperties& layer) {
+        return std::strcmp(layer.layerName, VALIDATION_LAYER) == 0;
+    });
+}
+
+VKAPI_ATTR VkBool32 VKAPI_CALL OnValidationMessage(VkDebugUtilsMessageSeverityFlagBitsEXT,
+                                                   VkDebugUtilsMessageTypeFlagsEXT,
+                                                   const VkDebugUtilsMessengerCallbackDataEXT* data, void* userData) {
+    ++*static_cast<std::atomic<uint32>*>(userData);
+    METAGFX_ERROR << "Vulkan validation: " << data->pMessage;
+    return VK_FALSE;
+}
+
+} // namespace
+
 void VulkanDevice::CreateInstance(SDL_Window* window) {
     // Get required extensions from SDL
     uint32_t sdlExtensionCount = 0;
-    char const* const* sdlExtensions = SDL_Vulkan_GetInstanceExtensions(&sdlExtensionCount);
+    char const* const* sdlExtensions = window ? SDL_Vulkan_GetInstanceExtensions(&sdlExtensionCount) : nullptr;
     
-    if (!sdlExtensions) {
+    if (window && !sdlExtensions) {
         METAGFX_ERROR << "Failed to get Vulkan instance extensions from SDL: " << SDL_GetError();
         return;
     }
@@ -88,23 +129,53 @@ void VulkanDevice::CreateInstance(SDL_Window* window) {
     VkInstanceCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     createInfo.pApplicationInfo = &appInfo;
-    createInfo.enabledExtensionCount = static_cast<uint32>(extensions.size());
-    createInfo.ppEnabledExtensionNames = extensions.data();
-    createInfo.enabledLayerCount = 0;
+
+    bool validate = IsValidationRequested();
+    if (validate && !HasValidationLayer()) {
+        // An error, so that the tests do not pass without having checked anything
+        METAGFX_ERROR << "METAGFX_VALIDATION is set, but the Vulkan validation layers are not installed";
+        ++m_ValidationErrors;
+        validate = false;
+    }
+    // Synchronization is not checked by default
+    const VkValidationFeatureEnableEXT synchronization = VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
+    VkValidationFeaturesEXT validationFeatures{};
+    validationFeatures.sType = VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT;
+    validationFeatures.enabledValidationFeatureCount = 1;
+    validationFeatures.pEnabledValidationFeatures = &synchronization;
+    if (validate) {
+        extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+        createInfo.enabledLayerCount = 1;
+        createInfo.ppEnabledLayerNames = &VALIDATION_LAYER;
+        createInfo.pNext = &validationFeatures;
+    }
     
     // Enable portability enumeration for macOS
     #ifdef __APPLE__
     createInfo.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
     extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
     extensions.push_back(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
+    #endif
     createInfo.enabledExtensionCount = static_cast<uint32>(extensions.size());
     createInfo.ppEnabledExtensionNames = extensions.data();
-    #endif
     
     VK_CHECK(vkCreateInstance(&createInfo, nullptr, &m_Context.instance));
     
+    if (validate && m_Context.instance != VK_NULL_HANDLE) {
+        VkDebugUtilsMessengerCreateInfoEXT messengerInfo{};
+        messengerInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
+        messengerInfo.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+        messengerInfo.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
+        messengerInfo.pfnUserCallback = OnValidationMessage;
+        messengerInfo.pUserData = &m_ValidationErrors;
+        const auto createMessenger = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
+            vkGetInstanceProcAddr(m_Context.instance, "vkCreateDebugUtilsMessengerEXT"));
+        VK_CHECK(createMessenger(m_Context.instance, &messengerInfo, nullptr, &m_DebugMessenger));
+        METAGFX_INFO << "Vulkan validation layers enabled";
+    }
+
     // Create surface
-    if (!SDL_Vulkan_CreateSurface(window, m_Context.instance, nullptr, &m_Context.surface)) {
+    if (window && !SDL_Vulkan_CreateSurface(window, m_Context.instance, nullptr, &m_Context.surface)) {
         METAGFX_ERROR << "Failed to create Vulkan surface: " << SDL_GetError();
     }
 }
@@ -146,12 +217,18 @@ void VulkanDevice::CreateLogicalDevice() {
         }
         
         VkBool32 presentSupport = false;
-        vkGetPhysicalDeviceSurfaceSupportKHR(m_Context.physicalDevice, i, m_Context.surface, &presentSupport);
+        if (m_Context.surface != VK_NULL_HANDLE) {
+            vkGetPhysicalDeviceSurfaceSupportKHR(m_Context.physicalDevice, i, m_Context.surface, &presentSupport);
+        }
         if (presentSupport) {
             m_Context.presentQueueFamily = i;
         }
     }
     
+    if (m_Context.surface == VK_NULL_HANDLE) {
+        m_Context.presentQueueFamily = m_Context.graphicsQueueFamily;
+    }
+
     // Create queue create infos
     std::vector<VkDeviceQueueCreateInfo> queueCreateInfos;
     float queuePriority = 1.0f;
@@ -173,9 +250,10 @@ void VulkanDevice::CreateLogicalDevice() {
     // We'll use traditional render passes for now
 
     // Device extensions
-    std::vector<const char*> deviceExtensions = {
-        VK_KHR_SWAPCHAIN_EXTENSION_NAME
-    };
+    std::vector<const char*> deviceExtensions;
+    if (m_Context.surface != VK_NULL_HANDLE) {
+        deviceExtensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+    }
 
     #ifdef __APPLE__
     deviceExtensions.push_back("VK_KHR_portability_subset");
@@ -241,7 +319,7 @@ Ref<Pipeline> VulkanDevice::CreateGraphicsPipeline(const PipelineDesc& desc) {
     auto swapChain = std::static_pointer_cast<VulkanSwapChain>(m_SwapChain);
     
     VkAttachmentDescription colorAttachment{};
-    colorAttachment.format = ToVulkanFormat(swapChain->GetFormat());
+    colorAttachment.format = ToVulkanFormat(swapChain ? swapChain->GetFormat() : Format::B8G8R8A8_UNORM);
     colorAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
     colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -311,6 +389,11 @@ Ref<CommandBuffer> VulkanDevice::CreateCommandBuffer() {
 }
 
 void VulkanDevice::SubmitCommandBuffer(Ref<CommandBuffer> commandBuffer) {
+    if (!m_SwapChain) {
+        SubmitAndWait(commandBuffer);
+        return;
+    }
+
     auto vkCmd = std::static_pointer_cast<VulkanCommandBuffer>(commandBuffer);
     auto swapChain = std::static_pointer_cast<VulkanSwapChain>(m_SwapChain);
     

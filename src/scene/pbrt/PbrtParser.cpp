@@ -14,6 +14,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/constants.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <cmath>
 #include <stdexcept>

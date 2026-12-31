@@ -262,10 +262,12 @@ cd build/bin
 ```bash
 cmake .. -DMETAGFX_USE_VULKAN=ON      # Enable Vulkan support (default: ON)
 cmake .. -DMETAGFX_USE_D3D12=ON       # Enable D3D12 support (default: OFF)
-cmake .. -DMETAGFX_USE_METAL=ON       # Enable Metal support (default: OFF)
+cmake .. -DMETAGFX_USE_METAL=ON       # Enable Metal support (macOS only, default: ON)
 cmake .. -DMETAGFX_USE_WEBGPU=ON      # Enable WebGPU support (default: OFF)
 cmake .. -DMETAGFX_BUILD_TESTS=ON     # Build tests (default: OFF)
 ```
+
+WebGPU also needs `-DDAWN_DIR=/path/to/dawn_install`, the folder where Dawn is installed. The tests are described in [docs/testing.md](docs/testing.md).
 
 ---
 

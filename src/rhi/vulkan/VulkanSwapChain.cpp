@@ -5,6 +5,8 @@
 #include "metagfx/rhi/vulkan/VulkanSwapChain.h"
 #include "metagfx/rhi/vulkan/VulkanTexture.h"
 
+#include <algorithm>
+
 namespace metagfx {
 namespace rhi {
 

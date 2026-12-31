@@ -345,6 +345,7 @@ Key documentation files:
 - `docs/shadow_mapping.md` - Shadow atlas for multiple lights, fitting, bias, PCF
 - `docs/bvh.md` - CPU BVH and ray queries: intersection tests, building, instances, picking, tests
 - `docs/ray_tracing.md` - GPU ray tracing: shader functions, compute and hardware paths, debug view, tests
+- `docs/testing.md` - CPU and GPU tests, Vulkan validation, GitHub Actions
 - `docs/planar_reflections.md` - Planar mirrors: reflection pass, scene mirror detection, floor mirror
 - `docs/resource_management.md` - GPU resource lifetimes, deferred deletion, and per-frame buffer double-buffering
 - `docs/imgui_integration.md` - ImGui GUI system integration and usage

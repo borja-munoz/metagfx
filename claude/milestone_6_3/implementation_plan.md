@@ -1,6 +1,6 @@
 # Milestone 6.3: Ray-Traced Shadows – Implementation Plan
 
-**Status**: Phase 1 in progress
+**Status**: Phase 1 written and tested locally. Its first run on GitHub is pending
 
 ## Goal
 

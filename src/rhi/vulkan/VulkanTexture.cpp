@@ -4,6 +4,9 @@
 #include "metagfx/core/Logger.h"
 #include "metagfx/rhi/vulkan/VulkanTexture.h"
 
+#include <algorithm>
+#include <cstring>
+
 namespace metagfx {
 namespace rhi {
 

@@ -80,7 +80,7 @@ m_ModelPushConstantBuffer[m_CurrentFrame]->CopyData(&modelPushConst, sizeof(Mode
 ### Compute
 
 - Compute work uses the graphics queue. `VulkanPipeline` keeps its bind point, so `BindPipeline()` and `BindDescriptorSet()` work for both kinds of pipeline.
-- `BufferMemoryBarrier()` turns each `BufferAccess` into a stage and access mask. Vulkan is the only backend that needs these barriers, and MoltenVK can hide a missing one. Check new ones with the validation layers.
+- `BufferMemoryBarrier()` turns each `BufferAccess` into a stage and access mask. Vulkan is the only backend that needs these barriers, and MoltenVK can hide a missing one. Check new ones with the validation layers (see [testing.md](testing.md)).
 - `SubmitAndWait()` uses its own fence, since those of the swap chain belong to the frames in flight.
 - Rays are traced in compute shaders (`RayTracingSupport::Compute`). The ray tracing extensions are not used, and MoltenVK does not support them. See [GPU Ray Tracing](ray_tracing.md).
 

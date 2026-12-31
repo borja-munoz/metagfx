@@ -8,6 +8,7 @@
 #include "metagfx/rhi/webgpu/WebGPUDescriptorSet.h"
 #include "metagfx/core/Logger.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace metagfx {

@@ -4,6 +4,10 @@
 #include "metagfx/rhi/webgpu/WebGPUTexture.h"
 #include "metagfx/core/Logger.h"
 
+#include <algorithm>
+#include <cstring>
+#include <stdexcept>
+
 namespace metagfx {
 namespace rhi {
 

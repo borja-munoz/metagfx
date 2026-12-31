@@ -7,6 +7,8 @@
 #include "metagfx/rhi/webgpu/WebGPUSampler.h"
 #include "metagfx/core/Logger.h"
 
+#include <stdexcept>
+
 namespace metagfx {
 namespace rhi {
 

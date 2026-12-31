@@ -19,7 +19,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(METAGFX_BUILD_TESTS "Build tests" OFF)
 option(METAGFX_USE_VULKAN "Enable Vulkan support" ON)
 option(METAGFX_USE_D3D12 "Enable Direct3D 12 support" OFF)
-option(METAGFX_USE_METAL "Enable Metal support" ON)
+if(APPLE)
+    option(METAGFX_USE_METAL "Enable Metal support" ON)
+else()
+    set(METAGFX_USE_METAL OFF)
+endif()
 option(METAGFX_USE_WEBGPU "Enable WebGPU support" ON)
 
 # If WebGPU is enabled and DAWN_DIR is set, add Dawn library path globally
@@ -51,7 +55,8 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
 # Compiler warnings
 if(MSVC)
-    add_compile_options(/W4 /WX-)
+    add_compile_options(/W4 /WX- /utf-8)
+    add_compile_definitions(NOMINMAX _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
 else()
     add_compile_options(-Wall -Wextra -pedantic)
 endif()
