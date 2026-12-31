@@ -6,6 +6,7 @@ set(APP_SOURCES
     Application.cpp
     ApplicationEnvironment.cpp
     ApplicationMirror.cpp
+    ApplicationRayQuery.cpp
     ApplicationShadows.cpp
 )
 
@@ -26,10 +27,13 @@ if(METAGFX_USE_METAL)
     target_include_directories(metagfx PRIVATE ${CMAKE_SOURCE_DIR}/external/metal-cpp)
 endif()
 
+find_package(Threads REQUIRED)
+
 target_link_libraries(metagfx
     PRIVATE
         metagfx_renderer
         SDL3::SDL3
+        Threads::Threads
         imgui_backends  # ImGui with SDL3 and Vulkan backends
 )
 

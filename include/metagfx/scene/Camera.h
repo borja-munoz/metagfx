@@ -5,8 +5,10 @@
 
 #include "metagfx/core/Types.h"
 #include "metagfx/math/Frustum.h"
+#include "metagfx/math/Ray.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <optional>
 
 namespace metagfx {
 
@@ -63,6 +65,14 @@ public:
     const glm::mat4& GetProjectionMatrix() const { return m_ProjectionMatrix; }
     glm::mat4 GetViewProjectionMatrix() const { return m_ProjectionMatrix * m_ViewMatrix; }
     Frustum GetFrustum() const { return Frustum::FromViewProjection(GetViewProjectionMatrix()); }
+
+    // Screen positions go from (0, 0) at the top left to (1, 1) at the bottom right on every backend
+
+    // Ray through a screen position, covering the depth range that the GPU draws
+    Ray GetRay(const glm::vec2& screen) const;
+
+    // Screen position of a point, unless it is outside the depth range. It can be off screen.
+    std::optional<glm::vec2> ToScreen(const glm::vec3& point) const;
 
     const glm::vec3& GetPosition() const { return m_Position; }
     const glm::vec3& GetFront() const { return m_Front; }

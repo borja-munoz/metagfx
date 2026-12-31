@@ -11,6 +11,7 @@
 #include "metagfx/scene/Camera.h"
 #include "metagfx/scene/Model.h"
 #include "metagfx/scene/Scene.h"
+#include "metagfx/scene/SceneBVH.h"
 #include "metagfx/scene/PlanarMirror.h"
 #include "metagfx/scene/ShadowMap.h"
 #include <optional>
@@ -107,6 +108,8 @@ private:
     float m_LastY = 360.0f;
     bool m_CameraEnabled = false;  // Disabled by default
     bool m_MouseButtonPressed = false;  // Track mouse button state for click-and-drag
+    glm::vec2 m_MousePressPosition{ 0.0f };
+    bool m_MouseDragged = false;  // Moved since the button was pressed: not a click
     
     // Uniform buffers
     struct UniformBufferObject {
@@ -191,6 +194,24 @@ private:
     void OnShadowSceneLoaded();
     void DrawShadowControls();
 
+    // Ray queries on the CPU (ApplicationRayQuery.cpp)
+    struct PickedSurface {
+        SceneRayHit hit;
+        SurfacePoint surface;
+        float distance = 0.0f;  // From the camera
+        glm::vec3 albedo{ 0.0f }, emissive{ 0.0f };
+        float roughness = 0.0f, metallic = 0.0f;
+        uint32 textureFlags = 0;
+        bool mirror = false;
+    };
+    std::vector<SceneBVH::MeshView> GetMeshViews() const;
+    bool EnsureSceneBVH();
+    void ReleaseSceneBVH();
+    void PickSurface(const glm::vec2& screen);
+    void SaveNormalsImage();
+    void DrawRayQueryControls();
+    void DrawPickedSurface();
+
     // Planar mirrors (ApplicationMirror.cpp)
     struct ActiveMirror {
         bool active = false;
@@ -263,6 +284,13 @@ private:
     float m_MirrorY            = 0.0f;    // Floor mirror height, reset for each model
     float m_MirrorSize         = 10.0f;   // Floor mirror half-extent, reset for each model
     float m_MirrorReflectivity = 0.85f;
+
+    // Ray queries
+    std::unique_ptr<SceneBVH> m_SceneBVH;  // Built on first use, dropped with the model
+    BVHStats m_SceneBVHStats;
+    float m_SceneBVHBuildMs = 0.0f;
+    std::optional<PickedSurface> m_PickedSurface;
+    std::string m_NormalsImageStatus;
 
     // Model management
     std::vector<std::string> m_AvailableModels;

@@ -1,6 +1,6 @@
 # Milestone 6.1: BVH (Bounding Volume Hierarchy) – Implementation Plan
 
-**Status**: Phases 1–3 complete, Phases 4 and 5 to do
+**Status**: Phases 1–4 complete, Phase 5 to do
 
 ## Goal
 
@@ -142,15 +142,27 @@ Two levels are slower than one mesh holding everything (Phase 2), because the bo
 
 Rendering does not use the BVH yet, so it needs another way to be checked on real scenes.
 
-- **Picking**: a click without dragging casts a ray through the cursor. The UI shows the mesh index, triangle, distance, position, normal and material values.
+- **Picking**: a click without dragging casts a ray through the cursor. A window shows the mesh index, triangle, distance, position, normal and material values, and a marker shows the point and its normal.
 - **Ray caster**: a button renders the current view's surface normals on the CPU and saves an image, to compare with the existing Normals shadow debug mode.
-- **Statistics**: triangles, nodes, depth, memory, build time and rays per second.
+- **Statistics**: triangles, instances, nodes, depth, memory, build time and rays per second.
+- **Normals debug mode**: `model.frag` now normalizes the interpolated normal, so its colors can be compared.
 
-The camera ray comes from the inverse view-projection matrix, which must account for the Y flip on Vulkan and Metal. It is not the same on WebGPU.
+The camera ray comes from the inverse view-projection matrix, which must account for the Y flip on Vulkan and Metal. It is not the same on WebGPU. `Camera::GetRay()` and `Camera::ToScreen()` handle this.
 
 New code goes into `src/app/ApplicationRayQuery.cpp`, following the mirror and shadow files.
 
 **Targets** (Release build, one thread; to be confirmed by measuring): build the bathroom in under 1 second, and trace the classroom's normals at 1280×720 in under 1 second.
+
+**Measured** (Release, Apple M3, 1215×720, 8 threads): the classroom's normals take about 105 ms, so at most 0.84 s of processor time. The full bathroom (601,374 triangles) builds in about 180 ms.
+
+**Compared with the rasterized normals**, outside the UI (583,271 pixels), identical on the three backends:
+
+| Scene | Pixels that differ by more than 2 of 255 |
+|---|---|
+| Classroom | 85 |
+| Bathroom, after orbiting | 88 |
+
+The ground plane, the mirror surfaces and the skybox are not part of the BVH, and the rasterizer may use a lower level of detail. They have to be off when comparing.
 
 **Exit criteria**: the ray-cast normals match the rasterized ones on all three backends, apart from pixels at silhouettes. Picking stays correct after orbiting, resizing, switching models and switching backends.
 
