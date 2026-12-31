@@ -224,10 +224,16 @@ private:
         uint32 textureFlags = 0;
         bool mirror = false;
     };
-    std::vector<SceneBVH::MeshView> GetMeshViews() const;
+    enum class TracedMeshes {
+        All,
+        LightBlockers,  // Without glass and area lights
+    };
+    std::vector<SceneBVH::MeshView> GetMeshViews(TracedMeshes traced = TracedMeshes::All) const;
     bool EnsureSceneBVH();
     bool HasHardwareRayTracing() const;
+    std::unique_ptr<RayTracingScene> CreateHardwareScene(TracedMeshes traced) const;
     RayTracingScene* EnsureRayTracingScene();
+    RayTracingScene* EnsureShadowScene();
     void ReleaseRayTracingScene();
     bool PrepareRayTracedView();
     void UpdateSceneBVHInstances();
@@ -304,6 +310,11 @@ private:
     std::vector<rhi::DescriptorBindingDesc> m_TraceBindings;  // In the current descriptor sets, empty with shadow maps
     bool m_TraceBindingsChanged = false;
     TracedPipelines m_TracedPipelines[2];  // [uses hardware], created on first use
+    bool m_ShadowsUseHardware = false;
+
+    // Without the meshes that do not block light. Null if there are none, or no others: m_RayTracingScene is used then.
+    std::unique_ptr<RayTracingScene> m_ShadowScene;
+    std::unique_ptr<SceneBVH> m_ShadowBVH;  // Only on the compute path
     bool m_ShowGroundPlane = true;  // Show/hide ground plane
     struct ViewSettings {
         bool groundPlane, skybox;

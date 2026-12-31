@@ -728,6 +728,7 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
             roughness = glm::mix(m1.GetRoughness(),  m2.GetRoughness(),  amount);
             metallic  = glm::mix(m1.GetMetallic(),   m2.GetMetallic(),   amount);
             Material mat(albedo, roughness, metallic);
+            mat.SetTransmissive(m1.IsTransmissive() && m2.IsTransmissive());
             // Prefer the textured material's albedo map
             if (m1.HasAlbedoMap())      mat.SetAlbedoMap(m1.GetAlbedoMap());
             else if (m2.HasAlbedoMap()) mat.SetAlbedoMap(m2.GetAlbedoMap());
@@ -756,6 +757,7 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
 
     Material mat(albedo, roughness, metallic);
     mat.SetMirror(isMirror);
+    mat.SetTransmissive(typeStr == "dielectric");
 
     // ── Texture map application ───────────────────────────────────────────────
     // Albedo: reflectance may be a texture reference (stored as string in params)
@@ -1043,6 +1045,7 @@ void PbrtParser::BuildTriangleMesh(const ParamMap& params) {
     // ── Area light emission ──────────────────────────────────────────────────
     if (m_State.hasAreaLight) {
         mesh.material.SetEmissiveFactor(m_State.areaLightEmission);
+        mesh.material.SetAreaLight(true);
 
         // Create a point light at the centroid of the emissive shape
         glm::vec3 centroid(0.0f);
@@ -1240,6 +1243,7 @@ void PbrtParser::BuildPlyMesh(const ParamMap& params) {
     // ── Area light emission (same logic as BuildTriangleMesh) ────────────────
     if (m_State.hasAreaLight) {
         mesh.material.SetEmissiveFactor(m_State.areaLightEmission);
+        mesh.material.SetAreaLight(true);
 
         glm::vec3 centroid(0.0f);
         for (const auto& v : mesh.vertices) centroid += v.position;

@@ -164,7 +164,7 @@ void Application::OnShadowSceneLoaded() {
 }
 
 const Application::TracedPipelines& Application::GetTracedPipelines() const {
-    return m_TracedPipelines[m_RayTracingScene->GetPath() == rhi::RayTracingSupport::Hardware];
+    return m_TracedPipelines[m_ShadowsUseHardware];
 }
 
 const Ref<rhi::Pipeline>& Application::GetModelPipeline() const {
@@ -175,7 +175,7 @@ const Ref<rhi::Pipeline>& Application::GetModelPipeline() const {
 void Application::UpdateShadowMethod() {
     const RayTracingScene* scene = nullptr;
     if (m_TraceShadows && m_EnableShadows && m_Model && m_Model->IsValid()) {
-        scene = EnsureRayTracingScene();
+        scene = EnsureShadowScene();
         if (!scene) {
             m_TraceShadows = false;  // Trying again every frame would be slow
             m_TraceShadowsStatus = "The GPU cannot trace this model";
@@ -196,8 +196,8 @@ void Application::UpdateShadowMethod() {
     if (!scene) return;
 
     // The bindings, and with them the layout, are different on each path
-    const bool hardware = scene->GetPath() == rhi::RayTracingSupport::Hardware;
-    TracedPipelines& pipelines = m_TracedPipelines[hardware];
+    m_ShadowsUseHardware = scene->GetPath() == rhi::RayTracingSupport::Hardware;
+    TracedPipelines& pipelines = m_TracedPipelines[m_ShadowsUseHardware];
     if (pipelines.color) return;
     static const std::vector<uint8> DEPTH_SHADER = {
         #include "shadowmap.frag.spv.inl"
@@ -211,7 +211,7 @@ void Application::UpdateShadowMethod() {
     const auto& layout = m_GroundPlaneDescriptorSet[0];
     m_Device->SetActiveDescriptorSetLayout(layout);
     pipelines.depth = MakeModelPipeline(DEPTH_SHADER, layout, ModelPass::DepthOnly);
-    pipelines.color = MakeModelPipeline(hardware ? HARDWARE_PATH_SHADER : COMPUTE_PATH_SHADER, layout,
+    pipelines.color = MakeModelPipeline(m_ShadowsUseHardware ? HARDWARE_PATH_SHADER : COMPUTE_PATH_SHADER, layout,
                                         ModelPass::ColorAfterDepth);
     m_Device->SetActiveDescriptorSetLayout(m_DescriptorSet[0]);
 }
@@ -246,6 +246,7 @@ void Application::DrawShadowControls() {
     }
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Ray Traced: one ray per pixel to every light, point lights included.\n"
+                          "Glass and the meshes of lights cast no shadows.\n"
                           "The model is drawn at full detail.");
     }
     if (!m_TraceShadowsStatus.empty()) ImGui::TextDisabled("%s", m_TraceShadowsStatus.c_str());
