@@ -80,6 +80,14 @@ MetalShader::MetalShader(MetalContext& context, const ShaderDesc& desc)
         mslCompiler.add_msl_resource_binding(pushConstBinding);
     }
 
+    // Metal takes this when dispatching instead of from the shader
+    if (desc.stage == ShaderStage::Compute) {
+        m_WorkgroupSize = MTL::Size(
+            mslCompiler.get_execution_mode_argument(spv::ExecutionModeLocalSize, 0),
+            mslCompiler.get_execution_mode_argument(spv::ExecutionModeLocalSize, 1),
+            mslCompiler.get_execution_mode_argument(spv::ExecutionModeLocalSize, 2));
+    }
+
     std::string mslSource;
     try {
         mslSource = mslCompiler.compile();
@@ -94,7 +102,8 @@ MetalShader::MetalShader(MetalContext& context, const ShaderDesc& desc)
     static int shaderCount = 0;
     shaderCount++;
     const char* stageName = (desc.stage == ShaderStage::Vertex) ? "VERTEX" :
-                            (desc.stage == ShaderStage::Fragment) ? "FRAGMENT" : "OTHER";
+                            (desc.stage == ShaderStage::Fragment) ? "FRAGMENT" :
+                            (desc.stage == ShaderStage::Compute) ? "COMPUTE" : "OTHER";
 
     // Log ALL shaders for now to debug the issue
     METAGFX_INFO << "=== MSL Shader " << shaderCount << " (" << stageName << ") ===";

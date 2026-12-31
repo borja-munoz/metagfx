@@ -10,6 +10,10 @@
 namespace metagfx {
 namespace rhi {
 
+// IMPORTANT: Buffer offset must match what's used in MetalShader.cpp for SPIRV-Cross binding remapping
+// This offset separates uniform/storage buffers from vertex buffers which share the same namespace
+static constexpr uint32 BUFFER_OFFSET = 10;
+
 MetalDescriptorSet::MetalDescriptorSet(MetalContext& context, const DescriptorSetDesc& desc)
     : m_Context(context), m_Bindings(desc.bindings) {
     // Metal stores the bindings and applies them directly when rendering
@@ -62,10 +66,6 @@ void MetalDescriptorSet::ApplyToEncoder(MTL::RenderCommandEncoder* encoder, uint
 
     (void)frameIndex;  // Metal doesn't need frame index for binding
 
-    // IMPORTANT: Buffer offset must match what's used in MetalShader.cpp for SPIRV-Cross binding remapping
-    // This offset separates uniform/storage buffers from vertex buffers which share the same namespace
-    const uint32 BUFFER_OFFSET = 10;
-
     // DEBUG: Log bindings for first few frames
     static int applyCount = 0;
     applyCount++;
@@ -78,6 +78,7 @@ void MetalDescriptorSet::ApplyToEncoder(MTL::RenderCommandEncoder* encoder, uint
         switch (binding.type) {
             case DescriptorType::UniformBuffer:
             case DescriptorType::StorageBuffer:
+            case DescriptorType::ReadWriteStorageBuffer:
                 if (binding.buffer) {
                     auto metalBuffer = std::static_pointer_cast<MetalBuffer>(binding.buffer);
                     // Apply BUFFER_OFFSET to avoid conflict with vertex buffers
@@ -144,6 +145,22 @@ void MetalDescriptorSet::ApplyToEncoder(MTL::RenderCommandEncoder* encoder, uint
                     }
                 }
                 break;
+        }
+    }
+}
+
+void MetalDescriptorSet::ApplyToEncoder(MTL::ComputeCommandEncoder* encoder) const {
+    for (const auto& binding : m_Bindings) {
+        if (!(static_cast<int>(binding.stageFlags) & static_cast<int>(ShaderStage::Compute))) continue;
+        if (binding.buffer) {
+            encoder->setBuffer(static_cast<MetalBuffer*>(binding.buffer.get())->GetHandle(), 0,
+                               binding.binding + BUFFER_OFFSET);
+        }
+        if (binding.texture) {
+            encoder->setTexture(static_cast<MetalTexture*>(binding.texture.get())->GetHandle(), binding.binding);
+        }
+        if (binding.sampler) {
+            encoder->setSamplerState(static_cast<MetalSampler*>(binding.sampler.get())->GetHandle(), binding.binding);
         }
     }
 }

@@ -19,12 +19,14 @@ public:
     // Metal-specific
     MTL::Library* GetLibrary() const { return m_Library; }
     MTL::Function* GetFunction() const { return m_Function; }
+    MTL::Size GetWorkgroupSize() const { return m_WorkgroupSize; }  // Compute shaders
 
 private:
     MetalContext& m_Context;
     MTL::Library* m_Library = nullptr;
     MTL::Function* m_Function = nullptr;
     ShaderStage m_Stage;
+    MTL::Size m_WorkgroupSize{ 1, 1, 1 };
 };
 
 } // namespace rhi

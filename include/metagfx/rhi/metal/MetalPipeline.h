@@ -34,5 +34,21 @@ private:
     MTL::TriangleFillMode m_FillMode = MTL::TriangleFillModeFill;
 };
 
+class MetalComputePipeline : public Pipeline {
+public:
+    MetalComputePipeline(MetalContext& context, const ComputePipelineDesc& desc);
+    ~MetalComputePipeline() override;
+
+    bool IsCompute() const override { return true; }
+
+    // Metal-specific
+    MTL::ComputePipelineState* GetState() const { return m_State; }
+    MTL::Size GetWorkgroupSize() const { return m_WorkgroupSize; }
+
+private:
+    MTL::ComputePipelineState* m_State = nullptr;
+    MTL::Size m_WorkgroupSize{ 1, 1, 1 };
+};
+
 } // namespace rhi
 } // namespace metagfx

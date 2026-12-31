@@ -11,6 +11,8 @@ namespace rhi {
 class Pipeline {
 public:
     virtual ~Pipeline() = default;
+
+    virtual bool IsCompute() const { return false; }
     
 protected:
     Pipeline() = default;

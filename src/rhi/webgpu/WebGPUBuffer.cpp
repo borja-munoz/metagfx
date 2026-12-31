@@ -73,8 +73,8 @@ void* WebGPUBuffer::Map() {
 
     // WebGPU mapping is asynchronous, but we'll use a synchronous wrapper
     struct MapData {
-        void* data = nullptr;
         bool done = false;
+        bool success = false;
     };
 
     MapData mapData;
@@ -95,6 +95,7 @@ void* WebGPUBuffer::Map() {
     auto callback = [](WGPUMapAsyncStatus status, WGPUStringView message, void* userdata1, void* /* userdata2 */) {
         auto* data = static_cast<MapData*>(userdata1);
         data->done = true;
+        data->success = status == WGPUMapAsyncStatus_Success;
 
         if (status != WGPUMapAsyncStatus_Success) {
             const char* msgStr = message.data ? message.data : "Unknown error";
@@ -113,13 +114,16 @@ void* WebGPUBuffer::Map() {
     // Wait for mapping to complete (blocking on native platforms)
 #ifndef __EMSCRIPTEN__
     while (!mapData.done) {
-        m_Context.device.Tick();
+        m_Context.instance.ProcessEvents();  // The callback mode is AllowProcessEvents
     }
 #endif
 
     if (!mapData.done) {
         METAGFX_ERROR << "Buffer mapping timed out";
         return nullptr;
+    }
+    if (!mapData.success) {
+        return nullptr;  // Already logged
     }
 
     // Get mapped range

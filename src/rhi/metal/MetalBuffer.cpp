@@ -49,9 +49,9 @@ void* MetalBuffer::Map() {
 
 void MetalBuffer::Unmap() {
     // Metal shared buffers don't need explicit unmap
-    // For managed buffers on macOS, we would call didModifyRange:
+    // Managed buffers on macOS need didModifyRange (an error on shared ones)
 #if TARGET_OS_OSX
-    if (m_MemoryUsage == MemoryUsage::CPUToGPU) {
+    if (m_Buffer->storageMode() == MTL::StorageModeManaged) {
         m_Buffer->didModifyRange(NS::Range::Make(0, m_Size));
     }
 #endif
@@ -68,7 +68,7 @@ void MetalBuffer::CopyData(const void* data, uint64 size, uint64 offset) {
         memcpy(static_cast<uint8*>(contents) + offset, data, size);
 
 #if TARGET_OS_OSX
-        if (m_MemoryUsage == MemoryUsage::CPUToGPU) {
+        if (m_Buffer->storageMode() == MTL::StorageModeManaged) {
             m_Buffer->didModifyRange(NS::Range::Make(offset, size));
         }
 #endif

@@ -31,6 +31,8 @@ public:
     // Metal-specific: Apply bindings to a render encoder
     void ApplyToEncoder(MTL::RenderCommandEncoder* encoder, uint32 frameIndex) const;
 
+    void ApplyToEncoder(MTL::ComputeCommandEncoder* encoder) const;
+
     // Get bindings for inspection
     const std::vector<DescriptorBindingDesc>& GetBindings() const { return m_Bindings; }
 

@@ -138,6 +138,10 @@ Ref<Pipeline> MetalDevice::CreateGraphicsPipeline(const PipelineDesc& desc) {
     return CreateRef<MetalPipeline>(m_Context, desc);
 }
 
+Ref<Pipeline> MetalDevice::CreateComputePipeline(const ComputePipelineDesc& desc) {
+    return CreateRef<MetalComputePipeline>(m_Context, desc);
+}
+
 Ref<Framebuffer> MetalDevice::CreateFramebuffer(const FramebufferDesc& desc) {
     return CreateRef<MetalFramebuffer>(m_Context, desc);
 }
@@ -222,6 +226,18 @@ void MetalDevice::SubmitCommandBuffer(Ref<CommandBuffer> commandBuffer) {
 
     // Advance to next frame
     swapChain->AdvanceFrame();
+}
+
+void MetalDevice::SubmitAndWait(Ref<CommandBuffer> commandBuffer) {
+    MTL::CommandBuffer* handle = static_cast<MetalCommandBuffer*>(commandBuffer.get())->GetHandle();
+    if (!handle) return;
+
+    handle->commit();
+    handle->waitUntilCompleted();
+    if (handle->status() == MTL::CommandBufferStatusError) {
+        NS::Error* error = handle->error();
+        METAGFX_ERROR << "SubmitAndWait failed: " << (error ? error->localizedDescription()->utf8String() : "no details");
+    }
 }
 
 void MetalDevice::WaitIdle() {

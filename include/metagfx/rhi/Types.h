@@ -49,6 +49,17 @@ inline BufferUsage operator&(BufferUsage a, BufferUsage b) {
     return static_cast<BufferUsage>(static_cast<int>(a) & static_cast<int>(b));
 }
 
+// Uses of a buffer that BufferMemoryBarrier() puts in order
+enum class BufferAccess {
+    HostWrite,
+    HostRead,
+    CopyRead,
+    CopyWrite,
+    ComputeRead,
+    ComputeWrite,
+    FragmentRead
+};
+
 enum class RayTracingSupport {
     None,
     Compute,  // Compute shaders can trace a BVH in storage buffers
@@ -82,7 +93,8 @@ inline ShaderStage operator&(ShaderStage a, ShaderStage b) {
 // Backend-agnostic descriptor types
 enum class DescriptorType {
     UniformBuffer,
-    StorageBuffer,
+    StorageBuffer,           // Read-only in shaders
+    ReadWriteStorageBuffer,  // Compute shaders only
     SampledTexture,      // Texture + sampler combined
     StorageTexture,      // Read/write texture
     Sampler              // Standalone sampler
@@ -404,6 +416,12 @@ struct DescriptorBindingDesc {
 };
 
 // Descriptor set layout description
+struct ComputePipelineDesc {
+    Ref<Shader> shader;
+    Ref<class DescriptorSet> descriptorSetLayout;  // Any set with the bindings that will be used
+    const char* debugName = nullptr;
+};
+
 struct DescriptorSetDesc {
     std::vector<DescriptorBindingDesc> bindings;
     const char* debugName = nullptr;

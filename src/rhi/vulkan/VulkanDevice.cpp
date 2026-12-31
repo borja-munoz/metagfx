@@ -300,6 +300,10 @@ Ref<Pipeline> VulkanDevice::CreateGraphicsPipeline(const PipelineDesc& desc) {
     return pipeline;
 }
 
+Ref<Pipeline> VulkanDevice::CreateComputePipeline(const ComputePipelineDesc& desc) {
+    return CreateRef<VulkanPipeline>(m_Context, desc);
+}
+
 Ref<CommandBuffer> VulkanDevice::CreateCommandBuffer() {
     return CreateRef<VulkanCommandBuffer>(m_Context, m_CommandPool);
 }
@@ -338,6 +342,30 @@ void VulkanDevice::SubmitCommandBuffer(Ref<CommandBuffer> commandBuffer) {
         m_SubmittedCommandBuffers.resize(frame + 1);
     }
     m_SubmittedCommandBuffers[frame] = commandBuffer;
+}
+
+void VulkanDevice::SubmitAndWait(Ref<CommandBuffer> commandBuffer) {
+    VkCommandBuffer handle = std::static_pointer_cast<VulkanCommandBuffer>(commandBuffer)->GetHandle();
+
+    // Its own fence: those of the swap chain belong to the frames in flight
+    VkFenceCreateInfo fenceInfo{};
+    fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    VkFence fence = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateFence(m_Context.device, &fenceInfo, nullptr, &fence));
+
+    VkSubmitInfo submitInfo{};
+    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &handle;
+
+    VkResult result = vkQueueSubmit(m_Context.graphicsQueue, 1, &submitInfo, fence);
+    if (result == VK_SUCCESS) {
+        result = vkWaitForFences(m_Context.device, 1, &fence, VK_TRUE, UINT64_MAX);
+    }
+    if (result != VK_SUCCESS) {
+        METAGFX_ERROR << "SubmitAndWait failed: " << result;
+    }
+    vkDestroyFence(m_Context.device, fence, nullptr);
 }
 
 void VulkanDevice::WaitIdle() {

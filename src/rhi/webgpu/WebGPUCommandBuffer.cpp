@@ -32,6 +32,7 @@ WebGPUCommandBuffer::WebGPUCommandBuffer(WebGPUContext& context)
 WebGPUCommandBuffer::~WebGPUCommandBuffer() {
     m_PushConstantGPUBuffer = nullptr;
     m_RenderPassEncoder = nullptr;
+    m_ComputePassEncoder = nullptr;
     m_CommandEncoder = nullptr;
     m_CommandBuffer = nullptr;
 }
@@ -53,6 +54,8 @@ void WebGPUCommandBuffer::End() {
         m_RenderPassEncoder = nullptr;
     }
 
+    EndComputePass();
+
     // Finish encoding and get command buffer
     wgpu::CommandBufferDescriptor cmdBufferDesc{};
     cmdBufferDesc.label = "Command Buffer";
@@ -68,6 +71,8 @@ void WebGPUCommandBuffer::End() {
 void WebGPUCommandBuffer::BeginRendering(const std::vector<Ref<Texture>>& colorAttachments,
                                           Ref<Texture> depthAttachment,
                                           const std::vector<ClearValue>& clearValues) {
+    EndComputePass();
+
     wgpu::RenderPassDescriptor passDesc{};
     passDesc.label = "Render Pass";
 
@@ -157,7 +162,28 @@ void WebGPUCommandBuffer::EndRendering() {
     }
 }
 
+void WebGPUCommandBuffer::EndComputePass() {
+    if (m_ComputePassEncoder) {
+        m_ComputePassEncoder.End();
+        m_ComputePassEncoder = nullptr;
+    }
+}
+
 void WebGPUCommandBuffer::BindPipeline(Ref<Pipeline> pipeline) {
+    if (pipeline->IsCompute()) {
+        if (m_RenderPassEncoder) {
+            METAGFX_ERROR << "Compute pipelines cannot be bound while rendering";
+            return;
+        }
+        if (!m_ComputePassEncoder) {
+            m_ComputePassEncoder = m_CommandEncoder.BeginComputePass();
+            m_HasValidBindGroup = false;
+        }
+        m_BoundPipeline = pipeline;
+        m_ComputePassEncoder.SetPipeline(static_cast<WebGPUComputePipeline*>(pipeline.get())->GetComputePipeline());
+        return;
+    }
+
     if (!m_RenderPassEncoder) {
         METAGFX_ERROR << "BindPipeline called without active render pass";
         return;
@@ -267,12 +293,21 @@ void WebGPUCommandBuffer::DrawIndexed(uint32 indexCount, uint32 instanceCount,
     m_RenderPassEncoder.DrawIndexed(indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
 }
 
+void WebGPUCommandBuffer::Dispatch(uint32 groupsX, uint32 groupsY, uint32 groupsZ) {
+    if (!m_ComputePassEncoder || !m_HasValidBindGroup) {
+        METAGFX_ERROR << "Dispatch called without a compute pipeline and descriptor set";
+        return;
+    }
+    m_ComputePassEncoder.DispatchWorkgroups(groupsX, groupsY, groupsZ);
+}
+
 void WebGPUCommandBuffer::CopyBuffer(Ref<Buffer> src, Ref<Buffer> dst,
                                       uint64 size, uint64 srcOffset, uint64 dstOffset) {
     if (m_RenderPassEncoder) {
         METAGFX_ERROR << "CopyBuffer called during active render pass";
         return;
     }
+    EndComputePass();
 
     auto webgpuSrc = static_cast<WebGPUBuffer*>(src.get());
     auto webgpuDst = static_cast<WebGPUBuffer*>(dst.get());
@@ -288,8 +323,8 @@ void WebGPUCommandBuffer::CopyBuffer(Ref<Buffer> src, Ref<Buffer> dst,
 
 void WebGPUCommandBuffer::BindDescriptorSet(Ref<Pipeline> pipeline, Ref<DescriptorSet> descriptorSet,
                                               uint32 frameIndex) {
-    if (!m_RenderPassEncoder) {
-        METAGFX_ERROR << "BindDescriptorSet called without active render pass";
+    if (!m_RenderPassEncoder && !m_ComputePassEncoder) {
+        METAGFX_ERROR << "BindDescriptorSet called without active render or compute pass";
         return;
     }
 
@@ -314,9 +349,13 @@ void WebGPUCommandBuffer::BindDescriptorSet(Ref<Pipeline> pipeline, Ref<Descript
         }
     }
 
-    // Bind the bind group to the render pass encoder
+    // Bind the bind group to the active pass
     // Group index 0 (first parameter) - all our bindings use group 0
-    m_RenderPassEncoder.SetBindGroup(0, bindGroup, 0, nullptr);
+    if (m_ComputePassEncoder) {
+        m_ComputePassEncoder.SetBindGroup(0, bindGroup, 0, nullptr);
+    } else {
+        m_RenderPassEncoder.SetBindGroup(0, bindGroup, 0, nullptr);
+    }
     m_HasValidBindGroup = true;
 }
 
@@ -353,7 +392,7 @@ void WebGPUCommandBuffer::FlushPushConstants() {
     m_PushConstantStages = static_cast<ShaderStage>(0);
 }
 
-void WebGPUCommandBuffer::BufferMemoryBarrier(Ref<Buffer> buffer) {
+void WebGPUCommandBuffer::BufferMemoryBarrier(Ref<Buffer> /* buffer */, BufferAccess /* from */, BufferAccess /* to */) {
     // WebGPU handles synchronization automatically
     // No explicit barrier needed (similar to Metal)
 }

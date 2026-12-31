@@ -31,9 +31,12 @@ WebGPUDescriptorSet::WebGPUDescriptorSet(WebGPUContext& context, const Descripto
                 entry.buffer.minBindingSize = 0;
                 break;
 
+            case DescriptorType::ReadWriteStorageBuffer:
+                entry.buffer.type = wgpu::BufferBindingType::Storage;
+                break;
+
             case DescriptorType::StorageBuffer:
-                // WebGPU distinguishes between read-only and read-write storage buffers
-                // The shader declares the light buffer as readonly, so use ReadOnlyStorage
+                // Must match the shader, which has to declare the buffer as readonly
                 entry.buffer.type = wgpu::BufferBindingType::ReadOnlyStorage;
                 entry.buffer.hasDynamicOffset = false;
                 entry.buffer.minBindingSize = 0;
@@ -198,7 +201,8 @@ void WebGPUDescriptorSet::Update() {
     METAGFX_INFO << "WebGPUDescriptorSet::Update() - Checking " << m_Bindings.size() << " bindings";
 
     for (const auto& info : m_Bindings) {
-        if (info.type == DescriptorType::UniformBuffer || info.type == DescriptorType::StorageBuffer) {
+        if (info.type == DescriptorType::UniformBuffer || info.type == DescriptorType::StorageBuffer ||
+            info.type == DescriptorType::ReadWriteStorageBuffer) {
             expectedEntryCount++;
             if (info.buffer) {
                 actualEntryCount++;

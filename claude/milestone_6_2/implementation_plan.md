@@ -1,6 +1,6 @@
 # Milestone 6.2: GPU Ray Tracing – Implementation Plan
 
-**Status**: Phase 1 in progress
+**Status**: Phase 1 implemented
 
 ## Goal
 
@@ -71,11 +71,13 @@ void GraphicsDevice::SubmitAndWait(Ref<CommandBuffer> commandBuffer);
 - **Bindings**: `BindPipeline()` and `BindDescriptorSet()` also work for compute pipelines, outside `BeginRendering()`.
 - **Storage buffers**: add `DescriptorType::ReadWriteStorageBuffer`. `StorageBuffer` stays read-only, so nothing that exists changes.
 - **Settings** go in uniform buffers, not push constants, which WebGPU does not have.
-- **Barriers**: writes from a compute shader must be visible to later dispatches, fragment shaders and copies. `BufferMemoryBarrier()` gets source and destination arguments, whose defaults keep today's behavior. Only Vulkan needs them.
+- **Barriers**: writes from a compute shader must be visible to later dispatches, fragment shaders and copies. `BufferMemoryBarrier()` gets the previous and the next access (`BufferAccess`), whose defaults keep today's behavior. Only Vulkan needs them.
 - **Workgroup size**: Metal takes it from the pipeline side, so it is read from the SPIR-V.
-- **Reading back**: copy to a `GPUToCPU` buffer, then `Map()`. Fix the ignored failure on WebGPU.
+- **Reading back**: copy to a `GPUToCPU` buffer, then `Map()`. On WebGPU, `Map()` never returned, because it waited without processing the callback, and it ignored failures. Both are fixed.
 
 **Exit criteria**: a small shader that reads one buffer and writes another gives the right values on the three backends, before and after resizing and switching backend. Existing frames are identical.
+
+**Test**: `metagfx_gpu_tests` (`METAGFX_BUILD_TESTS=ON`) runs `tests/compute_test.comp` on every backend of the build. It needs a GPU and a display, so it is separate from `metagfx_tests`. Missing Vulkan barriers may go unnoticed: MoltenVK can hide them, and the validation layers are not installed.
 
 ---
 

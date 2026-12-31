@@ -30,7 +30,10 @@ void MetalCommandBuffer::Begin() {
 }
 
 void MetalCommandBuffer::End() {
-    // End any active encoders
+    EndEncoders();
+}
+
+void MetalCommandBuffer::EndEncoders() {
     if (m_RenderEncoder) {
         m_RenderEncoder->endEncoding();
         m_RenderEncoder = nullptr;
@@ -38,6 +41,10 @@ void MetalCommandBuffer::End() {
     if (m_BlitEncoder) {
         m_BlitEncoder->endEncoding();
         m_BlitEncoder = nullptr;
+    }
+    if (m_ComputeEncoder) {
+        m_ComputeEncoder->endEncoding();
+        m_ComputeEncoder = nullptr;
     }
 }
 
@@ -129,6 +136,7 @@ void MetalCommandBuffer::BeginRendering(const std::vector<Ref<Texture>>& colorAt
         }
     }
 
+    EndEncoders();
     m_RenderEncoder = m_CommandBuffer->renderCommandEncoder(passDesc);
     passDesc->release();
 
@@ -152,6 +160,21 @@ void MetalCommandBuffer::EndRendering() {
 
 void MetalCommandBuffer::BindPipeline(Ref<Pipeline> pipeline) {
     m_BoundPipeline = pipeline;
+
+    if (pipeline->IsCompute()) {
+        if (m_RenderEncoder) {
+            MTL_LOG_ERROR("Compute pipelines cannot be bound while rendering");
+            return;
+        }
+        if (!m_ComputeEncoder) {
+            EndEncoders();
+            m_ComputeEncoder = m_CommandBuffer->computeCommandEncoder();
+        }
+        if (auto* state = static_cast<MetalComputePipeline*>(pipeline.get())->GetState()) {
+            m_ComputeEncoder->setComputePipelineState(state);
+        }
+        return;
+    }
 
     // Reset push constant staging when binding new pipeline
     m_PushConstantSize = 0;
@@ -259,16 +282,21 @@ void MetalCommandBuffer::DrawIndexed(uint32 indexCount, uint32 instanceCount,
     }
 }
 
+void MetalCommandBuffer::Dispatch(uint32 groupsX, uint32 groupsY, uint32 groupsZ) {
+    if (!m_ComputeEncoder || !m_BoundPipeline || !m_BoundPipeline->IsCompute()) {
+        MTL_LOG_ERROR("Dispatch called without a compute pipeline");
+        return;
+    }
+    auto computePipeline = static_cast<MetalComputePipeline*>(m_BoundPipeline.get());
+    if (!computePipeline->GetState()) return;
+    m_ComputeEncoder->dispatchThreadgroups(MTL::Size(groupsX, groupsY, groupsZ), computePipeline->GetWorkgroupSize());
+}
+
 void MetalCommandBuffer::CopyBuffer(Ref<Buffer> src, Ref<Buffer> dst,
                                     uint64 size, uint64 srcOffset, uint64 dstOffset) {
-    // End render encoder if active
-    if (m_RenderEncoder) {
-        m_RenderEncoder->endEncoding();
-        m_RenderEncoder = nullptr;
-    }
-
     // Create blit encoder if not active
     if (!m_BlitEncoder) {
+        EndEncoders();
         m_BlitEncoder = m_CommandBuffer->blitCommandEncoder();
     }
 
@@ -288,6 +316,11 @@ void MetalCommandBuffer::CopyBuffer(Ref<Buffer> src, Ref<Buffer> dst,
 void MetalCommandBuffer::BindDescriptorSet(Ref<Pipeline> pipeline, Ref<DescriptorSet> descriptorSet,
                                            uint32 frameIndex) {
     (void)pipeline;  // Metal doesn't need pipeline layout for binding
+
+    if (m_ComputeEncoder && descriptorSet) {
+        static_cast<MetalDescriptorSet*>(descriptorSet.get())->ApplyToEncoder(m_ComputeEncoder);
+        return;
+    }
 
     if (!m_RenderEncoder || !descriptorSet) {
         return;
@@ -349,7 +382,9 @@ void MetalCommandBuffer::FlushPushConstants() {
     // until new data is pushed. Reset happens when pipeline is bound or render pass ends.
 }
 
-void MetalCommandBuffer::BufferMemoryBarrier(Ref<Buffer> buffer) {
+void MetalCommandBuffer::BufferMemoryBarrier(Ref<Buffer> buffer, BufferAccess from, BufferAccess to) {
+    (void)from;
+    (void)to;
     // Metal handles memory coherence automatically for managed and shared storage modes
     // For private storage, explicit synchronization would be needed through MTL::BlitCommandEncoder
     // In most cases, this is a no-op for Metal
