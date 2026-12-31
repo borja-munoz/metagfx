@@ -1,6 +1,6 @@
 # Milestone 6.3: Ray-Traced Shadows – Implementation Plan
 
-**Status**: Phases 1 to 3 complete. Phase 4 in progress
+**Status**: Phases 1 to 4 complete. Phase 5 next
 
 ## Goal
 

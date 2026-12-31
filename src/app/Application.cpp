@@ -380,7 +380,7 @@ void Application::InitGPUResources() {
     using rhi::DescriptorBindingDesc;
 
     // Use uniform buffer for lights on all backends - the shader declares it as
-    // uniform (std140) and the size (1040 bytes) fits within WebGPU's 65536-byte limit
+    // uniform (std140) and the size (1552 bytes) fits within WebGPU's 65536-byte limit
     DescriptorType lightBufferType = DescriptorType::UniformBuffer;
 
     // Create descriptor sets for each frame (double buffering for Vulkan)
@@ -831,6 +831,7 @@ void Application::CreateTestLights() {
         glm::vec3(1.0f, 1.0f, 1.0f),      // Pure white for neutral lighting
         5.0f                               // High intensity for main light
     );
+    keyLight->SetSize(0.27f);  // As the sun
     m_Scene->AddLight(std::move(keyLight));
 
     // Fill light: Side-back light for fill
@@ -856,6 +857,7 @@ void Application::CreateTestLights() {
         glm::vec3(1.0f, 1.0f, 1.0f),      // White color
         8.0f                               // High intensity
     );
+    pointLight->SetSize(0.1f);
     m_Scene->AddLight(std::move(pointLight));
 
     METAGFX_INFO << "Created " << m_Scene->GetLightCount() << " test lights";
@@ -1518,6 +1520,7 @@ Application::ModelPushConstants Application::MakeModelPushConstants() const {
         m_HasSkyAmbient ? m_SkyColor * m_SkyAmbientStrength : glm::vec3(0.03f), 0.0f);
     constants.shadowDebugMode = static_cast<uint32>(m_ShadowDebugMode);
     constants.enableShadows   = m_EnableShadows ? 1u : 0u;
+    constants.shadowRays      = static_cast<uint32>(m_ShadowRays);
     const auto& lights = m_Scene->GetLights();
     for (size_t i = 0; i < lights.size() && i < 16; ++i) {
         if (lights[i]->GetCastsShadows()) constants.tracedLights |= 1u << i;

@@ -21,11 +21,18 @@ struct LightData {
     glm::vec4 spotAngles;        // x = inner cone (rad), y = outer cone (rad), z = att constant, w = att linear
 };
 
+// What ray-traced shadows aim at (std140 layout). All zero = a single point.
+struct LightShape {
+    glm::vec4 halfU{ 0.0f };  // xyz = center to the edge of a rectangle, w = radius of a sphere, instead of a rectangle
+    glm::vec4 halfV{ 0.0f };  // xyz = center to the other edge
+};
+
 // Complete light buffer structure for GPU
 struct LightBuffer {
     uint32 lightCount;           // Number of active lights
     uint32 padding[3];           // Align to 16 bytes
     LightData lights[16];        // Maximum 16 lights
+    LightShape shapes[16];       // Only read with ray-traced shadows
 };
 
 // Abstract base class for all light types
@@ -52,14 +59,30 @@ public:
     void SetCastsShadows(bool castsShadows) { m_CastsShadows = castsShadows; }
     bool GetCastsShadows() const { return m_CastsShadows; }
 
+    // Size of the light, for soft ray-traced shadows. It does not change the brightness.
+    // Point and spot lights: radius in world units. Directional: angle from the center to the
+    // edge, in degrees (0.27 for the sun). 0 = sharp shadows.
+    void SetSize(float size);
+    float GetSize() const { return m_Size; }
+
+    // A rectangle around the light's position instead of a sphere, from its center to two edges
+    void SetRectangle(const glm::vec3& halfU, const glm::vec3& halfV);
+    bool IsRectangle() const { return m_HalfU != glm::vec3(0.0f) || m_HalfV != glm::vec3(0.0f); }
+    const glm::vec3& GetHalfU() const { return m_HalfU; }
+    const glm::vec3& GetHalfV() const { return m_HalfV; }
+
     // Each subclass implements this to fill GPU data
     virtual LightData ToGPUData() const = 0;
+    LightShape ToGPUShape() const;
 
 protected:
     LightType m_Type;
     glm::vec3 m_Color;
     float m_Intensity;
     bool m_CastsShadows = true;
+    float m_Size = 0.0f;
+    glm::vec3 m_HalfU{ 0.0f };
+    glm::vec3 m_HalfV{ 0.0f };
 };
 
 // Directional Light (parallel rays, like sun/moon)

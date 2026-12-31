@@ -2,13 +2,16 @@
 #include "metagfx/core/Logger.h"
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
+#include <cmath>
 
 namespace metagfx {
 
 // Verify std140 alignment at compile time
 static_assert(sizeof(LightData) == 64, "LightData must be 64 bytes for std140 alignment");
-static_assert(sizeof(LightBuffer) == 1040, "LightBuffer must be 1040 bytes");
+static_assert(sizeof(LightShape) == 32, "LightShape must be 32 bytes for std140 alignment");
+static_assert(sizeof(LightBuffer) == 1552, "LightBuffer must be 1552 bytes");
 static_assert(offsetof(LightBuffer, lights) == 16, "lights array must start at offset 16");
+static_assert(offsetof(LightBuffer, shapes) == 1040, "shapes array must follow the lights");
 
 // ============================================================================
 // Light Base Class
@@ -27,6 +30,27 @@ void Light::SetColor(const glm::vec3& color) {
 
 void Light::SetIntensity(float intensity) {
     m_Intensity = std::max(0.0f, intensity);  // Clamp to non-negative
+}
+
+void Light::SetSize(float size) {
+    m_Size = std::max(0.0f, size);
+}
+
+void Light::SetRectangle(const glm::vec3& halfU, const glm::vec3& halfV) {
+    m_HalfU = halfU;
+    m_HalfV = halfV;
+}
+
+LightShape Light::ToGPUShape() const {
+    LightShape shape;
+    if (IsRectangle()) {
+        shape.halfU = glm::vec4(m_HalfU, 0.0f);
+        shape.halfV = glm::vec4(m_HalfV, 0.0f);
+    } else {
+        // Directional lights: the radius at a distance of 1
+        shape.halfU.w = m_Type == LightType::Directional ? std::tan(glm::radians(std::min(m_Size, 80.0f))) : m_Size;
+    }
+    return shape;
 }
 
 // ============================================================================

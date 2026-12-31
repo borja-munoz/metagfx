@@ -15,6 +15,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <filesystem>
 #include <cmath>
 #include <stdexcept>
@@ -1042,26 +1043,7 @@ void PbrtParser::BuildTriangleMesh(const ParamMap& params) {
     mesh.indices  = std::move(indices);
     mesh.material = m_State.hasMaterial ? m_State.material : Material{};
 
-    // ── Area light emission ──────────────────────────────────────────────────
-    if (m_State.hasAreaLight) {
-        mesh.material.SetEmissiveFactor(m_State.areaLightEmission);
-        mesh.material.SetAreaLight(true);
-
-        // Create a point light at the centroid of the emissive shape
-        glm::vec3 centroid(0.0f);
-        for (const auto& v : mesh.vertices) centroid += v.position;
-        if (!mesh.vertices.empty())
-            centroid /= static_cast<float>(mesh.vertices.size());
-
-        float maxComp = glm::max(m_State.areaLightEmission.r,
-                                 glm::max(m_State.areaLightEmission.g,
-                                          m_State.areaLightEmission.b));
-        float intensity = maxComp * 0.1f;
-        glm::vec3 color = m_State.areaLightEmission / glm::max(maxComp, 0.001f);
-
-        auto light = std::make_unique<PointLight>(centroid, 100.0f, color, intensity);
-        m_Result.lights.push_back(std::move(light));
-    }
+    if (m_State.hasAreaLight) AddAreaLight(mesh);
 
     EmitMesh(std::move(mesh));
 }
@@ -1240,27 +1222,80 @@ void PbrtParser::BuildPlyMesh(const ParamMap& params) {
     mesh.indices  = std::move(indices);
     mesh.material = m_State.hasMaterial ? m_State.material : Material{};
 
-    // ── Area light emission (same logic as BuildTriangleMesh) ────────────────
-    if (m_State.hasAreaLight) {
-        mesh.material.SetEmissiveFactor(m_State.areaLightEmission);
-        mesh.material.SetAreaLight(true);
-
-        glm::vec3 centroid(0.0f);
-        for (const auto& v : mesh.vertices) centroid += v.position;
-        if (!mesh.vertices.empty())
-            centroid /= static_cast<float>(mesh.vertices.size());
-
-        float maxComp = glm::max(m_State.areaLightEmission.r,
-                                 glm::max(m_State.areaLightEmission.g,
-                                          m_State.areaLightEmission.b));
-        float intensity = maxComp * 0.1f;
-        glm::vec3 color = m_State.areaLightEmission / glm::max(maxComp, 0.001f);
-
-        auto light = std::make_unique<PointLight>(centroid, 100.0f, color, intensity);
-        m_Result.lights.push_back(std::move(light));
-    }
+    if (m_State.hasAreaLight) AddAreaLight(mesh);
 
     EmitMesh(std::move(mesh));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Area lights
+// ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// Soft shadows only need the light's approximate shape: a rectangle if the mesh is flat, or else a sphere
+void SetAreaLightShape(Light& light, const PbrtMesh& mesh, const glm::vec3& centroid) {
+    const auto position = [&mesh](size_t index) { return mesh.vertices[mesh.indices[index]].position; };
+    glm::vec3 normal(0.0f);
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        normal += glm::cross(position(i + 1) - position(i), position(i + 2) - position(i));
+    }
+    float meanSquare = 0.0f;
+    for (const auto& v : mesh.vertices) meanSquare += glm::dot(v.position - centroid, v.position - centroid);
+    const float radius = std::sqrt(meanSquare / static_cast<float>(mesh.vertices.size()));
+
+    bool isFlat = glm::length(normal) > 1e-12f;
+    if (isFlat) {
+        normal = glm::normalize(normal);
+        for (const auto& v : mesh.vertices) {
+            isFlat = isFlat && std::abs(glm::dot(v.position - centroid, normal)) <= 1e-3f * radius;
+        }
+    }
+    if (!isFlat) {
+        light.SetSize(radius);
+        return;
+    }
+
+    // The smallest rectangle around the mesh has a side along one of its edges
+    constexpr size_t MAX_EDGES = 300;
+    float smallestArea = std::numeric_limits<float>::max();
+    for (size_t i = 0; i + 2 < mesh.indices.size() && i < MAX_EDGES; ++i) {
+        const glm::vec3 edge = position(i % 3 == 2 ? i - 2 : i + 1) - position(i);
+        if (glm::length(edge) <= 1e-6f * radius) continue;
+        const glm::vec3 u = glm::normalize(edge);
+        const glm::vec3 v = glm::cross(normal, u);
+        glm::vec2 low(std::numeric_limits<float>::max());
+        glm::vec2 high(std::numeric_limits<float>::lowest());
+        for (const auto& vertex : mesh.vertices) {
+            const glm::vec2 p(glm::dot(vertex.position - centroid, u), glm::dot(vertex.position - centroid, v));
+            low = glm::min(low, p);
+            high = glm::max(high, p);
+        }
+        const glm::vec2 half = (high - low) * 0.5f;
+        if (half.x * half.y < smallestArea) {
+            smallestArea = half.x * half.y;
+            light.SetRectangle(u * half.x, v * half.y);
+        }
+    }
+}
+
+} // namespace
+
+// The mesh glows, and a point light in its center lights the scene
+void PbrtParser::AddAreaLight(PbrtMesh& mesh) {
+    const glm::vec3& emission = m_State.areaLightEmission;
+    mesh.material.SetEmissiveFactor(emission);
+    mesh.material.SetAreaLight(true);
+    if (mesh.vertices.empty()) return;
+
+    glm::vec3 centroid(0.0f);
+    for (const auto& v : mesh.vertices) centroid += v.position;
+    centroid /= static_cast<float>(mesh.vertices.size());
+
+    const float maxComp = glm::max(emission.r, glm::max(emission.g, emission.b));
+    auto light = std::make_unique<PointLight>(centroid, 100.0f, emission / glm::max(maxComp, 0.001f), maxComp * 0.1f);
+    SetAreaLightShape(*light, mesh, centroid);
+    m_Result.lights.push_back(std::move(light));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

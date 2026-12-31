@@ -18,6 +18,8 @@
 #include "metagfx/scene/Model.h"
 #include "metagfx/scene/Scene.h"
 
+#include <iterator>
+#include <algorithm>
 #include <cfloat>
 #include <imgui.h>
 #include <string>
@@ -245,11 +247,28 @@ void Application::DrawShadowControls() {
         if (m_TraceShadows && m_ShadowDebugMode == 3) m_ShadowDebugMode = 0;  // There are no tiles
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Ray Traced: one ray per pixel to every light, point lights included.\n"
+        ImGui::SetTooltip("Ray Traced: rays from every pixel to every light, point lights included.\n"
                           "Glass and the meshes of lights cast no shadows.\n"
                           "The model is drawn at full detail.");
     }
     if (!m_TraceShadowsStatus.empty()) ImGui::TextDisabled("%s", m_TraceShadowsStatus.c_str());
+    if (m_TraceShadows) {
+        static constexpr int RAYS[] = { 0, 1, 4, 16 };
+        int option = static_cast<int>(std::find(std::begin(RAYS), std::end(RAYS), m_ShadowRays) - std::begin(RAYS));
+        if (ImGui::Combo("Edges", &option, "Hard\0Soft, 1 ray per light\0Soft, 4 rays per light\0Soft, 16 rays per light\0")) {
+            m_ShadowRays = RAYS[option];
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Soft edges depend on the size of each light. Few rays look grainy.");
+        }
+        const auto& all = m_Scene->GetLights();
+        const auto softLights = std::count_if(all.begin(), all.end(), [](const auto& light) {
+            return light->GetCastsShadows() && (light->IsRectangle() || light->GetSize() > 0.0f);
+        });
+        if (softLights * m_ShadowRays >= 16) {
+            ImGui::TextDisabled("Slow: up to %d rays per pixel", static_cast<int>(softLights) * m_ShadowRays);
+        }
+    }
     ImGui::SliderFloat("Shadow Bias", &m_ShadowBias, 0.0f, 0.01f, "%.4f");
 
     if (m_TraceShadows) {
@@ -278,6 +297,22 @@ void Application::DrawShadowControls() {
         } else {
             ImGui::TextDisabled("light %u", i);
         }
+        if (!m_TraceShadows || m_ShadowRays == 0 || !casts) continue;
+
+        ImGui::Indent();
+        ImGui::SetNextItemWidth(120.0f);
+        if (light.IsRectangle()) {
+            ImGui::TextDisabled("Rectangle, %.2f x %.2f", 2.0f * glm::length(light.GetHalfU()), 2.0f * glm::length(light.GetHalfV()));
+        } else {
+            const bool directional = light.GetType() == LightType::Directional;
+            const std::string sizeLabel = std::string(directional ? "Angle" : "Radius") + "##size" + std::to_string(i);
+            float size = light.GetSize();
+            if (ImGui::SliderFloat(sizeLabel.c_str(), &size, 0.0f, directional ? 10.0f : 0.2f * m_ShadowBounds.radius,
+                                   directional ? "%.2f deg" : "%.3f", ImGuiSliderFlags_Logarithmic)) {
+                light.SetSize(size);
+            }
+        }
+        ImGui::Unindent();
     }
     if (!anyEligible) {
         ImGui::TextDisabled(m_TraceShadows ? "No lights in this scene" : "No directional or spot lights in this scene");

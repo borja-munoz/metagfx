@@ -58,6 +58,14 @@ struct LightData {
     vec4 spotAngles;         // x=innerAngle, y=outerAngle, z=attConst, w=attLinear
 };
 
+#ifdef TRACE_SHADOWS
+// All zero = a single point
+struct LightShape {
+    vec4 halfU;  // xyz = center to the edge of a rectangle, w = radius of a sphere, instead of a rectangle
+    vec4 halfV;  // xyz = center to the other edge
+};
+#endif
+
 // Light buffer (binding = 3)
 // Vulkan/Metal: Uniform buffer with std140 layout
 // WebGPU: Storage buffer with std430 layout (handled by buffer type in C++)
@@ -68,6 +76,9 @@ layout(binding = 3, std140) uniform LightBuffer {
     uint padding2;
     uint padding3;
     LightData lights[16];
+#ifdef TRACE_SHADOWS
+    LightShape shapes[16];
+#endif
 } lightBuffer;
 
 // Uniform buffer for camera position, material flags, exposure, and IBL toggle
@@ -82,6 +93,7 @@ layout(binding = 14) uniform PushConstants {
     uint enableShadows;  // 0 = disabled, 1 = enabled
 #ifdef TRACE_SHADOWS
     uint tracedLights;  // One bit per light whose shadows are traced. The others use their atlas tile, if any.
+    uint shadowRays;  // Per light with a size, 0 = one to its center
 #endif
     vec4 ambientLight;  // rgb = flat ambient, used when IBL is off
     vec4 clipPlane;  // Reflection pass: discard where dot(plane, position) < 0 (all zero = off)
@@ -437,7 +449,7 @@ void main() {
         }
 #ifdef TRACE_SHADOWS
         if ((pushConstants.tracedLights & (1u << i)) != 0u) {
-            lightShadow = traceLightShadow(lightBuffer.lights[i], fragPosition, N, fragNormal);
+            lightShadow = traceLightShadow(i, fragPosition, N, fragNormal);
             darkestShadow = min(darkestShadow, lightShadow);
         }
 #endif

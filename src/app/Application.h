@@ -139,7 +139,7 @@ private:
         uint32 shadowDebugMode = 0;
         uint32 enableShadows = 0;
         uint32 tracedLights = 0;  // One bit per light, only read with ray-traced shadows
-        float padding = 0.0f;
+        uint32 shadowRays = 0;  // The same. Per light, 0 = hard shadows
         glm::vec4 ambientLight{ 0.0f };  // rgb, used when IBL is off
         glm::vec4 clipPlane{ 0.0f };  // All zero = no clipping
     };
@@ -311,6 +311,7 @@ private:
     bool m_TraceBindingsChanged = false;
     TracedPipelines m_TracedPipelines[2];  // [uses hardware], created on first use
     bool m_ShadowsUseHardware = false;
+    int m_ShadowRays = 4;  // Per light with a size, 0 = hard shadows
 
     // Without the meshes that do not block light. Null if there are none, or no others: m_RayTracingScene is used then.
     std::unique_ptr<RayTracingScene> m_ShadowScene;

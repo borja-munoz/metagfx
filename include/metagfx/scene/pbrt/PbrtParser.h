@@ -154,6 +154,7 @@ private:
     void BuildTriangleMesh(const ParamMap& params);
     void BuildLoopSubdiv(const ParamMap& params);
     void BuildPlyMesh(const ParamMap& params);
+    void AddAreaLight(PbrtMesh& mesh);
     void BuildSphere(const ParamMap& params);
     void BuildDisk(const ParamMap& params);
 
