@@ -30,7 +30,7 @@ The Light System provides dynamic lighting for MetaGFX with support for directio
 - ✅ **Distance Attenuation**: Quadratic falloff for point and spot lights
 - ✅ **Spot Light Cones**: Smooth angular falloff with inner/outer angles
 - ✅ **Scene Management**: Scene class manages up to 16 lights
-- ✅ **GPU Descriptor**: Binding 3 for 1040-byte light buffer
+- ✅ **GPU Descriptor**: Binding 3 for 1552-byte light buffer
 
 ### Design Philosophy
 
@@ -574,7 +574,7 @@ m_Scene->AddLight(std::move(blueLight));
   - Total for 16 lights: ~1.3 KB
 
 - **GPU**:
-  - Light buffer: 1040 bytes (static allocation)
+  - Light buffer: 1552 bytes (static allocation)
   - Descriptor overhead: ~16 bytes
 
 ## Troubleshooting

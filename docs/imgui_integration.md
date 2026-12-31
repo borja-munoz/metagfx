@@ -448,18 +448,16 @@ Parameters from ImGui (like `m_Exposure`) are passed to shaders via push constan
 
 **Application.cpp**:
 ```cpp
-float exposure = m_Exposure;  // Value from ImGui slider
-vkCmd->PushConstants(pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT,
-                     20, sizeof(float), &exposure);
+modelPushConst.exposure = m_Exposure;  // Value from ImGui slider
+m_ModelPushConstantBuffer[m_CurrentFrame]->CopyData(&modelPushConst, sizeof(modelPushConst));
 ```
 
-**Shader** ([model.frag:38-43](../src/app/model.frag#L38-L43)):
+**Shader** ([model.frag](../src/app/model.frag)):
 ```glsl
-layout(push_constant) uniform PushConstants {
-    vec4 cameraPosition;
-    uint materialFlags;
+layout(binding = 14) uniform PushConstants {
+    // ...
     float exposure;  // Controlled by ImGui
-    uint padding[2];
+    // ...
 } pushConstants;
 
 // Later in shader:

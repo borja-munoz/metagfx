@@ -17,6 +17,8 @@ A scene mirror takes priority. Both are controlled in the **Mirrors** section of
 
 Resources are created the first time a mirror is active, so other scenes pay nothing. The targets are recreated when the swap chain size changes.
 
+The reflection pass only draws the area that the mirror looks up: `GetReflectionArea()` projects the mirror's vertices and sets the scissor around them. This matters with [ray-traced shadows](ray_tracing.md#ray-traced-shadows), where every pixel drawn costs rays. The pass does not draw depth first, because the depth shader cannot leave out what is behind the mirror.
+
 ## Reflection math
 
 For a plane with unit normal `n` and offset `d` (points on it satisfy `dot(n, p) + d = 0`), `ReflectionMatrix()` returns the reflection `p - 2 (dot(n, p) + d) n`. The reflection pass uses `view * reflection` with the main projection, and the reflected camera position for specular terms.

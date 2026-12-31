@@ -170,60 +170,9 @@ void VulkanDescriptorSet::UpdateSets(const std::vector<DescriptorBinding>& bindi
 
 ### Push Constants
 
-Push constants provide fast per-frame parameter updates without descriptor set changes:
+The settings of a frame (camera position, exposure, IBL, shadows) are in a uniform buffer at binding 14, since WebGPU has no push constants. See [PBR Rendering](pbr_rendering.md#push-constants) for its contents.
 
-**Structure** (`src/app/model.frag:50-56`):
-
-```glsl
-layout(push_constant) uniform PushConstants {
-    vec4 cameraPosition;   // 16 bytes (offset 0)  - Camera world position (xyz) + padding
-    uint materialFlags;    // 4 bytes  (offset 16) - Texture presence flags
-    float exposure;        // 4 bytes  (offset 20) - HDR exposure adjustment
-    uint enableIBL;        // 4 bytes  (offset 24) - Image-Based Lighting toggle
-    float iblIntensity;    // 4 bytes  (offset 28) - IBL contribution multiplier
-} pushConstants;           // Total: 32 bytes
-```
-
-**Pipeline Layout** (`src/rhi/vulkan/VulkanPipeline.cpp:117-120`):
-
-```cpp
-VkPushConstantRange pushConstantRange{};
-pushConstantRange.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-pushConstantRange.offset = 0;
-pushConstantRange.size = 32;  // Full 32-byte structure
-```
-
-**Render Loop Usage** (`src/app/Application.cpp:1006-1116`):
-
-```cpp
-// Push camera position (offset 0, 16 bytes)
-glm::vec4 cameraPos(m_Camera->GetPosition(), 1.0f);
-vkCmd->PushConstants(vkPipeline->GetLayout(),
-                    VK_SHADER_STAGE_FRAGMENT_BIT,
-                    0, sizeof(glm::vec4), &cameraPos);
-
-// Push material flags (offset 16, 4 bytes)
-uint32_t flags = material->GetTextureFlags();
-vkCmd->PushConstants(vkPipeline->GetLayout(),
-                    VK_SHADER_STAGE_FRAGMENT_BIT,
-                    16, sizeof(uint32_t), &flags);
-
-// Push exposure (offset 20, 4 bytes)
-vkCmd->PushConstants(vkPipeline->GetLayout(),
-                    VK_SHADER_STAGE_FRAGMENT_BIT,
-                    20, sizeof(float), &m_Exposure);
-
-// Push IBL enable flag (offset 24, 4 bytes)
-uint32_t enableIBL = m_EnableIBL ? 1u : 0u;
-vkCmd->PushConstants(vkPipeline->GetLayout(),
-                    VK_SHADER_STAGE_FRAGMENT_BIT,
-                    24, sizeof(uint32_t), &enableIBL);
-
-// Push IBL intensity (offset 28, 4 bytes)
-vkCmd->PushConstants(vkPipeline->GetLayout(),
-                    VK_SHADER_STAGE_FRAGMENT_BIT,
-                    28, sizeof(float), &m_IBLIntensity);
-```
+What changes per mesh is in the material buffer, including `textureFlags`, which tells the shader which textures the material has.
 
 **Material Flags** (Bit Field):
 - Bit 0 (0x01): HasAlbedoMap
@@ -233,12 +182,6 @@ vkCmd->PushConstants(vkPipeline->GetLayout(),
 - Bit 4 (0x10): HasMetallicRoughnessMap
 - Bit 5 (0x20): HasAOMap
 - Bit 6 (0x40): HasEmissiveMap
-
-**Why Push Constants?**:
-- **Performance**: Updated once per frame (camera, exposure, IBL) or per mesh (material flags)
-- **Efficiency**: Stored directly in command buffer, extremely fast GPU access
-- **No Descriptor Updates**: Avoids expensive descriptor set rebinds
-- **Small Size**: 32 bytes fits well within Vulkan's 128-byte guaranteed minimum
 
 ---
 
@@ -382,7 +325,7 @@ void main() {
 
     // Add emissive contribution
     vec3 emissive = vec3(0.0);
-    if ((pushConstants.materialFlags & (1u << 6)) != 0u) {  // HasEmissiveMap
+    if ((material.textureFlags & (1u << 6)) != 0u) {  // HasEmissiveMap
         emissive = texture(emissiveSampler, fragTexCoord).rgb * material.emissiveFactor;
     } else {
         emissive = material.emissiveFactor;

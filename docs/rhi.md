@@ -176,7 +176,7 @@ cmd->BuildAccelerationStructure(mesh);  // Outside BeginRendering/EndRendering
 cmd->BuildAccelerationStructure(scene, instances);
 ```
 
-Compute shaders receive the top level through `DescriptorType::AccelerationStructure`. `UpdateAccelerationStructure()` changes a structure in place after its vertices or instances moved. The tests cover it, but the application does not use it yet.
+Compute and fragment shaders receive the top level through `DescriptorType::AccelerationStructure`. `UpdateAccelerationStructure()` changes a structure in place after its vertices or instances moved. The tests cover it, but the application does not use it yet.
 
 How the fields map to each API. Only Metal is implemented; the Vulkan column was checked against its headers:
 

@@ -101,14 +101,15 @@ The [RHI document](rhi.md#ray-tracing) describes acceleration structures.
 
 `model.frag` traces the rays while it lights each pixel. It is compiled three times: with shadow maps, and with rays on each path. `src/app/compile_model_shader.sh` creates all of them.
 
-- **Depth first**: the model's depth is drawn before its colors, so hidden surfaces trace no rays. The mirror image leaves this out, and is cut to the area of the mirror instead.
+- **Depth first**: the model's depth is drawn before its colors, so hidden surfaces trace no rays. This uses a pipeline with `PipelineDesc::colorWriteEnable` off. Both passes must calculate exactly the same depth, so `model.vert` declares `gl_Position` as `invariant`, which Metal needs MSL 2.1 for. The mirror image leaves this out, and is cut to the area of the mirror instead.
+- **Settings**: `tracedLights` in the shader's settings has one bit per light. Lights without theirs keep using shadow maps. `splitX` is where the rays start in the side by side view.
 - **Start and end**: rays start with the same offset as shadow map lookups, controlled by **Shadow Bias**, and end that far before the light.
 - **Saved rays**: surfaces that face away from the light, or are outside a spot light's cone, trace none.
 - **Full detail**: the model is always drawn at LOD 0. A simplified surface would be shadowed by the detailed one that the rays hit.
 
 ### What casts shadows
 
-Glass does not: PBRT `dielectric` materials, and imported ones with an opacity below 1. Neither do the meshes of PBRT area lights, since the light is inside them. If a model has any of these meshes, the shadow rays get a scene of their own without them. Its memory is shown under **Ray Queries**. A model with nothing but such meshes still casts shadows, because a scene cannot be empty.
+Glass does not: PBRT `dielectric` materials, and imported ones that let light through or have an opacity below 1 (in glTF, only if the material asks for blending). `Material::BlocksLight()` decides. Neither do the meshes of PBRT area lights, since the light is inside them. If a model has any of these meshes, the shadow rays get a scene of their own without them. Its memory is shown under **Ray Queries**. A model with nothing but such meshes still casts shadows, because a scene cannot be empty.
 
 ### Soft edges
 
@@ -120,7 +121,7 @@ Every light has a size, and rays go to random points of it:
 | Point, spot | A radius |
 | Area | The rectangle around its mesh, or a sphere if the mesh is not flat |
 
-PBRT distant, point and spot lights have no size, so their shadows are hard until one is set in the UI. **Edges** selects 1, 4 or 16 rays per light, or hard edges for all of them. Each pixel shifts the same even pattern by its own random amount, which stays the same from frame to frame. There is no filter, so few rays look grainy.
+PBRT distant, point and spot lights have no size, so their shadows are hard until one is set in the UI. **Edges** selects 1, 4 or 16 rays per light, or hard edges for all of them. Each pixel shifts the same even pattern (R2) by its own random amount (PCG2D), which stays the same from frame to frame. There is no filter, so few rays look grainy.
 
 ### Comparing both methods
 

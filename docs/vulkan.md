@@ -8,13 +8,14 @@ Complete Vulkan backend for the RHI.
 
 The swap chain uses double-buffering with:
 - **Image available semaphore**: Signals when image is ready to render
-- **Render finished semaphore**: Signals when rendering is complete
+- **Render finished semaphore**: Signals when rendering is complete. There is one per swap chain image, not per frame: presenting may use it until that image is acquired again
 - **In-flight fence**: Prevents CPU from getting too far ahead
 
 ### Memory Management
 
 - Buffers use simple memory allocation (one allocation per buffer)
 - Memory type selection based on usage flags
+- CPU-visible memory is always coherent, so writes need no flush
 - For production, consider using VMA (Vulkan Memory Allocator)
 
 ### Render Pass
@@ -26,6 +27,7 @@ MetaGFX currently uses the **legacy Vulkan render pass API** (`vkCmdBeginRenderP
 - Simple single-subpass configuration with one color attachment
 - Clear on load (`VK_ATTACHMENT_LOAD_OP_CLEAR`), store on finish (`VK_ATTACHMENT_STORE_OP_STORE`)
 - Render pass and framebuffer are destroyed in the command buffer destructor
+- Image barriers before the render pass wait for earlier uses of the attachments and change their layout from `UNDEFINED`, which discards the old contents. The render pass then starts in the attachment layout. Its own transition would not wait for the previous frame without a subpass dependency
 
 **Design Rationale:**
 The abstract RHI uses forward-thinking API names (`BeginRendering()` / `EndRendering()`) that mirror Vulkan 1.3's dynamic rendering, but the Vulkan backend implements this using traditional render passes for maximum compatibility. This approach:
@@ -76,6 +78,12 @@ m_ModelPushConstantBuffer[m_CurrentFrame]->CopyData(&modelPushConst, sizeof(Mode
 ```
 
 **Rule of thumb**: Any uniform buffer that contains per-frame mutable data and is referenced by a per-frame descriptor set must be double-buffered.
+
+### Validation
+
+`METAGFX_VALIDATION=1` turns on the validation layers, synchronization checks included. Errors are logged and counted, and the tests fail if there are any. MoltenVK can hide synchronization mistakes that Lavapipe reports. See [testing.md](testing.md#vulkan-validation).
+
+Optional device features must be enabled when the device is created. `samplerAnisotropy` is, if the GPU supports it.
 
 ### Compute
 

@@ -109,7 +109,9 @@ MetaGFX uses Vulkan's standard synchronization primitives:
 **Per-Frame Resources**:
 - `VkFence m_InFlightFences[MAX_FRAMES_IN_FLIGHT]` - CPU-GPU synchronization
 - `VkSemaphore m_ImageAvailableSemaphores[MAX_FRAMES_IN_FLIGHT]` - GPU-GPU sync
-- `VkSemaphore m_RenderFinishedSemaphores[MAX_FRAMES_IN_FLIGHT]` - GPU-GPU sync
+
+**Per swap chain image**:
+- `std::vector<VkSemaphore> m_RenderFinishedSemaphores` - GPU-GPU sync, indexed by `m_CurrentImageIndex`. Presenting may still use the semaphore after the frame's fence is signaled, so one per frame could be used again too early
 
 **Frame Flow** ([VulkanSwapChain.cpp:195-234](../src/rhi/vulkan/VulkanSwapChain.cpp#L195-L234)):
 
