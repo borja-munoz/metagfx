@@ -33,7 +33,7 @@ struct ShadowUniforms {
     glm::vec4 atlasRect[4];   // xy = offset, zw = size, in atlas UVs
     glm::ivec4 lightIndex;    // Light drawn in each tile, -1 = unused
     float bias;               // World-space distance
-    int32 debugTile;          // Tile shown by the debug modes, -1 = all
+    int32 debugTile;          // Tile shown by the debug modes, or light with ray-traced shadows, -1 = all
     float padding[2];
 };
 static_assert(sizeof(ShadowUniforms) == 352, "Must match ShadowUBO in model.frag");

@@ -319,7 +319,7 @@ pops back to the parent file transparently.
 | `LightSource "point"` | Add `PointLight` to result |
 | `LightSource "spot"` | Add `SpotLight` to result |
 | `LightSource "infinite"` | Record environment map path for IBL setup |
-| `AreaLightSource "diffuse"` | Extract emission colour, used for emissive meshes |
+| `AreaLightSource "diffuse"` | The following shapes glow, and each adds an `AreaLight` to result |
 | `ReverseOrientation` | Flip normal winding in state |
 | `ObjectBegin "name"` | Begin object definition (push state, buffer meshes) |
 | `ObjectEnd` | End object definition (store buffered meshes by name) |
@@ -414,7 +414,7 @@ texture is stored as-is (the scale factor is ignored as an approximation).
 | `coateddiffuse` | `rgb reflectance` or texture | `float roughness` | 0.0 | Diffuse with glossy coat |
 | `conductor` | Spectral F0 from `spectrum eta/k` | `float roughness` (≥ 0.02) | 1.0 | Metallic |
 | `coatedconductor` | Same as conductor | Same | 1.0 | Conductor with dielectric coat |
-| `dielectric` | White | `float roughness` | 0.0 | Glass / transparent |
+| `dielectric` | White | `float roughness` | 0.0 | Drawn opaque, but marked transmissive: it casts no ray-traced shadows |
 | `mirror` | White | 0.0 | 1.0 | Perfect reflector |
 | `mix` | Linear blend of `mat1`/`mat2` by `amount` | Blended | Blended | Both materials looked up in `m_NamedMaterials` |
 | `measured` | White-grey (0.9) | 0.3 | 0.0 | Proprietary BSDF approximated as coateddiffuse |
@@ -501,7 +501,18 @@ in the real-time rasteriser.
 | `distant` | `DirectionalLight` | `from`, `to` → direction; `L` → colour; `scale` → intensity |
 | `point` | `PointLight` | `from` → position; `I` → colour; `scale` → intensity |
 | `spot` | `SpotLight` | `from`, `to` → position/direction; `I` → colour; `coneangle` / `conedeltaangle` → outer/inner angle |
+| `AreaLightSource "diffuse"` | `AreaLight` | `L` × `scale` → radiance; `twosided`; position, normal and size from the shape |
 | `infinite` | Environment map | `string mapname` → HDR env map path stored in `PbrtParseResult::envMapPath` |
+
+#### `AreaLightSource "diffuse"`
+
+`MakeAreaLight()` in `PbrtParser.cpp` turns the glowing mesh into one light at the average of its vertices:
+
+- **Flat meshes** (all vertices within 0.1% of the mesh's radius from one plane) get their surface, a normal, and the smallest rectangle around them, found by trying the directions of the first 300 edges. The vertex normals decide which side shines.
+- **Other meshes** become a sphere that shines in all directions, with a quarter of their surface.
+- **Colour temperature**: a single `L` above 100 is a temperature in Kelvin. Its colour is converted to linear and scaled to a luminance of 1, as in PBRT, so `scale` is the brightness.
+
+The mesh gets the emission as its emissive factor, and `Material::SetAreaLight()`, so that it does not block its own light in [ray-traced shadows](ray_tracing.md#what-casts-shadows). See [Area Lights](light_system.md#area-lights) for the brightness formula.
 
 #### `LightSource "infinite"` — environment map
 

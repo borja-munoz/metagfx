@@ -133,7 +133,7 @@ bool RayTracingView::SetTransforms(const RayTracingScene& scene, const std::vect
                                              "Ray tracing normal matrices", &m_NormalMatrices } })) {
         return false;
     }
-    m_SceneBindings = scene.GetBindings();
+    m_SceneBindings = scene.GetBindings(ShaderStage::Compute, 0);
     if (m_Width > 0) CreateDescriptorSets();
     return true;
 }

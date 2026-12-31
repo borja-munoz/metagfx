@@ -5,6 +5,8 @@
 #include "metagfx/core/Logger.h"
 #include "metagfx/core/Platform.h"
 #include "metagfx/rhi/Types.h"
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <string>
 
@@ -14,8 +16,14 @@ namespace {
 const char* CONFIG_FILE = "metagfx.cfg";
 
 metagfx::rhi::GraphicsAPI LoadBackendPreference() {
-    // Default to Vulkan
+    // Default to Vulkan, if it is part of the build
+#if defined(METAGFX_USE_VULKAN)
     metagfx::rhi::GraphicsAPI api = metagfx::rhi::GraphicsAPI::Vulkan;
+#elif defined(METAGFX_USE_METAL)
+    metagfx::rhi::GraphicsAPI api = metagfx::rhi::GraphicsAPI::Metal;
+#else
+    metagfx::rhi::GraphicsAPI api = metagfx::rhi::GraphicsAPI::WebGPU;
+#endif
 
     std::ifstream file(CONFIG_FILE);
     if (file.is_open()) {
@@ -42,14 +50,66 @@ metagfx::rhi::GraphicsAPI LoadBackendPreference() {
     return api;
 }
 
+const char* USAGE =
+    "Usage: MetaGFX [options]\n"
+    "  --backend vulkan|metal|webgpu   Instead of the one used last\n"
+    "  --scene <file>                  Model or PBRT scene to show first\n"
+    "  --size <width>x<height>         Of the window\n"
+    "  --shadows maps|traced|both      both: side by side\n"
+    "  --rays 0|1|4|16                 Traced shadow rays per light, 0 = hard edges\n"
+    "  --screenshot <file.png>         Saves an image without the UI and exits\n";
+
+// Returns false if there is something wrong with them
+bool ParseArguments(int argc, char* argv[], metagfx::ApplicationConfig& config) {
+    using metagfx::rhi::GraphicsAPI;
+    using Shadows = metagfx::ApplicationConfig::Shadows;
+
+    for (int i = 1; i < argc; ++i) {
+        const std::string option = argv[i];
+        if (i + 1 == argc) return false;  // All of them need a value
+        const std::string value = argv[++i];
+
+        if (option == "--backend") {
+            if (value == "vulkan") config.graphicsAPI = GraphicsAPI::Vulkan;
+            else if (value == "metal") config.graphicsAPI = GraphicsAPI::Metal;
+            else if (value == "webgpu") config.graphicsAPI = GraphicsAPI::WebGPU;
+            else return false;
+        } else if (option == "--scene") {
+            config.scene = value;
+        } else if (option == "--size") {
+            unsigned width = 0, height = 0;
+            if (std::sscanf(value.c_str(), "%ux%u", &width, &height) != 2 || width == 0 || height == 0) return false;
+            config.width = width;
+            config.height = height;
+        } else if (option == "--shadows") {
+            if (value == "maps") config.shadows = Shadows::Maps;
+            else if (value == "traced") config.shadows = Shadows::Traced;
+            else if (value == "both") config.shadows = Shadows::Both;
+            else return false;
+        } else if (option == "--rays") {
+            if (value != "0" && value != "1" && value != "4" && value != "16") return false;
+            config.shadowRays = std::atoi(value.c_str());
+        } else if (option == "--screenshot") {
+            config.screenshot = value;
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // anonymous namespace
 
 int main(int argc, char* argv[]) {
-    (void)argc;
-    (void)argv;
-
     // Initialize logger
     metagfx::Logger::Init();
+
+    metagfx::ApplicationConfig config;
+    config.graphicsAPI = LoadBackendPreference();
+    if (!ParseArguments(argc, argv, config)) {
+        std::fputs(USAGE, stderr);
+        return 2;
+    }
 
     METAGFX_INFO << "===========================================";
     METAGFX_INFO << "  MetaGFX - A backend-agnostic physically-based renderer";
@@ -57,20 +117,14 @@ int main(int argc, char* argv[]) {
     METAGFX_INFO << "  Platform: " << metagfx::PlatformUtils::GetPlatformName();
     METAGFX_INFO << "===========================================";
 
-    // Create and run application
+    int exitCode = 0;
     {
-        metagfx::ApplicationConfig config;
-        config.title = "MetaGFX";
-        config.width = 1280;
-        config.height = 720;
-        config.vsync = true;
-        config.graphicsAPI = LoadBackendPreference();
-
         metagfx::Application app(config);
         app.Run();
+        exitCode = app.GetExitCode();
     }
 
     METAGFX_INFO << "Application terminated successfully";
 
-    return 0;
+    return exitCode;
 }

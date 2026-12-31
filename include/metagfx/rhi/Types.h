@@ -367,6 +367,7 @@ struct PipelineDesc {
     DepthStencilState depthStencil;
     std::vector<ColorAttachmentState> colorAttachments;
     bool depthOnly = false;  // Pipeline is used in passes without color attachments (e.g. shadow maps)
+    bool colorWriteEnable = true;  // Off: draws only depth in a pass that has color attachments
     const char* debugName = nullptr;
     VertexInputState vertexInputState;
     Ref<class DescriptorSet> descriptorSetLayout = nullptr;  // Optional: for WebGPU explicit pipeline layout

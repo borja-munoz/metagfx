@@ -243,10 +243,11 @@ samplerDesc->release();
 
 ### 8. Ray Tracing
 
-`DeviceInfo::rayTracing` is `Hardware` if the GPU supports it and the system is macOS 12 or later, since ray queries need MSL 2.4. Other shaders still use MSL 2.0.
+`DeviceInfo::rayTracing` is `Hardware` if the GPU supports it and the system is macOS 12 or later, since ray queries need MSL 2.4. Other shaders use MSL 2.1, for invariant positions.
 
 - Each build gets its own encoder, so that Metal puts builds that depend on each other in order.
 - Acceleration structures are bound like buffers, with the same offset of 10.
+- Compute and fragment shaders can use them.
 - Binding the top level also calls `useResource` for the bottom levels, which Metal requires.
 - `CreateComputePipeline()` returns null if the shader does not compile.
 

@@ -25,14 +25,15 @@ class GraphicsDevice;
 // Creating and changing a scene waits for the GPU, so it must not be done while recording a frame.
 class RayTracingScene {
 public:
-    static constexpr uint32 BINDING_COUNT = 4;  // Reserved in every shader, starting at 0
+    static constexpr uint32 BINDING_COUNT = 4;  // Reserved in every shader, starting at TRACE_BINDING
 
     virtual ~RayTracingScene() = default;
 
     virtual rhi::RayTracingSupport GetPath() const = 0;
 
-    // For a descriptor set of a compute shader. New ones after moving the instances.
-    virtual std::vector<rhi::DescriptorBindingDesc> GetBindings() const = 0;
+    // For a descriptor set of a compute or fragment shader, starting at its TRACE_BINDING.
+    // New ones after moving the instances.
+    virtual std::vector<rhi::DescriptorBindingDesc> GetBindings(rhi::ShaderStage stage, uint32 firstBinding) const = 0;
 
     virtual uint64 GetMemory() const = 0;  // Bytes on the GPU
 };
@@ -47,7 +48,7 @@ public:
     bool SetInstances(const SceneBVH& bvh);
 
     rhi::RayTracingSupport GetPath() const override { return rhi::RayTracingSupport::Compute; }
-    std::vector<rhi::DescriptorBindingDesc> GetBindings() const override;
+    std::vector<rhi::DescriptorBindingDesc> GetBindings(rhi::ShaderStage stage, uint32 firstBinding) const override;
     uint64 GetMemory() const override;
 
 private:
@@ -83,7 +84,7 @@ public:
     bool SetTransforms(const std::vector<glm::mat4>& transforms);
 
     rhi::RayTracingSupport GetPath() const override { return rhi::RayTracingSupport::Hardware; }
-    std::vector<rhi::DescriptorBindingDesc> GetBindings() const override;
+    std::vector<rhi::DescriptorBindingDesc> GetBindings(rhi::ShaderStage stage, uint32 firstBinding) const override;
     uint64 GetMemory() const override;
 
 private:

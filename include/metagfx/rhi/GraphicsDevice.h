@@ -6,6 +6,8 @@
 #include "metagfx/core/Types.h"
 #include "metagfx/rhi/Types.h"
 
+#include <atomic>
+
 namespace metagfx {
 namespace rhi {
 
@@ -57,13 +59,20 @@ public:
     // Synchronization
     virtual void WaitIdle() = 0;
     
-    // Swap chain
+    // Swap chain. Null for a device without a window.
     virtual Ref<SwapChain> GetSwapChain() = 0;
-    
+
+    // Mistakes in the use of the API. WebGPU always checks for them. Vulkan does if the environment
+    // variable METAGFX_VALIDATION is 1 and the validation layers are installed.
+    uint32 GetValidationErrorCount() const { return m_ValidationErrors; }
+
 protected:
     GraphicsDevice() = default;
+
+    std::atomic<uint32> m_ValidationErrors{ 0 };
 };
 
+// Without a window, the device cannot present, and SubmitCommandBuffer() is the same as SubmitAndWait()
 Ref<GraphicsDevice> CreateGraphicsDevice(GraphicsAPI api, void* nativeWindowHandle);
 
 } // namespace rhi

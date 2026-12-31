@@ -83,17 +83,7 @@ When a material lacks a specific texture, bindings use appropriate default textu
 
 ### Push Constants
 
-The fragment shader receives material flags and rendering parameters via push constants:
-
-```cpp
-struct PushConstants {
-    glm::vec4 cameraPosition;  // xyz = camera position, w unused (16 bytes)
-    uint32 materialFlags;      // Bit 0: has albedo texture (4 bytes)
-    float exposure;            // HDR exposure value (4 bytes)
-    uint32 enableIBL;          // 0 = disabled, 1 = enabled (4 bytes)
-    float iblIntensity;        // IBL contribution multiplier (4 bytes)
-};  // Total: 32 bytes
-```
+The material buffer (binding 1) has the material flags, as `textureFlags`. Exposure, IBL and the other settings of a frame are in another uniform buffer, see [PBR Rendering](pbr_rendering.md#push-constants).
 
 **Material Flags**:
 - Bit 0: `HasAlbedoMap` - Set if material has albedo texture
@@ -134,7 +124,7 @@ Ref<rhi::Sampler> sampler = device->CreateSampler(samplerDesc);
 **Vulkan Implementation**:
 - Wraps `VkSampler` handle
 - Converts RHI enums to Vulkan types (`Filter` → `VkFilter`, `SamplerAddressMode` → `VkSamplerAddressMode`)
-- Supports anisotropic filtering
+- Supports anisotropic filtering, if the device feature `samplerAnisotropy` is available
 
 ### 2. VulkanTexture (`VulkanTexture.h/cpp`)
 
@@ -534,25 +524,13 @@ layout(binding = 4) uniform samplerCube prefilteredMap;
 layout(binding = 5) uniform sampler2D brdfLUT;
 ```
 
-**Push Constants**:
-
-```glsl
-layout(push_constant) uniform PushConstants {
-    vec4 cameraPosition;  // xyz = position, w unused
-    uint materialFlags;   // Bit 0: has albedo texture
-    float exposure;       // HDR exposure value
-    uint enableIBL;       // 0 = disabled, 1 = enabled
-    float iblIntensity;   // IBL contribution multiplier
-} pushConstants;
-```
-
 **Conditional Texture Sampling**:
 
 ```glsl
 void main() {
     // Sample texture or use scalar albedo
     vec3 objectColor;
-    if ((pushConstants.materialFlags & 1u) != 0u) {
+    if ((material.textureFlags & 1u) != 0u) {
         // Material has albedo texture - sample it
         objectColor = texture(albedoSampler, fragTexCoord).rgb;
     } else {
@@ -644,7 +622,7 @@ void main() {
 
     // Add emissive contribution
     vec3 emissive = vec3(0.0);
-    if ((pushConstants.materialFlags & (1u << 6)) != 0u) {  // HasEmissiveMap
+    if ((material.textureFlags & (1u << 6)) != 0u) {  // HasEmissiveMap
         emissive = texture(emissiveSampler, fragTexCoord).rgb * material.emissiveFactor;
     } else {
         emissive = material.emissiveFactor;

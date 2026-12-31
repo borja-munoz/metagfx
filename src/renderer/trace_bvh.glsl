@@ -27,10 +27,10 @@ struct BVHInstance {
     uint padding;
 };
 
-layout(std430, binding = 0) readonly buffer MeshNodes { BVHNode meshNodes[]; };
-layout(std430, binding = 1) readonly buffer MeshTriangles { BVHTriangle meshTriangles[]; };
-layout(std430, binding = 2) readonly buffer InstanceNodes { BVHNode instanceNodes[]; };
-layout(std430, binding = 3) readonly buffer Instances { BVHInstance instances[]; };
+layout(std430, binding = TRACE_BINDING + 0) readonly buffer MeshNodes { BVHNode meshNodes[]; };
+layout(std430, binding = TRACE_BINDING + 1) readonly buffer MeshTriangles { BVHTriangle meshTriangles[]; };
+layout(std430, binding = TRACE_BINDING + 2) readonly buffer InstanceNodes { BVHNode instanceNodes[]; };
+layout(std430, binding = TRACE_BINDING + 3) readonly buffer Instances { BVHInstance instances[]; };
 
 // One waiting sibling per level at most: BVH::MAX_DEPTH for the instances and as many for a mesh
 const int TRACE_STACK_SIZE = 64;
@@ -63,8 +63,15 @@ float traceEdge(vec2 a, vec2 b) {
     return ordered ? area : -area;
 }
 
+// Tests the bits, since compilers may assume that there are no infinities or NaNs
+bool traceIsFinite(vec3 v) {
+    return all(notEqual(floatBitsToUint(v) & uvec3(0x7F800000u), uvec3(0x7F800000u)));
+}
+
 bool traceBVH(Ray ray, bool anyHit, out Hit hit) {
     hit = Hit(ray.tMax, 0u, 0u, 0u, vec2(0.0), false);
+    // They would hit every box, and going through a whole model for one pixel can hang the GPU
+    if (!traceIsFinite(ray.origin) || !traceIsFinite(ray.direction)) return false;
     bool found = false;
     uint hitInstance = 0u;
 

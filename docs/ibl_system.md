@@ -174,20 +174,7 @@ ImGui::SliderFloat("IBL Intensity", &m_IBLIntensity, 0.0f, 2.0f);
 - `m_EnableIBL = false`
 - `m_IBLIntensity = 0.5f` (same as the sky ambient strength)
 
-These values are passed to the shader via push constants:
-
-```cpp
-// Push constants structure
-struct PushConstants {
-    vec4 cameraPosition;
-    uint materialFlags;
-    float exposure;
-    uint enableIBL;      // 0 = disabled, 1 = enabled
-    float iblIntensity;  // 0.0 to 2.0 range
-    // ... shadow settings ...
-    vec4 ambientLight;   // rgb = flat ambient, used when IBL is off
-};
-```
+The shader reads them as `enableIBL` and `iblIntensity`, from the [settings buffer](pbr_rendering.md#push-constants).
 
 ### Sky Ambient
 

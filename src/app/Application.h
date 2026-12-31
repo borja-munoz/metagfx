@@ -25,6 +25,7 @@
 #include <chrono>
 #include <string>
 #include <vector>
+#include <array>
 
 namespace metagfx {
 
@@ -48,6 +49,11 @@ struct ApplicationConfig {
     uint32 height = 720;
     bool vsync = true;
     rhi::GraphicsAPI graphicsAPI = rhi::GraphicsAPI::Vulkan;  // Default to Vulkan
+
+    std::string scene;  // Shown first, empty for the default one
+    enum class Shadows { Maps, Traced, Both } shadows = Shadows::Maps;
+    int shadowRays = 4;  // Per light with a size, 0 = hard shadows
+    std::string screenshot;  // PNG to save before exiting, empty for the usual interactive mode
 };
 
 class Application {
@@ -56,17 +62,28 @@ public:
     ~Application();
 
     void Run();
+
+    // 0 unless a screenshot was asked for and could not be saved, or caused validation errors
+    int GetExitCode() const { return m_ExitCode; }
     void Shutdown();
 
 private:
     void Init();
     void CreateTriangle();
     void CreateModelPipeline();
+    enum class ModelPass {
+        Color,            // Depth and color together
+        DepthOnly,        // The first of two passes over the same meshes
+        ColorAfterDepth,  // The second one, which only shades what is visible
+    };
+    Ref<rhi::Pipeline> MakeModelPipeline(const std::vector<uint8>& fragmentCode, const Ref<rhi::DescriptorSet>& layout,
+                                         ModelPass pass);
     void CreateSkyboxPipeline();
     void CreateShadowPipeline();
     void CreateSkyboxCube();
     void CreateTestLights();
     void CreateGroundPlane();
+    void CreateGroundPlaneDescriptorSets();
     void UpdateGroundPlanePosition();
     void LoadModel(const std::string& path);
     void LoadNextModel();
@@ -91,6 +108,8 @@ private:
     ApplicationConfig m_Config;
     SDL_Window* m_Window = nullptr;
     bool m_Running = false;
+    int m_ExitCode = 0;
+    uint32 m_FrameNumber = 0;
     
     // Graphics resources
     Ref<rhi::GraphicsDevice> m_Device;
@@ -123,13 +142,14 @@ private:
     // Settings for the model shader's PushConstants block (std140, 80 bytes)
     struct ModelPushConstants {
         glm::vec4 cameraPosition{ 0.0f, 0.0f, 0.0f, 1.0f };
-        uint32 materialFlags = 0;  // Unused, kept for alignment
+        float splitX = 0.0f;  // In pixels. Shadows are traced to the right of it, and use shadow maps to the left
         float exposure = 1.0f;
         uint32 enableIBL = 0;
         float iblIntensity = 1.0f;
         uint32 shadowDebugMode = 0;
         uint32 enableShadows = 0;
-        float padding[2] = { 0.0f, 0.0f };
+        uint32 tracedLights = 0;  // One bit per light, only read with ray-traced shadows
+        uint32 shadowRays = 0;  // The same. Per light, 0 = hard shadows
         glm::vec4 ambientLight{ 0.0f };  // rgb, used when IBL is off
         glm::vec4 clipPlane{ 0.0f };  // All zero = no clipping
     };
@@ -177,7 +197,7 @@ private:
     void BuildSkyboxDescriptorSets(Ref<rhi::DescriptorSet> (&outSets)[2],
                                    const Ref<rhi::Buffer> (&cameraBuffers)[2]);
     void DrawModelMeshes(Ref<rhi::CommandBuffer> cmd, const MeshDescriptorSets& sets,
-                         int instanceCount, size_t skipMesh);
+                         int instanceCount, size_t skipMesh, bool depthFirst);
     void DrawSkybox(Ref<rhi::CommandBuffer> cmd, const Ref<rhi::DescriptorSet>& descriptorSet);
 
     // PBRT scene environment (ApplicationEnvironment.cpp)
@@ -188,12 +208,30 @@ private:
     void RestoreCameraLens();
     void LoadPbrtEnvironment(const PbrtLoadResult& scene);
 
+    // Screenshot for the image tests (ApplicationScreenshot.cpp)
+    bool IsScreenshotFrame() const;
+    void PrepareScreenshot();
+    void CopyScreenshot(rhi::CommandBuffer& cmd);
+    void SaveScreenshot();
+    Ref<rhi::Texture> m_ScreenshotTexture;
+    Ref<rhi::Buffer> m_ScreenshotBuffer;
+
     // Shadows (ApplicationShadows.cpp)
+    void DrawShadowSplit();
+    int GetShadowRaysPerPixel() const;
     void CreateShadowBuffers();
     void ReleaseShadowResources();
     void RenderShadowPass(Ref<rhi::CommandBuffer> cmd);
     DirectionalLight* GetMainDirectionalLight() const;
+    struct TracedPipelines {
+        Ref<rhi::Pipeline> depth;  // Drawn first, so that hidden surfaces trace no rays
+        Ref<rhi::Pipeline> color;
+    };
     void OnShadowSceneLoaded();
+    void UpdateShadowMethod();
+    bool UsesTracedShadows() const { return !m_TraceBindings.empty(); }
+    const TracedPipelines& GetTracedPipelines() const;
+    const Ref<rhi::Pipeline>& GetModelPipeline() const;
     void DrawShadowControls();
 
     // Ray queries (ApplicationRayQuery.cpp)
@@ -206,10 +244,16 @@ private:
         uint32 textureFlags = 0;
         bool mirror = false;
     };
-    std::vector<SceneBVH::MeshView> GetMeshViews() const;
+    enum class TracedMeshes {
+        All,
+        LightBlockers,  // Without glass and area lights
+    };
+    std::vector<SceneBVH::MeshView> GetMeshViews(TracedMeshes traced = TracedMeshes::All) const;
     bool EnsureSceneBVH();
     bool HasHardwareRayTracing() const;
+    std::unique_ptr<RayTracingScene> CreateHardwareScene(TracedMeshes traced) const;
     RayTracingScene* EnsureRayTracingScene();
+    RayTracingScene* EnsureShadowScene();
     void ReleaseRayTracingScene();
     bool PrepareRayTracedView();
     void UpdateSceneBVHInstances();
@@ -234,6 +278,15 @@ private:
     void CreateMirrorPipeline();
     void UpdateMirrorPlacement();
     void EnsureMirrorResources();
+    struct MirrorSurface {
+        const Mesh* mesh;
+        glm::mat4 mvp;            // Main camera
+        glm::mat4 reflectionMVP;  // Lookup into the reflection texture
+    };
+    MirrorSurface GetMirrorSurface(const ActiveMirror& mirror, const UniformBufferObject& mainCamera) const;
+    rhi::Rect2D GetReflectionArea(const MirrorSurface& surface) const;
+    void DrawMainPass(Ref<rhi::CommandBuffer> cmd, const Ref<rhi::Texture>& target, const ActiveMirror& mirror,
+                      const UniformBufferObject& camera, bool showRayTracedView);
     void RenderReflectionPass(Ref<rhi::CommandBuffer> cmd, const ActiveMirror& mirror,
                               const UniformBufferObject& mainCamera);
     void DrawMirrorSurface(Ref<rhi::CommandBuffer> cmd, const ActiveMirror& mirror,
@@ -272,6 +325,22 @@ private:
     ShadowBounds m_ShadowBounds;
     int m_ShadowDebugMode = 0;  // 0 = off, 1 = shadow factor, 2 = normals, 3 = tile coordinates
     int m_ShadowDebugTile = -1;  // Atlas tile shown by the debug modes, -1 = all
+    int m_ShadowDebugLight = -1;  // The same for ray-traced shadows, -1 = all
+
+    // Ray-traced shadows. The model shader then has another version, with the scene in its descriptor sets.
+    bool m_TraceShadows = false;  // Method selected in the UI
+    std::string m_TraceShadowsStatus;
+    std::vector<rhi::DescriptorBindingDesc> m_TraceBindings;  // In the current descriptor sets, empty with shadow maps
+    bool m_TraceBindingsChanged = false;
+    TracedPipelines m_TracedPipelines[2];  // [uses hardware], created on first use
+    bool m_ShadowsUseHardware = false;
+    bool m_SplitShadows = false;  // Shadow maps on the left, traced on the right
+    float m_SplitPosition = 0.5f;  // Relative to the width of the window
+    int m_ShadowRays = 4;  // Per light with a size, 0 = hard shadows
+
+    // Without the meshes that do not block light. Null if there are none, or no others: m_RayTracingScene is used then.
+    std::unique_ptr<RayTracingScene> m_ShadowScene;
+    std::unique_ptr<SceneBVH> m_ShadowBVH;  // Only on the compute path
     bool m_ShowGroundPlane = true;  // Show/hide ground plane
     struct ViewSettings {
         bool groundPlane, skybox;
@@ -311,7 +380,11 @@ private:
     bool m_CompareRayTracing = false;  // At the start of the next frame, since it waits for the GPU
 
     // Model management
-    std::vector<std::string> m_AvailableModels;
+    struct ModelEntry {
+        std::string name;  // In the UI
+        std::string path;
+    };
+    std::vector<ModelEntry> m_AvailableModels;  // Sorted by name
     int m_CurrentModelIndex = 0;
     std::string m_PendingModelPath;  // Model to load at start of next frame
     bool m_HasPendingModel = false;

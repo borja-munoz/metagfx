@@ -9,6 +9,7 @@
 #include "metagfx/utils/TextureUtils.h"
 
 #include <assimp/Importer.hpp>
+#include <assimp/GltfMaterial.h>
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
 
@@ -216,6 +217,16 @@ static std::unique_ptr<Material> ProcessMaterial(rhi::GraphicsDevice* device,
             }
         }
     }
+
+    // glTF ignores opacity unless the material asks for blending
+    float opacity = 1.0f, transmission = 0.0f;
+    aiMat->Get(AI_MATKEY_OPACITY, opacity);
+    aiMat->Get(AI_MATKEY_TRANSMISSION_FACTOR, transmission);
+    aiString alphaMode;
+    if (aiMat->Get(AI_MATKEY_GLTF_ALPHAMODE, alphaMode) == AI_SUCCESS && std::string(alphaMode.C_Str()) != "BLEND") {
+        opacity = 1.0f;
+    }
+    material->SetTransmissive(opacity < 1.0f || transmission > 0.0f);
 
     // Extract emissive texture and factor (glTF/PBR)
     aiColor3D emissiveColor(0.0f, 0.0f, 0.0f);

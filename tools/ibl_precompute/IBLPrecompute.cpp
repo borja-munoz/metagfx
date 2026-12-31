@@ -6,8 +6,10 @@
 #include "metagfx/utils/TextureUtils.h"
 
 #include <glm/gtc/constants.hpp>
+#include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <cstring>
 
 namespace metagfx {
 namespace tools {

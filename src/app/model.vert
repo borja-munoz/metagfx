@@ -23,6 +23,9 @@ layout(location = 0) out vec3 fragPosition;
 layout(location = 1) out vec3 fragNormal;
 layout(location = 2) out vec2 fragTexCoord;
 
+// Depth drawn first must match exactly
+invariant gl_Position;
+
 void main() {
     // Reconstruct per-instance model matrix from 4 row inputs
     mat4 instanceModel = mat4(instanceRow0, instanceRow1, instanceRow2, instanceRow3);

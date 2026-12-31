@@ -19,18 +19,18 @@
 
 ## Overview
 
-The Light System provides dynamic lighting for MetaGFX with support for three fundamental light types: directional, point, and spot lights. The system uses forward rendering with up to 16 lights, implemented using a unified GPU buffer and Blinn-Phong shading.
+The Light System provides dynamic lighting for MetaGFX with support for directional, point, spot and area lights. The system uses forward rendering with up to 16 lights, implemented using a unified GPU buffer and Blinn-Phong shading.
 
 ### Key Features
 
-- ✅ **Three Light Types**: Directional, point, and spot lights
+- ✅ **Four Light Types**: Directional, point, spot, and area lights
 - ✅ **Forward Rendering**: Loop through all lights in fragment shader
 - ✅ **Unified Buffer**: Single GPU buffer with type flags (std140 layout)
 - ✅ **Blinn-Phong Shading**: Ambient, diffuse, and specular components
 - ✅ **Distance Attenuation**: Quadratic falloff for point and spot lights
 - ✅ **Spot Light Cones**: Smooth angular falloff with inner/outer angles
 - ✅ **Scene Management**: Scene class manages up to 16 lights
-- ✅ **GPU Descriptor**: Binding 3 for 1040-byte light buffer
+- ✅ **GPU Descriptor**: Binding 3 for 1552-byte light buffer
 
 ### Design Philosophy
 
@@ -230,14 +230,15 @@ struct LightBuffer {
     uint32 lightCount;           // 4 bytes  (offset 0)
     uint32 padding[3];           // 12 bytes (offset 4) - align to 16 bytes
     LightData lights[16];        // 1024 bytes (offset 16)
+    LightShape shapes[16];       // 512 bytes  (offset 1040) - sizes, only read for ray-traced shadows
 };
-// Total: 1040 bytes
+// Total: 1552 bytes
 ```
 
 **Compile-Time Verification**:
 ```cpp
 static_assert(sizeof(LightData) == 64, "LightData must be 64 bytes");
-static_assert(sizeof(LightBuffer) == 1040, "LightBuffer must be 1040 bytes");
+static_assert(sizeof(LightBuffer) == 1552, "LightBuffer must be 1552 bytes");
 static_assert(offsetof(LightBuffer, lights) == 16, "lights must start at offset 16");
 ```
 
@@ -252,6 +253,25 @@ static_assert(offsetof(LightBuffer, lights) == 16, "lights must start at offset 
 | `colorAndIntensity` | Color + Intensity | Color + Intensity | Color + Intensity |
 | `spotAngles.xy` | Unused (0,0) | Unused (0,0) | Inner/Outer angles |
 | `spotAngles.zw` | Unused (0,0) | Attenuation constants | Attenuation constants |
+
+### Area Lights
+
+`AreaLight` (type 3) stands for a glowing mesh of a PBRT scene. The mesh is lit from its center, but with the brightness of the whole surface:
+
+```
+irradiance = radiance * surface * facing / (distance² + surface / π)
+```
+
+- `colorAndIntensity`: the color, and the radiance from the scene file
+- `directionAndRange`: the side that shines (zero = all directions), and the surface. For meshes that are not flat, a quarter of the total surface, which is what a convex shape shows on average
+- `spotAngles.x`: 1 if both sides shine (`twosided` in PBRT)
+- `facing`: cosine of the angle between the light's normal and the direction to the surface
+
+It has no range or attenuation constants. The term `surface / π` only matters close to the light. The highlights are still those of a point. The film's ISO is ignored, so some scenes need another exposure.
+
+### Light Size
+
+`Light::SetSize()` and `SetRectangle()` only affect ray-traced shadows, not the brightness. See [ray-traced shadows](ray_tracing.md#soft-edges).
 
 ## Scene Integration
 
@@ -554,7 +574,7 @@ m_Scene->AddLight(std::move(blueLight));
   - Total for 16 lights: ~1.3 KB
 
 - **GPU**:
-  - Light buffer: 1040 bytes (static allocation)
+  - Light buffer: 1552 bytes (static allocation)
   - Descriptor overhead: ~16 bytes
 
 ## Troubleshooting
@@ -798,7 +818,7 @@ void SetActiveLightGroups(uint32 groups) {
 The Light System provides a flexible, efficient foundation for dynamic lighting in MetaGFX:
 
 ✅ **Implemented**:
-- Three light types (directional, point, spot)
+- Four light types (directional, point, spot, area)
 - Up to 16 lights with forward rendering
 - Blinn-Phong shading with attenuation
 - Scene-based light management

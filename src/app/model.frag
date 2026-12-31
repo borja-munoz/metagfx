@@ -1,5 +1,11 @@
 #version 450
 
+// Compiled three times by compile_model_shader.sh: with shadow maps, and with ray-traced shadows
+// (TRACE_SHADOWS) on both paths of trace.glsl
+#ifdef TRACE_SHADOWS
+#extension GL_GOOGLE_include_directive : require
+#endif
+
 // Inputs from vertex shader
 layout(location = 0) in vec3 fragPosition;
 layout(location = 1) in vec3 fragNormal;
@@ -41,16 +47,24 @@ layout(binding = 13) uniform ShadowUBO {
     vec4 atlasRect[4];    // xy = offset, zw = size, in atlas UVs
     ivec4 lightIndex;     // Light drawn in each tile, -1 = unused
     float bias;           // World-space distance
-    int debugTile;        // Tile shown by the debug modes, -1 = all
+    int debugTile;        // Tile shown by the debug modes, or light with TRACE_SHADOWS, -1 = all
 } shadow;
 
 // Light data structure (64 bytes, matches CPU struct)
 struct LightData {
-    vec4 positionAndType;    // xyz=position, w=type (0=dir, 1=point, 2=spot)
-    vec4 directionAndRange;  // xyz=direction, w=range
+    vec4 positionAndType;    // xyz=position, w=type (0=dir, 1=point, 2=spot, 3=area)
+    vec4 directionAndRange;  // xyz=direction, w=range (area: surface; xyz=0 shines everywhere)
     vec4 colorAndIntensity;  // rgb=color, w=intensity
-    vec4 spotAngles;         // x=innerAngle, y=outerAngle, z=attConst, w=attLinear
+    vec4 spotAngles;         // x=innerAngle, y=outerAngle, z=attConst, w=attLinear (area: x=1 if both sides shine)
 };
+
+#ifdef TRACE_SHADOWS
+// All zero = a single point
+struct LightShape {
+    vec4 halfU;  // xyz = center to the edge of a rectangle, w = radius of a sphere, instead of a rectangle
+    vec4 halfV;  // xyz = center to the other edge
+};
+#endif
 
 // Light buffer (binding = 3)
 // Vulkan/Metal: Uniform buffer with std140 layout
@@ -62,18 +76,25 @@ layout(binding = 3, std140) uniform LightBuffer {
     uint padding2;
     uint padding3;
     LightData lights[16];
+#ifdef TRACE_SHADOWS
+    LightShape shapes[16];
+#endif
 } lightBuffer;
 
 // Uniform buffer for camera position, material flags, exposure, and IBL toggle
 // (converted from push constants for WebGPU compatibility)
 layout(binding = 14) uniform PushConstants {
     vec4 cameraPosition;
-    uint materialFlags;     // Legacy (unused, kept for struct alignment)
+    float splitX;     // In pixels: lights in tracedLights use rays from here on, and shadow maps before it
     float exposure;
     uint enableIBL;  // 0 = disabled, 1 = enabled
     float iblIntensity;  // IBL contribution multiplier
     uint shadowDebugMode;  // 0 = off, 1 = shadow factor, 2 = normals, 3 = tile coordinates
     uint enableShadows;  // 0 = disabled, 1 = enabled
+#ifdef TRACE_SHADOWS
+    uint tracedLights;  // One bit per light whose shadows are traced. The others use their atlas tile, if any.
+    uint shadowRays;  // Per light with a size, 0 = one to its center
+#endif
     vec4 ambientLight;  // rgb = flat ambient, used when IBL is off
     vec4 clipPlane;  // Reflection pass: discard where dot(plane, position) < 0 (all zero = off)
 } pushConstants;
@@ -85,8 +106,24 @@ layout(location = 0) out vec4 outColor;
 const int LIGHT_TYPE_DIRECTIONAL = 0;
 const int LIGHT_TYPE_POINT = 1;
 const int LIGHT_TYPE_SPOT = 2;
+const int LIGHT_TYPE_AREA = 3;
 const float PI = 3.14159265359;
 const float NORMAL_BIAS_SCALE = 3.0;  // Relative to the shadow bias
+
+// The vertex normal, on the side of the surface that the camera sees. Set by main().
+vec3 surfaceNormal;
+
+// How much of a flat area light's surface faces a point: 1.0 = all, 0.0 = it shines away from it
+float areaLightFacing(LightData light, vec3 toLight) {
+    vec3 normal = light.directionAndRange.xyz;
+    if (dot(normal, normal) == 0.0) return 1.0;
+    float facing = -dot(normal, toLight);
+    return light.spotAngles.x > 0.0 ? abs(facing) : max(facing, 0.0);
+}
+
+#ifdef TRACE_SHADOWS
+#include "light_shadow.glsl"
+#endif
 
 // ============================================================================
 // PBR Utility Functions
@@ -153,8 +190,17 @@ vec3 toneMapACES(vec3 color) {
 }
 
 // ============================================================================
-// Normal Mapping
+// Normals
 // ============================================================================
+
+// Surfaces are lit on both sides, as in PBRT, and some scenes have normals that point away from
+// the camera. The triangle decides which side is visible: near the outline of a smooth mesh the
+// vertex normal alone can point away from the camera on the right side too.
+vec3 getSurfaceNormal(vec3 toCamera) {
+    vec3 triangleNormal = cross(dFdx(fragPosition), dFdy(fragPosition));
+    bool sameSide = dot(triangleNormal, fragNormal) * dot(triangleNormal, toCamera) >= 0.0;
+    return sameSide ? fragNormal : -fragNormal;
+}
 
 // Convert tangent-space normal from map to world-space
 // Uses derivative-based TBN matrix calculation (no need for tangent vertex attributes)
@@ -195,7 +241,7 @@ bool projectToTile(int tile, vec3 fragPos, out vec3 coords) {
     // Move toward the light to prevent acne, and along the normal at grazing angles, where
     // coarse meshes with smooth normals would shadow themselves. Doing this in world space
     // gives the same result for orthographic and perspective depth.
-    vec3 normal = fragNormal * inversesqrt(max(dot(fragNormal, fragNormal), 1e-8));
+    vec3 normal = surfaceNormal * inversesqrt(max(dot(surfaceNormal, surfaceNormal), 1e-8));
     float grazing = 1.0 - clamp(dot(normal, toLight), 0.0, 1.0);
     vec3 biasedPos = fragPos + shadow.bias * (toLight + NORMAL_BIAS_SCALE * grazing * normal);
     vec4 clip = shadow.lightSpace[tile] * vec4(biasedPos, 1.0);
@@ -294,6 +340,14 @@ vec3 calculatePBRLighting(LightData light, vec3 fragPos, vec3 normal, vec3 viewD
         float coneAttenuation = clamp((theta - outerCutoff) / epsilon, 0.0, 1.0);
 
         attenuation = distAttenuation * coneAttenuation;
+
+    } else if (lightType == LIGHT_TYPE_AREA) {
+        // Radiance times the angle that the surface covers. The second term only matters nearby,
+        // and is exact in front of a disc.
+        vec3 toLight = light.positionAndType.xyz - fragPos;
+        lightDir = normalize(toLight);
+        float surface = light.directionAndRange.w;
+        attenuation = surface * areaLightFacing(light, lightDir) / max(dot(toLight, toLight) + surface / PI, 1e-8);
     }
 
     // Calculate radiance
@@ -334,6 +388,8 @@ vec3 calculatePBRLighting(LightData light, vec3 fragPos, vec3 normal, vec3 viewD
 }
 
 void main() {
+    surfaceNormal = getSurfaceNormal(pushConstants.cameraPosition.xyz - fragPosition);
+
     // Reflection pass: hide geometry behind the mirror
     if (dot(pushConstants.clipPlane, vec4(fragPosition, 1.0)) < 0.0) {
         discard;
@@ -350,9 +406,9 @@ void main() {
     // Sample normal map (texture or vertex normal)
     vec3 N;
     if ((material.textureFlags & (1u << 1)) != 0u) {  // HasNormalMap
-        N = getNormalFromMap(fragTexCoord, fragPosition, fragNormal);
+        N = getNormalFromMap(fragTexCoord, fragPosition, surfaceNormal);
     } else {
-        N = normalize(fragNormal);
+        N = normalize(surfaceNormal);
     }
 
     // Sample metallic, roughness, and AO based on texture flags
@@ -400,15 +456,24 @@ void main() {
     // For metals, F0 is the albedo color
     vec3 F0 = mix(vec3(0.04), albedo, metallic);
 
+#ifdef TRACE_SHADOWS
+    bool useRays = gl_FragCoord.x >= pushConstants.splitX;
+#else
+    const bool useRays = false;
+#endif
+
     // One shadow factor per atlas tile
     float shadowFactors[4] = float[4](1.0, 1.0, 1.0, 1.0);
-    if (pushConstants.enableShadows != 0u) {
+    if (pushConstants.enableShadows != 0u && !useRays) {
         for (int tile = 0; tile < MAX_SHADOW_TILES; tile++) {
             if (shadow.lightIndex[tile] >= 0) {
                 shadowFactors[tile] = calculateShadow(tile, fragPosition);
             }
         }
     }
+#ifdef TRACE_SHADOWS
+    float debugShadow = 1.0;  // The darkest of the lights selected for the debug mode
+#endif
 
     // Accumulate lighting from all lights using PBR
     vec3 Lo = vec3(0.0);
@@ -419,6 +484,14 @@ void main() {
                 lightShadow = shadowFactors[tile];
             }
         }
+#ifdef TRACE_SHADOWS
+        if (useRays && (pushConstants.tracedLights & (1u << i)) != 0u) {
+            lightShadow = traceLightShadow(i, fragPosition, N, surfaceNormal);
+        }
+        if (shadow.debugTile < 0 || shadow.debugTile == int(i)) {
+            debugShadow = min(debugShadow, lightShadow);
+        }
+#endif
 
         Lo += calculatePBRLighting(
             lightBuffer.lights[i],
@@ -545,14 +618,18 @@ void main() {
 
     // Shadow debug modes
     if (pushConstants.shadowDebugMode == 1u) {
+#ifdef TRACE_SHADOWS
+        float factor = debugShadow;
+#else
         // Shadow factor of the selected tile, or the darkest of all
         float factor = shadow.debugTile >= 0
             ? shadowFactors[shadow.debugTile]
             : min(min(shadowFactors[0], shadowFactors[1]), min(shadowFactors[2], shadowFactors[3]));
+#endif
         outColor = vec4(vec3(factor), 1.0);
         return;
     } else if (pushConstants.shadowDebugMode == 2u) {
-        vec3 unitNormal = fragNormal * inversesqrt(max(dot(fragNormal, fragNormal), 1e-8));
+        vec3 unitNormal = surfaceNormal * inversesqrt(max(dot(surfaceNormal, surfaceNormal), 1e-8));
         outColor = vec4(unitNormal * 0.5 + 0.5, 1.0);
         return;
     } else if (pushConstants.shadowDebugMode == 3u) {

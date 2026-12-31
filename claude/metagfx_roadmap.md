@@ -49,7 +49,7 @@ MetaGFX implements a **modular rendering architecture** with three distinct mode
    - Rasterization for primary visibility
    - Ray tracing for selective effects (shadows, reflections, AO)
    - Best quality-to-performance ratio
-   - Requires RT-capable hardware (RTX, RDNA2+, Apple Silicon M3+)
+   - Uses RT hardware where available, and compute shaders elsewhere
 
 3. **Path Tracing Mode** (Phase 7)
    - Full ray tracing for all light transport
@@ -227,7 +227,7 @@ Define abstract interfaces for:
 **Deliverable**: Scene with dynamic rasterized shadows from directional lights
 
 **Note**: This implements the **Rasterization Mode** shadow system. Future milestones will add:
-- **Milestone 6.3** (Hybrid Mode): Ray traced shadows for point/spot lights
+- **Milestone 6.3** (Hybrid Mode): Ray-traced shadows for every light, with soft edges
 - **Milestone 7.1** (Path Tracing Mode): Physically accurate soft shadows via path tracing
 
 ---
@@ -365,133 +365,83 @@ See `claude/milestone_6_2/implementation_plan.md` for the detailed plan.
 
 ---
 
-### Milestone 6.3: Hybrid Renderer - Ray Traced Shadows
-**Goal**: Implement Hybrid Mode with selective ray tracing
+### Milestone 6.3: Ray-Traced Shadows
+**Goal**: Shadows from every light, traced with rays
 
-- **Hybrid Renderer Implementation**:
-  - `HybridRenderer` class extending base `Renderer`
-  - G-buffer generation (rasterization pass)
-  - Deferred lighting with RT shadows
-  - Fallback to rasterization shadows if RT unavailable
+- **Automated Tests**:
+  - Build and tests on GitHub Actions: Linux (Vulkan on Lavapipe), macOS and Windows
+  - Graphics device without a window
+- **Ray-Traced Shadows**:
+  - Shadow rays from the existing forward shader, without a G-buffer
+  - All lights, point and area lights included
+  - Glass and glowing meshes do not block light
+  - Soft shadows from the size of the light
+- **Comparison**: side by side with shadow maps
 
-- **Ray Traced Shadows**:
-  - Shadow rays from fragment position to light
-  - Soft shadows via area light sampling
-  - Transparent shadow support (any-hit shaders)
-  - Performance optimizations (ray culling, LOD)
+**Deliverable**: Choice between shadow maps and ray-traced shadows on every backend
 
-- **Quality/Performance Modes**:
-  - Shadow ray count: 1 (hard), 4 (soft), 16 (high quality)
-  - Max shadow distance
-  - Ray traced vs shadow mapped toggle per light type
+See `claude/milestone_6_3/implementation_plan.md` for the detailed plan, and `claude/roadmap_review.md` for the reasons behind this and the following milestones.
 
-- **Comparison System**:
-  - Side-by-side rasterization vs hybrid rendering
-  - Performance metrics (frame time, ray/s)
-  - Quality comparison tools
+---
 
-**Deliverable**: Hybrid mode with RT shadows, runtime toggle between raster/hybrid modes
+### Milestone 6.4: Vulkan Ray Queries
+**Goal**: The hardware path of Milestone 6.2 on Vulkan
 
-**Note**: Hybrid mode provides the best of both worlds:
-- Rasterization for primary visibility (fast)
-- Ray tracing for accurate shadows (quality)
-- Graceful degradation on non-RT hardware
+- VK_KHR_acceleration_structure and VK_KHR_ray_query, behind the existing RHI interfaces
+- Tested on Lavapipe. On real hardware by hand, if Google Colab or MoltenVK allow it
+
+**Deliverable**: The same hits as the CPU BVH through Vulkan ray queries
 
 ---
 
 ## PHASE 7: Path Tracing Mode
 
-### Milestone 7.1: CPU Path Tracer
-**Goal**: Physically accurate global illumination
+### Milestone 7.1: Materials for Ray Tracing
+**Goal**: Shaders can shade what a ray hits
 
-- **Path Tracing Renderer Implementation**:
-  - `PathTracingRenderer` class extending base `Renderer`
-  - Unbiased Monte Carlo path tracing integrator
-  - Support for both CPU and GPU execution
+- Material parameters, textures and lights available from any hit, on every backend
+- Textures packed into texture arrays, since WebGPU has no open-ended texture lists
+- Ray-traced view with the scene's real colors
 
-- **Core Path Tracing Algorithm**:
-  - Ray generation from camera (pixel sampling)
-  - Geometry intersection using BVH
-  - BRDF sampling (diffuse, specular, transmission)
-  - Russian roulette for path termination
-  - Temporal sample accumulation
-  - Progressive refinement (increasing sample count)
+**Deliverable**: Ray-traced view that matches the colors of the rasterizer
 
-- **Light Transport**:
-  - Direct lighting (shadow rays to lights)
-  - Indirect lighting (recursive bounces)
-  - Emissive materials as light sources
-  - Maximum bounce depth control
-
-- **Output and Display**:
-  - Accumulation buffer (HDR)
-  - Real-time preview with tone mapping
-  - Save to HDR formats (EXR)
-
-**Deliverable**: CPU path tracer with basic global illumination
-
-**Note**: This implements the **Path Tracing Mode** - fully physically accurate rendering with:
-- Soft shadows from area lights
-- Color bleeding from indirect lighting
-- Caustics (if using specular materials)
-- Accurate ambient occlusion
+**Optional afterwards**: ray-traced reflections and ambient occlusion
 
 ---
 
-### Milestone 7.2: Importance Sampling
-**Goal**: Reduce noise and improve convergence
+### Milestone 7.2: CPU Path Tracer
+**Goal**: Correct global illumination, as the reference for the GPU
 
-- **Advanced Sampling Techniques**:
-  - Cosine-weighted hemisphere sampling (diffuse)
-  - GGX importance sampling (specular BRDF)
-  - Multiple Importance Sampling (MIS)
-  - Next Event Estimation (explicit light sampling)
+- Small and correct rather than fast, on all CPU cores
+- BSDF sampling, Russian roulette, emissive meshes as lights
+- Light sampling and multiple importance sampling from the start
+- Material and sampling code shared with the GPU version if possible (GLSL that also compiles as C++ with GLM)
+- HDR accumulation, saved as an image
 
-- **Variance Reduction**:
-  - Stratified sampling
-  - Low-discrepancy sequences (Halton, Sobol)
-  - Adaptive sampling (more samples where needed)
-
-- **Quality Improvements**:
-  - Firefly reduction (clamp extreme values)
-  - Denoising integration (Intel OIDN)
-  - Configurable sample counts
-
-**Deliverable**: Path tracing with significantly reduced noise at same sample count
+**Deliverable**: Images that match PBRT's references
 
 ---
 
-### Milestone 7.3: GPU Path Tracing
-**Goal**: Hardware-accelerated interactive path tracing
+### Milestone 7.3: GPU Path Tracer
+**Goal**: Interactive path tracing
 
-- **GPU Implementation**:
-  - Port path tracer to compute shaders
-  - Leverage hardware RT pipeline (ray gen, closest hit, miss shaders)
-  - Coherent memory access patterns
-  - Wavefront path tracing (separate ray types) - optional
+- Same algorithm in compute shaders, on both ray tracing paths
+- HDR accumulation that restarts when the camera or the scene changes
+- Tone mapping in a separate pass
+- Checked against the CPU version
 
-- **Performance Optimizations**:
-  - Tile-based rendering
-  - Asynchronous accumulation
-  - Dynamic sample count based on frame time
-  - Hardware RT optimizations (ray culling, instance transforms)
+**Deliverable**: Interactive path tracer that converges to the CPU image
 
-- **Interactive Features**:
-  - Real-time camera movement with accumulation reset
-  - Progressive refinement while camera is static
-  - Render region selection
-  - Live material/light editing
+---
 
-- **Rendering Modes Integration**:
-  - Seamless switching: Rasterization → Hybrid → Path Tracing
-  - Shared scene representation across all modes
-  - Mode-specific quality presets
+### Milestone 7.4: Noise Reduction
+**Goal**: Clean images with fewer samples
 
-**Deliverable**: Interactive GPU path tracer with real-time preview
+- Stratified and low-discrepancy sampling (Halton, Sobol)
+- Adaptive sampling
+- Denoising with normals and albedo (Intel Open Image Denoise)
 
-**Performance Target**:
-- 1920x1080 at 30+ FPS (1 sample/pixel, denoised)
-- Progressive refinement to 1000+ samples for final renders
+**Deliverable**: Less noise with the same number of samples
 
 ---
 
@@ -505,6 +455,8 @@ See `claude/milestone_6_2/implementation_plan.md` for the detailed plan.
 - D3D12 memory management (D3D12MA)
 - Resource state tracking and barriers
 
+**Testing**: WARP on GitHub Actions. To be tried on a real Windows machine before it is complete
+
 **Deliverable**: Renderer working with D3D12 on Windows
 
 ---
@@ -513,9 +465,8 @@ See `claude/milestone_6_2/implementation_plan.md` for the detailed plan.
 **Goal**: DirectX Raytracing integration
 
 - DXR acceleration structures (BLAS/TLAS)
-- Ray tracing pipeline state objects
-- Shader binding tables
-- Integration with hybrid and path tracing modes
+- Ray queries (DXR 1.1), which fit the shader functions of Milestone 6.2, instead of ray tracing pipelines
+- Integration with ray-traced shadows and path tracing
 
 **Deliverable**: Ray tracing support on D3D12/DXR
 
@@ -574,18 +525,7 @@ See `claude/milestone_6_2/implementation_plan.md` for the detailed plan.
 
 ---
 
-### Milestone 10.2: Denoising
-**Goal**: Reduce noise in offline renders
-
-- Integrate Intel Open Image Denoise or OptiX Denoiser
-- Auxiliary G-buffer (normals, albedo)
-- Improved temporal accumulation
-
-**Deliverable**: Clean images with fewer samples
-
----
-
-### Milestone 10.3: Offline Rendering System
+### Milestone 10.2: Offline Rendering System
 **Goal**: High-quality rendering
 
 - Progressive rendering
@@ -598,7 +538,7 @@ See `claude/milestone_6_2/implementation_plan.md` for the detailed plan.
 
 ---
 
-### Milestone 10.4: Interactive Editor/Viewer
+### Milestone 10.3: Interactive Editor/Viewer
 **Goal**: Interface for working with scenes
 
 - UI with ImGui
@@ -623,8 +563,7 @@ See `claude/milestone_6_2/implementation_plan.md` for the detailed plan.
 ---
 
 ### Milestone 11.2: Testing and Validation
-- Unit tests for critical components
-- Visual regression tests
+- More unit and image tests (started in Milestone 6.3)
 - Validation against reference renders (PBRT)
 - Benchmark suite
 
@@ -681,7 +620,7 @@ See `claude/milestone_6_2/implementation_plan.md` for the detailed plan.
 | **Global Illumination** | IBL Approximation | IBL + RT AO (optional) | Full GI |
 | **Transparency** | Alpha blending | Alpha + RT refraction | Path Traced |
 | **Performance** | 60-144 FPS | 30-60 FPS | 1-30 FPS (progressive) |
-| **Hardware Requirements** | Any GPU | RT-capable GPU | RT-capable GPU |
+| **Hardware Requirements** | Any GPU | Any GPU, faster with RT hardware | Any GPU, faster with RT hardware |
 | **Use Cases** | Real-time games | High-quality real-time | Offline/production renders |
 | **Implementation Phase** | Phase 3 | Phase 6 | Phase 7 |
 
@@ -748,17 +687,17 @@ This means:
 - Production-ready asset pipeline
 - **Current Status**: All milestones complete
 
-### Phase 6: Hybrid Mode (Milestones 6.1-6.3)
+### Phase 6: Hybrid Mode (Milestones 6.1-6.4)
 - CPU BVH and GPU acceleration structures
-- Hardware ray tracing pipeline (Vulkan/Metal RT)
-- **Ray traced shadows** in hybrid renderer
+- Ray queries on hardware (Metal, Vulkan) and in compute shaders
+- Automated tests, **ray-traced shadows**
 - **Deliverable**: Hybrid rasterization + RT (30-60 FPS)
-- **Current Status**: Milestones 6.1 and 6.2 complete
+- **Current Status**: Milestones 6.1 to 6.3 complete
 
-### Phase 7: Path Tracing Mode (Milestones 7.1-7.3)
-- CPU path tracer with global illumination
-- Advanced sampling techniques (MIS, NEE)
-- **GPU-accelerated path tracing**
+### Phase 7: Path Tracing Mode (Milestones 7.1-7.4)
+- Materials for ray tracing
+- CPU path tracer as the reference, then **GPU path tracing**
+- Better sampling and denoising
 - **Deliverable**: Full path tracer (1-30 FPS progressive)
 
 ### Phase 8: Direct3D 12 Backend (Milestones 8.1-8.2)
@@ -768,7 +707,7 @@ This means:
 
 ### Phase 9-11: Advanced Features
 - Photon mapping, bidirectional path tracing, volumetric rendering
-- Production pipeline (asset management, denoising, editor)
+- Production pipeline (asset management, offline rendering, editor)
 - Final optimization and documentation
 
-**Current Focus**: Milestone 6.3 - Hybrid Renderer - Ray Traced Shadows
+**Current Focus**: Milestone 6.4 - Vulkan Ray Queries

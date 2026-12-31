@@ -25,6 +25,10 @@ public:
     Format GetFormat() const override { return m_Format; }
 
 private:
+    void WaitForOldFrames();
+
+    std::shared_ptr<uint32> m_PendingFrames = std::make_shared<uint32>(0);  // Shared with the callbacks
+
     void ConfigureSurface();
 
     WebGPUContext& m_Context;

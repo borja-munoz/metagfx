@@ -14,6 +14,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/constants.hpp>
 
+#include <algorithm>
+#include <limits>
 #include <filesystem>
 #include <cmath>
 #include <stdexcept>
@@ -487,19 +489,15 @@ void PbrtParser::ParseWorldSection(PbrtLexer& lex) {
             // Store emission in graphics state; shapes in this block become emissive
             float scale = GetFloat(params, "scale", 1.0f);
 
-            // Detect blackbody: a single float L > 100 is a colour temperature (Kelvin),
-            // not an RGB colour.  Convert to approximate sRGB and use scale for intensity.
+            // A single float L > 100 is a colour temperature (Kelvin), not a colour. PBRT gives
+            // its spectrum a luminance of 1, so the scale is the brightness.
             glm::vec3 color(1.0f);
-            float lightIntensity = scale;
-
             auto litIt = params.find("L");
-            bool isBlackbody = false;
             if (litIt != params.end()) {
                 if (auto* fv = std::get_if<float>(&litIt->second)) {
                     if (*fv > 100.0f) {
-                        // Blackbody temperature
-                        color = BlackbodyToRGB(*fv);
-                        isBlackbody = true;
+                        color = glm::pow(BlackbodyToRGB(*fv), glm::vec3(2.2f));  // sRGB to linear
+                        color /= glm::dot(color, glm::vec3(0.2126f, 0.7152f, 0.0722f));
                     } else {
                         color = glm::vec3(*fv);
                     }
@@ -508,22 +506,10 @@ void PbrtParser::ParseWorldSection(PbrtLexer& lex) {
                 }
             }
 
-            // Convert PBRT physical scale to a reasonable rasterizer intensity.
-            // PBRT area lights use radiometric units meant for path tracers —
-            // a logarithmic mapping keeps things in a usable range.
-            if (isBlackbody) {
-                lightIntensity = std::log2(scale + 1.0f) * 3.0f;
-            } else {
-                float maxComp = glm::max(color.r, glm::max(color.g, color.b));
-                if (maxComp > 1.0f) {
-                    color /= maxComp;
-                    lightIntensity = scale * maxComp * 0.1f;
-                } else {
-                    lightIntensity = scale * 0.1f;
-                }
-            }
-
-            m_State.areaLightEmission = color * lightIntensity;
+            auto sidesIt = params.find("twosided");
+            const int* twoSided = sidesIt != params.end() ? std::get_if<int>(&sidesIt->second) : nullptr;
+            m_State.areaLightTwoSided = twoSided && *twoSided != 0;
+            m_State.areaLightEmission = color * scale;
             m_State.hasAreaLight = true;
 
         // ── ReverseOrientation ───────────────────────────────────────────────
@@ -727,6 +713,7 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
             roughness = glm::mix(m1.GetRoughness(),  m2.GetRoughness(),  amount);
             metallic  = glm::mix(m1.GetMetallic(),   m2.GetMetallic(),   amount);
             Material mat(albedo, roughness, metallic);
+            mat.SetTransmissive(m1.IsTransmissive() && m2.IsTransmissive());
             // Prefer the textured material's albedo map
             if (m1.HasAlbedoMap())      mat.SetAlbedoMap(m1.GetAlbedoMap());
             else if (m2.HasAlbedoMap()) mat.SetAlbedoMap(m2.GetAlbedoMap());
@@ -755,6 +742,7 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
 
     Material mat(albedo, roughness, metallic);
     mat.SetMirror(isMirror);
+    mat.SetTransmissive(typeStr == "dielectric");
 
     // ── Texture map application ───────────────────────────────────────────────
     // Albedo: reflectance may be a texture reference (stored as string in params)
@@ -1039,25 +1027,7 @@ void PbrtParser::BuildTriangleMesh(const ParamMap& params) {
     mesh.indices  = std::move(indices);
     mesh.material = m_State.hasMaterial ? m_State.material : Material{};
 
-    // ── Area light emission ──────────────────────────────────────────────────
-    if (m_State.hasAreaLight) {
-        mesh.material.SetEmissiveFactor(m_State.areaLightEmission);
-
-        // Create a point light at the centroid of the emissive shape
-        glm::vec3 centroid(0.0f);
-        for (const auto& v : mesh.vertices) centroid += v.position;
-        if (!mesh.vertices.empty())
-            centroid /= static_cast<float>(mesh.vertices.size());
-
-        float maxComp = glm::max(m_State.areaLightEmission.r,
-                                 glm::max(m_State.areaLightEmission.g,
-                                          m_State.areaLightEmission.b));
-        float intensity = maxComp * 0.1f;
-        glm::vec3 color = m_State.areaLightEmission / glm::max(maxComp, 0.001f);
-
-        auto light = std::make_unique<PointLight>(centroid, 100.0f, color, intensity);
-        m_Result.lights.push_back(std::move(light));
-    }
+    if (m_State.hasAreaLight) AddAreaLight(mesh);
 
     EmitMesh(std::move(mesh));
 }
@@ -1236,26 +1206,92 @@ void PbrtParser::BuildPlyMesh(const ParamMap& params) {
     mesh.indices  = std::move(indices);
     mesh.material = m_State.hasMaterial ? m_State.material : Material{};
 
-    // ── Area light emission (same logic as BuildTriangleMesh) ────────────────
-    if (m_State.hasAreaLight) {
-        mesh.material.SetEmissiveFactor(m_State.areaLightEmission);
-
-        glm::vec3 centroid(0.0f);
-        for (const auto& v : mesh.vertices) centroid += v.position;
-        if (!mesh.vertices.empty())
-            centroid /= static_cast<float>(mesh.vertices.size());
-
-        float maxComp = glm::max(m_State.areaLightEmission.r,
-                                 glm::max(m_State.areaLightEmission.g,
-                                          m_State.areaLightEmission.b));
-        float intensity = maxComp * 0.1f;
-        glm::vec3 color = m_State.areaLightEmission / glm::max(maxComp, 0.001f);
-
-        auto light = std::make_unique<PointLight>(centroid, 100.0f, color, intensity);
-        m_Result.lights.push_back(std::move(light));
-    }
+    if (m_State.hasAreaLight) AddAreaLight(mesh);
 
     EmitMesh(std::move(mesh));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Area lights
+// ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// Approximates the glowing mesh with a rectangle if it is flat, or else with a sphere
+std::unique_ptr<AreaLight> MakeAreaLight(const PbrtMesh& mesh, const glm::vec3& centroid, const glm::vec3& color,
+                                         float radiance, bool twoSided) {
+    const auto position = [&mesh](size_t index) { return mesh.vertices[mesh.indices[index]].position; };
+    glm::vec3 normal(0.0f);
+    float surface = 0.0f;
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        const glm::vec3 cross = glm::cross(position(i + 1) - position(i), position(i + 2) - position(i));
+        normal += cross;
+        surface += 0.5f * glm::length(cross);
+    }
+    float meanSquare = 0.0f;
+    for (const auto& v : mesh.vertices) meanSquare += glm::dot(v.position - centroid, v.position - centroid);
+    const float radius = std::sqrt(meanSquare / static_cast<float>(mesh.vertices.size()));
+
+    bool isFlat = glm::length(normal) > 1e-12f;
+    if (isFlat) {
+        normal = glm::normalize(normal);
+        for (const auto& v : mesh.vertices) {
+            isFlat = isFlat && std::abs(glm::dot(v.position - centroid, normal)) <= 1e-3f * radius;
+        }
+    }
+    if (!isFlat) {
+        // From any direction, a convex shape shows a quarter of its surface on average
+        auto light = std::make_unique<AreaLight>(centroid, glm::vec3(0.0f), 0.25f * surface, twoSided, color, radiance);
+        light->SetSize(radius);
+        return light;
+    }
+
+    // The vertex normals tell which side shines
+    glm::vec3 front(0.0f);
+    for (const auto& v : mesh.vertices) front += v.normal;
+    if (glm::dot(front, normal) < 0.0f) normal = -normal;
+    auto light = std::make_unique<AreaLight>(centroid, normal, surface, twoSided, color, radiance);
+
+    // The smallest rectangle around the mesh has a side along one of its edges
+    constexpr size_t MAX_EDGES = 300;
+    float smallestArea = std::numeric_limits<float>::max();
+    for (size_t i = 0; i + 2 < mesh.indices.size() && i < MAX_EDGES; ++i) {
+        const glm::vec3 edge = position(i % 3 == 2 ? i - 2 : i + 1) - position(i);
+        if (glm::length(edge) <= 1e-6f * radius) continue;
+        const glm::vec3 u = glm::normalize(edge);
+        const glm::vec3 v = glm::cross(normal, u);
+        glm::vec2 low(std::numeric_limits<float>::max());
+        glm::vec2 high(std::numeric_limits<float>::lowest());
+        for (const auto& vertex : mesh.vertices) {
+            const glm::vec2 p(glm::dot(vertex.position - centroid, u), glm::dot(vertex.position - centroid, v));
+            low = glm::min(low, p);
+            high = glm::max(high, p);
+        }
+        const glm::vec2 half = (high - low) * 0.5f;
+        if (half.x * half.y < smallestArea) {
+            smallestArea = half.x * half.y;
+            light->SetRectangle(u * half.x, v * half.y);
+        }
+    }
+    return light;
+}
+
+} // namespace
+
+// The mesh glows, and a light in its center lights the scene
+void PbrtParser::AddAreaLight(PbrtMesh& mesh) {
+    const glm::vec3& emission = m_State.areaLightEmission;
+    mesh.material.SetEmissiveFactor(emission);
+    mesh.material.SetAreaLight(true);
+    if (mesh.vertices.empty()) return;
+
+    glm::vec3 centroid(0.0f);
+    for (const auto& v : mesh.vertices) centroid += v.position;
+    centroid /= static_cast<float>(mesh.vertices.size());
+
+    const float maxComp = glm::max(emission.r, glm::max(emission.g, emission.b));
+    auto light = MakeAreaLight(mesh, centroid, emission / glm::max(maxComp, 0.001f), maxComp, m_State.areaLightTwoSided);
+    m_Result.lights.push_back(std::move(light));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

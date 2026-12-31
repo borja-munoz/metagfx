@@ -187,13 +187,21 @@ Ray queries on the CPU (Milestone 6.1):
 ---
 
 #### [GPU Ray Tracing](ray_tracing.md)
-**Topics**: Compute shaders, hardware ray tracing, debug view
+**Topics**: Compute shaders, hardware ray tracing, ray-traced shadows, debug view
 
-Ray tracing in shaders on every backend (Milestone 6.2):
+Ray tracing in shaders on every backend (Milestones 6.2 and 6.3):
 - One shader interface with two paths: compute shaders (all backends) and hardware (Metal)
 - Uploading the BVH and building acceleration structures
+- Ray-traced shadows with soft edges, and their comparison with shadow maps
 - Live debug view: normals, distance, meshes and instances
 - Accuracy compared with the CPU, performance, tests and limitations
+
+---
+
+#### [Testing](testing.md)
+**Topics**: CPU, GPU and image tests, Vulkan validation, GitHub Actions
+
+How to run the tests, which backends and systems are tested automatically or by hand, and what is left out.
 
 ---
 
@@ -360,7 +368,7 @@ cd bin
 ```
 
 ### Project Status
-**Current Milestone**: 6.2 (GPU Ray Tracing) ✅ Complete
+**Current Milestone**: 6.3 (Ray-Traced Shadows) ✅ Complete
 **Implemented Features**:
 - ✅ **Vulkan backend** (Windows, Linux, macOS)
 - ✅ **Metal backend** (macOS, iOS-ready)
@@ -379,12 +387,13 @@ cd bin
 - ✅ Normal mapping with derivative-based TBN
 - ✅ ACES filmic tone mapping and exposure control
 - ✅ Texture system (albedo, normal, metallic-roughness, AO, emissive)
-- ✅ Light system (directional, point, spot lights - up to 16 lights)
+- ✅ Light system (directional, point, spot, area lights - up to 16 lights)
 - ✅ Shadow mapping with PCF filtering, up to 4 directional and spot lights
 - ✅ **Planar mirrors** — flat mirrors in PBRT scenes and an optional floor mirror
 - ✅ **Loop subdivision** — PBRT `loopsubdiv` shape
 - ✅ **CPU ray queries** — two-level BVH with instances, click-to-pick
 - ✅ **GPU ray tracing** — compute shaders on every backend, hardware on Metal, live debug view
+- ✅ **Ray-traced shadows** — soft edges, every light, on every backend
 - ✅ Skybox rendering with LOD control (cubemap, all 6 faces)
 - ✅ ImGui integration (Vulkan + Metal + WebGPU backends)
 - ✅ **PBRT v4 basic parser** — trianglemesh, plymesh, all material types, lights, camera
@@ -392,7 +401,8 @@ cd bin
 - ✅ **HDR environment map pipeline** — PFM loader, equirectangular→cubemap (R16F), irradiance cubemap (Fibonacci Monte Carlo, R16F)
 
 **Next Milestones**:
-- 6.3: Hybrid Renderer (ray traced shadows)
+- 6.4: Vulkan Ray Queries
+- 7.1: Materials for Ray Tracing
 - 8.1: Direct3D 12 Implementation (Windows) - Postponed to Phase 8
 
 ### Key Files

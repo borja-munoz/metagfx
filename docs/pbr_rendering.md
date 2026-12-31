@@ -136,7 +136,7 @@ kD *= 1.0 - metallic;  // Metals have no diffuse
 | 0 | UBO | MVP matrices (model, view, projection) |
 | 1 | UBO | Material properties (albedo, roughness, metallic, emissive) |
 | 2 | Sampler2D | Albedo/base color texture |
-| 3 | Storage Buffer | Light buffer (up to 16 dynamic lights) |
+| 3 | UBO | Light buffer (up to 16 dynamic lights) |
 | 4 | Sampler2D | Normal map |
 | 5 | Sampler2D | Metallic map (or combined metallic-roughness) |
 | 6 | Sampler2D | Roughness map (or combined metallic-roughness) |
@@ -145,22 +145,34 @@ kD *= 1.0 - metallic;  // Metals have no diffuse
 | 9 | SamplerCube | IBL prefiltered environment cubemap (specular) |
 | 10 | Sampler2D | IBL BRDF integration LUT |
 | 11 | Sampler2D | **Emissive texture** *(Added January 2026)* |
+| 12 | Sampler2DShadow | Shadow atlas |
+| 13 | UBO | Shadow data (`ShadowUniforms`) |
+| 14 | UBO | Settings, see [Push Constants](#push-constants) |
+| 15-18 | Storage buffers or acceleration structure | Scene for [ray-traced shadows](ray_tracing.md#ray-traced-shadows), only in those versions of the shader |
 
-**Note**: Bindings 8-10 are used for Image-Based Lighting. See [ibl_system.md](ibl_system.md) for details.
+**Note**: These are the numbers in the shader, used by Vulkan and Metal. WebGPU has others, see `src/app/BindingLayout.h`. Bindings 8-10 are used for Image-Based Lighting. See [ibl_system.md](ibl_system.md) for details.
 
 ### Push Constants
 
-**Structure**: `src/app/model.frag:44-50`
+Despite the name, these are in a uniform buffer, since WebGPU has no push constants. There is one per frame in flight. The CPU struct is `ModelPushConstants` in `Application.h`.
 
 ```glsl
-layout(push_constant) uniform PushConstants {
-    vec4 cameraPosition;   // Camera world position (xyz) + padding
-    uint materialFlags;    // Texture presence flags
+layout(binding = 14) uniform PushConstants {
+    vec4 cameraPosition;   // xyz = camera world position
+    float splitX;          // Side by side view: where ray-traced shadows start, in pixels
     float exposure;        // Exposure adjustment
     uint enableIBL;        // 0 = disabled, 1 = enabled
     float iblIntensity;    // IBL contribution multiplier
+    uint shadowDebugMode;  // 0 = off, 1 = shadow factor, 2 = normals, 3 = tile coordinates
+    uint enableShadows;    // 0 = disabled, 1 = enabled
+    uint tracedLights;     // One bit per light with ray-traced shadows (only with TRACE_SHADOWS)
+    uint shadowRays;       // Per light, 0 = hard shadows (only with TRACE_SHADOWS)
+    vec4 ambientLight;     // rgb = flat ambient, used when IBL is off
+    vec4 clipPlane;        // Reflection pass: hides what is behind the mirror
 } pushConstants;
 ```
+
+The texture flags are in the material buffer (`material.textureFlags`), not here.
 
 **Material Flags**:
 - Bit 0: HasAlbedoMap
@@ -234,6 +246,8 @@ The `LoadTextureFromAssimp()` function handles:
 
 **Implementation**: `src/app/model.frag:118-136`
 
+**Both sides of a surface are lit**, as in PBRT. `getSurfaceNormal()` turns the vertex normal towards the camera before anything uses it, since some scenes, such as the Cornell box, have normals that point away. The side is decided by the triangle, calculated from derivatives of the position. The vertex normal alone would be wrong near the outline of smooth meshes, where it can point away from the camera on the visible side too.
+
 On-the-fly TBN matrix calculation using screen-space derivatives:
 
 ```glsl
@@ -293,7 +307,7 @@ vec3 color = ambient + Lo;
 
 // 2. Add emissive contribution (self-illumination)
 vec3 emissive = vec3(0.0);
-if ((pushConstants.materialFlags & (1u << 6)) != 0u) {  // HasEmissiveMap
+if ((material.textureFlags & (1u << 6)) != 0u) {  // HasEmissiveMap
     emissive = texture(emissiveSampler, fragTexCoord).rgb * material.emissiveFactor;
 } else {
     emissive = material.emissiveFactor;  // Flat emissive color
@@ -490,9 +504,8 @@ outColor = vec4(vec3(max(dot(N, V), 0.0)), 1.0);  // Fresnel term
 
 **Workflow**:
 1. Uncomment desired debug line in shader
-2. Recompile shader: `glslangValidator -V src/app/model.frag -o src/app/model.frag.spv`
-3. Regenerate include: `xxd -i src/app/model.frag.spv | sed -n '2,1524p' > src/app/model.frag.spv.inl`
-4. Rebuild and run
+2. Compile the three versions of the shader: `src/app/compile_model_shader.sh`
+3. Rebuild and run
 
 ---
 
@@ -653,9 +666,9 @@ See [ibl_system.md](ibl_system.md) for complete IBL documentation.
 - Texture samples: 1-5 per fragment (depending on material)
 
 **Memory Usage**:
-- Push constants: 32 bytes
-- Material UBO: 32 bytes
-- Light buffer: 1040 bytes (16 lights max)
+- Settings: 80 bytes
+- Material UBO: 48 bytes
+- Light buffer: 1552 bytes (16 lights max)
 - Textures: ~16-64 MB typical for 2K textures
 
 **Typical Performance** (Apple M3, 1280x720):
@@ -665,7 +678,7 @@ See [ibl_system.md](ibl_system.md) for complete IBL documentation.
 ### Known Limitations
 
 1. **Tone Mapping**: Using simple clamping instead of ACES due to IBL compatibility issues
-2. **No Shadows**: Direct lighting doesn't account for occlusion
+2. **Ambient Without Occlusion**: Shadows only affect direct lighting, see [Shadow Mapping](shadow_mapping.md) and [ray-traced shadows](ray_tracing.md#ray-traced-shadows)
 3. **Limited Light Count**: Maximum 16 lights in uniform buffer
 4. **No Transparency**: Alpha blending not yet implemented
 5. **No SSR**: Screen-space reflections for dynamic objects

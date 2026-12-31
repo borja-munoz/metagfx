@@ -1,6 +1,6 @@
 # Shadow Mapping
 
-Up to four directional and spot lights cast shadows at once. Each light's depth is rendered into its own tile of one shared texture, the shadow atlas, which the model shader samples with 3x3 PCF. Point lights are not shadowed, since they would need six views each.
+Up to four directional and spot lights cast shadows at once. Each light's depth is rendered into its own tile of one shared texture, the shadow atlas, which the model shader samples with 3x3 PCF. Point and area lights are not shadowed, since they would need several views each. [Ray-traced shadows](ray_tracing.md#ray-traced-shadows) cover them, and can be compared with shadow maps side by side.
 
 ## Frame order
 
@@ -63,12 +63,12 @@ Each tile needs its own matrix buffer because all draws in a command buffer see 
 
 ## UI and debugging
 
-The **Shadow Mapping** section has the bias, the direction of the first directional light, a checkbox per light, and debug modes:
+The **Shadow Mapping** section has the bias, the direction of the first directional light, a checkbox per light, the choice between shadow maps and rays, and debug modes:
 
 | Mode | Shows |
 |---|---|
 | Shadow Factor | White = lit, black = shadowed, for one tile or the darkest of all |
-| Normals | World-space vertex normals |
+| Normals | World-space vertex normals, turned towards the camera |
 | Tile Coordinates | Tile UV and depth; magenta = outside the tile |
 
 | Problem | Try |
@@ -76,7 +76,7 @@ The **Shadow Mapping** section has the bias, the direction of the first directio
 | Speckles or bands on lit surfaces | Raise the bias |
 | Shadows detached from their objects | Lower the bias |
 | Blocky shadows | Check the `Shadow bounds` log line: a large radius spreads the texels thin |
-| A light has no shadow | Check its type and checkbox, and that it is among the first four |
+| A light has no shadow | Check its type and checkbox, and that it is among the first four. For point and area lights, use ray-traced shadows |
 
 ## Limitations
 

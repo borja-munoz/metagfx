@@ -4,7 +4,7 @@
 // ============================================================================
 #extension GL_EXT_ray_query : require
 
-layout(binding = 0) uniform accelerationStructureEXT traceScene;
+layout(binding = TRACE_BINDING) uniform accelerationStructureEXT traceScene;
 
 // No variable here may be called "ray": SPIRV-Cross uses the Metal type of that name.
 

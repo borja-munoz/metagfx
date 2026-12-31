@@ -24,8 +24,9 @@ public:
     void Encode(MTL::AccelerationStructureCommandEncoder* encoder,
                 const std::vector<AccelerationStructureInstance>& instances, bool update);
 
-    // Binds it to a compute shader, together with the bottom level it refers to
+    // Binds it to a compute or fragment shader, together with the bottom level it refers to
     void Bind(MTL::ComputeCommandEncoder* encoder, uint32 index) const;
+    void Bind(MTL::RenderCommandEncoder* encoder, uint32 index) const;
 
 private:
     // Autoreleased. instanceBuffer is only needed to build a top level.

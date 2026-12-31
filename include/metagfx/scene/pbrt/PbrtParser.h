@@ -72,7 +72,7 @@ struct PbrtParseResult {
  *  - Texture "name" "float"|"spectrum" "scale" (pass-through for color; skip for float/bump)
  *  - Shape "trianglemesh" + Shape "plymesh" + Shape "sphere" + Shape "disk" + Shape "loopsubdiv"
  *  - LightSource "distant" + LightSource "point" + LightSource "spot" + LightSource "infinite"
- *  - AreaLightSource "diffuse" (emissive proxy point lights)
+ *  - AreaLightSource "diffuse" (glowing mesh, and a light in its center)
  *  - ObjectBegin / ObjectEnd / ObjectInstance (geometry instancing)
  *  - Include (recursive file inclusion)
  *
@@ -117,6 +117,7 @@ private:
         bool      reverseOrientation = false;
         glm::vec3 areaLightEmission { 0.0f };
         bool      hasAreaLight       = false;
+        bool      areaLightTwoSided  = false;
     };
 
     // ── Members ──────────────────────────────────────────────────────────────
@@ -154,6 +155,7 @@ private:
     void BuildTriangleMesh(const ParamMap& params);
     void BuildLoopSubdiv(const ParamMap& params);
     void BuildPlyMesh(const ParamMap& params);
+    void AddAreaLight(PbrtMesh& mesh);
     void BuildSphere(const ParamMap& params);
     void BuildDisk(const ParamMap& params);
 

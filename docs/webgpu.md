@@ -334,7 +334,7 @@ m_Context.surface.GetCurrentTexture(&surfaceTexture);
 // Wrap in WebGPUTexture for RHI interface
 ```
 
-**Presentation** is triggered by `surface.Present()` after command submission.
+**Presentation** is triggered by `surface.Present()` after command submission. `Present()` then waits until at most one older frame is unfinished. Dawn would otherwise queue any number of them, and the image would fall behind the input when the GPU is slow.
 
 ---
 
@@ -413,10 +413,10 @@ Key format mappings (`WebGPUTypes.cpp`):
 Enable the WebGPU backend with:
 
 ```bash
-cmake .. -DMETAGFX_USE_WEBGPU=ON
+cmake .. -DMETAGFX_USE_WEBGPU=ON -DDAWN_DIR=/path/to/dawn_install
 ```
 
-Dawn is fetched via CMake's `FetchContent`. The build compiles all WebGPU sources conditionally under `METAGFX_USE_WEBGPU`.
+Dawn has to be built and installed first. `DAWN_DIR` is the folder with its `include` and `lib`. The build compiles all WebGPU sources conditionally under `METAGFX_USE_WEBGPU`.
 
 ---
 

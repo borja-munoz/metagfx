@@ -6,6 +6,7 @@
 #include "metagfx/core/Logger.h"
 #include "metagfx/rhi/Buffer.h"
 #include "metagfx/rhi/CommandBuffer.h"
+#include "metagfx/rhi/DescriptorSet.h"
 #include "metagfx/rhi/GraphicsDevice.h"
 #include "metagfx/rhi/Pipeline.h"
 #include "metagfx/rhi/Sampler.h"
@@ -17,7 +18,6 @@
 #include "metagfx/rhi/vulkan/VulkanBuffer.h"
 #include "metagfx/rhi/vulkan/VulkanCommandBuffer.h"
 #include "metagfx/rhi/vulkan/VulkanDevice.h"
-#include "metagfx/rhi/DescriptorSet.h"
 #include "metagfx/rhi/vulkan/VulkanPipeline.h"
 #include "metagfx/rhi/vulkan/VulkanSwapChain.h"
 #include "metagfx/rhi/vulkan/VulkanTexture.h"
@@ -34,6 +34,7 @@
 #include "metagfx/scene/ShadowMap.h"
 #include "metagfx/scene/pbrt/PbrtLoader.h"
 #include "metagfx/utils/TextureUtils.h"
+#include <algorithm>
 #include <SDL3/SDL.h>
 #include <cctype>
 #include <filesystem>
@@ -57,7 +58,8 @@
 namespace metagfx {
 
 Application::Application(const ApplicationConfig& config)
-    : m_Config(config) {
+    : m_Config(config)
+    , m_ExitCode(config.screenshot.empty() ? 0 : 1) {  // Until it is saved
     Init();
 }
 
@@ -118,18 +120,31 @@ void Application::Init() {
 
     // Initialize model list (static data — done once here, not in InitGPUResources)
     m_AvailableModels = {
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/models/AntiqueCamera.glb",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/models/bunny_tex_coords.obj",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/models/DamagedHelmet.glb",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/models/MetalRoughSpheres.glb",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/cornell-box.pbrt",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/cornell-box/scene-v4.pbrt",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/contemporary-bathroom/contemporary-bathroom.pbrt",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/milestone52-test.pbrt",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/milestone53-subdiv.pbrt",
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/scenes/classroom/scene-v4.pbrt"
+        { "Antique Camera",                  METAGFX_ASSETS_DIR "/models/AntiqueCamera.glb" },
+        { "Bunny",                           METAGFX_ASSETS_DIR "/models/bunny_tex_coords.obj" },
+        { "Classroom",                       METAGFX_ASSETS_DIR "/scenes/classroom/scene-v4.pbrt" },
+        { "Contemporary Bathroom",           METAGFX_ASSETS_DIR "/scenes/contemporary-bathroom/contemporary-bathroom.pbrt" },
+        { "Cornell Box (PBRT)",              METAGFX_ASSETS_DIR "/scenes/cornell-box.pbrt" },
+        { "Cornell Box Bitterli",            METAGFX_ASSETS_DIR "/scenes/cornell-box/scene-v4.pbrt" },
+        { "Damaged Helmet",                  METAGFX_ASSETS_DIR "/models/DamagedHelmet.glb" },
+        { "Metal Rough Spheres",             METAGFX_ASSETS_DIR "/models/MetalRoughSpheres.glb" },
+        { "Milestone 5.2 Test",              METAGFX_ASSETS_DIR "/scenes/milestone52-test.pbrt" },
+        { "Milestone 5.3 Subdivision (PBRT)", METAGFX_ASSETS_DIR "/scenes/milestone53-subdiv.pbrt" },
     };
-    m_CurrentModelIndex = 4;  // Default: Cornell Box
+    if (!m_Config.scene.empty()) {
+        m_AvailableModels.push_back({ std::filesystem::path(m_Config.scene).filename().string(), m_Config.scene });
+    }
+    std::sort(m_AvailableModels.begin(), m_AvailableModels.end(),
+              [](const ModelEntry& a, const ModelEntry& b) { return a.name < b.name; });
+    for (size_t i = 0; i < m_AvailableModels.size(); ++i) {
+        const bool isFirst = m_Config.scene.empty() ? m_AvailableModels[i].name == "Cornell Box Bitterli"
+                                                    : m_AvailableModels[i].path == m_Config.scene;
+        if (isFirst) m_CurrentModelIndex = static_cast<int>(i);
+    }
+
+    m_TraceShadows = m_Config.shadows != ApplicationConfig::Shadows::Maps;
+    m_SplitShadows = m_Config.shadows == ApplicationConfig::Shadows::Both;
+    m_ShadowRays = m_Config.shadowRays;
 
     InitGPUResources();
     m_Running = true;
@@ -314,13 +329,13 @@ void Application::InitGPUResources() {
     // These textures are pre-computed using the ibl_precompute tool
     METAGFX_INFO << "Loading IBL textures...";
     m_IrradianceMap = utils::LoadDDSCubemap(m_Device.get(),
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/envmaps/irradiance.dds");
+        METAGFX_ASSETS_DIR "/envmaps/irradiance.dds");
     m_PrefilteredMap = utils::LoadDDSCubemap(m_Device.get(),
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/envmaps/prefiltered.dds");
+        METAGFX_ASSETS_DIR "/envmaps/prefiltered.dds");
     m_BRDF_LUT = utils::LoadDDS2DTexture(m_Device.get(),
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/envmaps/brdf_lut.dds");
+        METAGFX_ASSETS_DIR "/envmaps/brdf_lut.dds");
     m_EnvironmentMap = utils::LoadDDSCubemap(m_Device.get(),
-        "/Users/Borja/dev/borja-munoz/metagfx/assets/envmaps/environment.dds");
+        METAGFX_ASSETS_DIR "/envmaps/environment.dds");
 
     if (!m_IrradianceMap || !m_PrefilteredMap || !m_BRDF_LUT) {
         METAGFX_WARN << "Failed to load IBL textures! Using fallback textures.";
@@ -380,7 +395,7 @@ void Application::InitGPUResources() {
     using rhi::DescriptorBindingDesc;
 
     // Use uniform buffer for lights on all backends - the shader declares it as
-    // uniform (std140) and the size (1040 bytes) fits within WebGPU's 65536-byte limit
+    // uniform (std140) and the size (1552 bytes) fits within WebGPU's 65536-byte limit
     DescriptorType lightBufferType = DescriptorType::UniformBuffer;
 
     // Create descriptor sets for each frame (double buffering for Vulkan)
@@ -409,32 +424,7 @@ void Application::InitGPUResources() {
         m_DescriptorSet[frameIndex] = m_Device->CreateDescriptorSet(descriptorSetDesc);
     }
 
-    // Create ground plane descriptor sets (double buffered, same layout as model but separate instance)
-    // We MUST use the same layout because they share the same pipeline
-    for (uint32 frameIndex = 0; frameIndex < 2; frameIndex++) {
-        std::vector<DescriptorBindingDesc> groundPlaneBindings = {
-            { BINDING(m_Config.graphicsAPI, ModelBindings::MVP), DescriptorType::UniformBuffer, ShaderStage::Vertex, m_UniformBuffers[frameIndex], nullptr, nullptr },  // MVP (per-frame)
-            { BINDING(m_Config.graphicsAPI, ModelBindings::MATERIAL), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_GroundPlaneMaterialBuffer, nullptr, nullptr },  // Ground plane material
-            { BINDING(m_Config.graphicsAPI, ModelBindings::ALBEDO), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // Albedo
-            { BINDING(m_Config.graphicsAPI, ModelBindings::LIGHTS), lightBufferType, ShaderStage::Fragment, m_Scene->GetLightBuffer(), nullptr, nullptr },  // Lights
-            { BINDING(m_Config.graphicsAPI, ModelBindings::NORMAL), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultNormalMap, m_LinearRepeatSampler },  // Normal
-            { BINDING(m_Config.graphicsAPI, ModelBindings::METALLIC), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // Metallic
-            { BINDING(m_Config.graphicsAPI, ModelBindings::ROUGHNESS), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // Roughness
-            { BINDING(m_Config.graphicsAPI, ModelBindings::AO), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // AO
-            { BINDING(m_Config.graphicsAPI, ModelBindings::IRRADIANCE), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_IrradianceMap, m_CubemapSampler },  // Irradiance
-            { BINDING(m_Config.graphicsAPI, ModelBindings::PREFILTERED), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_PrefilteredMap, m_CubemapSampler },  // Prefiltered
-            { BINDING(m_Config.graphicsAPI, ModelBindings::BRDF_LUT), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_BRDF_LUT, m_CubemapSampler },  // BRDF LUT
-            { BINDING(m_Config.graphicsAPI, ModelBindings::EMISSIVE), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultBlackTexture, m_LinearRepeatSampler },  // Emissive
-            { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOWMAP), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_ShadowMap->GetDepthTexture(), m_ShadowMap->GetSampler() },  // Shadow map
-            { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOW_UBO), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_ShadowUniformBuffer[frameIndex], nullptr, nullptr },  // Shadow UBO
-            { BINDING(m_Config.graphicsAPI, ModelBindings::PUSH_CONSTANTS), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_ModelPushConstantBuffer[frameIndex], nullptr, nullptr }  // Push constants (double-buffered per frame)
-        };
-
-        rhi::DescriptorSetDesc groundPlaneDescriptorSetDesc;
-        groundPlaneDescriptorSetDesc.bindings = groundPlaneBindings;
-        groundPlaneDescriptorSetDesc.debugName = "GroundPlaneDescriptorSet";
-        m_GroundPlaneDescriptorSet[frameIndex] = m_Device->CreateDescriptorSet(groundPlaneDescriptorSetDesc);
-    }
+    CreateGroundPlaneDescriptorSets();
 
     // Create skybox descriptor sets (double buffered)
     // Use BINDING() macro to get correct binding numbers per backend
@@ -482,7 +472,7 @@ void Application::InitGPUResources() {
 
     // Load model (m_AvailableModels and m_CurrentModelIndex set by caller)
     if (!m_AvailableModels.empty()) {
-        LoadModel(m_AvailableModels[m_CurrentModelIndex]);
+        LoadModel(m_AvailableModels[m_CurrentModelIndex].path);
     }
 
     // Create ground plane for shadow visualization
@@ -625,6 +615,41 @@ void Application::LoadModel(const std::string& path) {
     CreateMeshDescriptorSets();
 }
 
+void Application::CreateGroundPlaneDescriptorSets() {
+    using rhi::DescriptorType;
+    using rhi::ShaderStage;
+    using rhi::DescriptorBindingDesc;
+    const DescriptorType lightBufferType = DescriptorType::UniformBuffer;
+
+    // Double buffered, same layout as model but separate instance
+    // We MUST use the same layout because they share the same pipeline
+    for (uint32 frameIndex = 0; frameIndex < 2; frameIndex++) {
+        std::vector<DescriptorBindingDesc> groundPlaneBindings = {
+            { BINDING(m_Config.graphicsAPI, ModelBindings::MVP), DescriptorType::UniformBuffer, ShaderStage::Vertex, m_UniformBuffers[frameIndex], nullptr, nullptr },  // MVP (per-frame)
+            { BINDING(m_Config.graphicsAPI, ModelBindings::MATERIAL), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_GroundPlaneMaterialBuffer, nullptr, nullptr },  // Ground plane material
+            { BINDING(m_Config.graphicsAPI, ModelBindings::ALBEDO), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // Albedo
+            { BINDING(m_Config.graphicsAPI, ModelBindings::LIGHTS), lightBufferType, ShaderStage::Fragment, m_Scene->GetLightBuffer(), nullptr, nullptr },  // Lights
+            { BINDING(m_Config.graphicsAPI, ModelBindings::NORMAL), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultNormalMap, m_LinearRepeatSampler },  // Normal
+            { BINDING(m_Config.graphicsAPI, ModelBindings::METALLIC), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // Metallic
+            { BINDING(m_Config.graphicsAPI, ModelBindings::ROUGHNESS), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // Roughness
+            { BINDING(m_Config.graphicsAPI, ModelBindings::AO), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultWhiteTexture, m_LinearRepeatSampler },  // AO
+            { BINDING(m_Config.graphicsAPI, ModelBindings::IRRADIANCE), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_IrradianceMap, m_CubemapSampler },  // Irradiance
+            { BINDING(m_Config.graphicsAPI, ModelBindings::PREFILTERED), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_PrefilteredMap, m_CubemapSampler },  // Prefiltered
+            { BINDING(m_Config.graphicsAPI, ModelBindings::BRDF_LUT), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_BRDF_LUT, m_CubemapSampler },  // BRDF LUT
+            { BINDING(m_Config.graphicsAPI, ModelBindings::EMISSIVE), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_DefaultBlackTexture, m_LinearRepeatSampler },  // Emissive
+            { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOWMAP), DescriptorType::SampledTexture, ShaderStage::Fragment, nullptr, m_ShadowMap->GetDepthTexture(), m_ShadowMap->GetSampler() },  // Shadow map
+            { BINDING(m_Config.graphicsAPI, ModelBindings::SHADOW_UBO), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_ShadowUniformBuffer[frameIndex], nullptr, nullptr },  // Shadow UBO
+            { BINDING(m_Config.graphicsAPI, ModelBindings::PUSH_CONSTANTS), DescriptorType::UniformBuffer, ShaderStage::Fragment, m_ModelPushConstantBuffer[frameIndex], nullptr, nullptr }  // Push constants (double-buffered per frame)
+        };
+        groundPlaneBindings.insert(groundPlaneBindings.end(), m_TraceBindings.begin(), m_TraceBindings.end());
+
+        rhi::DescriptorSetDesc groundPlaneDescriptorSetDesc;
+        groundPlaneDescriptorSetDesc.bindings = groundPlaneBindings;
+        groundPlaneDescriptorSetDesc.debugName = "GroundPlaneDescriptorSet";
+        m_GroundPlaneDescriptorSet[frameIndex] = m_Device->CreateDescriptorSet(groundPlaneDescriptorSetDesc);
+    }
+}
+
 void Application::UpdateModelDescriptorTextures(Material* material) {
     if (!material) return;
 
@@ -762,6 +787,7 @@ void Application::BuildMeshDescriptorSets(MeshDescriptorSets& outSets,
                 { BINDING(api, ModelBindings::SHADOW_UBO),    rhi::DescriptorType::UniformBuffer,  rhi::ShaderStage::Fragment, m_ShadowUniformBuffer[frame],           nullptr,                                      nullptr                },
                 { BINDING(api, ModelBindings::PUSH_CONSTANTS),rhi::DescriptorType::UniformBuffer,  rhi::ShaderStage::Fragment, pushConstantBuffers[frame],              nullptr,                                      nullptr                },
             };
+            bindings.insert(bindings.end(), m_TraceBindings.begin(), m_TraceBindings.end());
             rhi::DescriptorSetDesc desc{};
             desc.bindings = bindings;
             outSets[i][frame] = m_Device->CreateDescriptorSet(desc);
@@ -804,12 +830,12 @@ void Application::BuildSkyboxDescriptorSets(Ref<rhi::DescriptorSet> (&outSets)[2
 
 void Application::LoadNextModel() {
     m_CurrentModelIndex = (m_CurrentModelIndex + 1) % m_AvailableModels.size();
-    LoadModel(m_AvailableModels[m_CurrentModelIndex]);
+    LoadModel(m_AvailableModels[m_CurrentModelIndex].path);
 }
 
 void Application::LoadPreviousModel() {
     m_CurrentModelIndex = (m_CurrentModelIndex - 1 + m_AvailableModels.size()) % m_AvailableModels.size();
-    LoadModel(m_AvailableModels[m_CurrentModelIndex]);
+    LoadModel(m_AvailableModels[m_CurrentModelIndex].path);
 }
 
 void Application::CreateTestLights() {
@@ -820,6 +846,7 @@ void Application::CreateTestLights() {
         glm::vec3(1.0f, 1.0f, 1.0f),      // Pure white for neutral lighting
         5.0f                               // High intensity for main light
     );
+    keyLight->SetSize(0.27f);  // As the sun
     m_Scene->AddLight(std::move(keyLight));
 
     // Fill light: Side-back light for fill
@@ -845,6 +872,7 @@ void Application::CreateTestLights() {
         glm::vec3(1.0f, 1.0f, 1.0f),      // White color
         8.0f                               // High intensity
     );
+    pointLight->SetSize(0.1f);
     m_Scene->AddLight(std::move(pointLight));
 
     METAGFX_INFO << "Created " << m_Scene->GetLightCount() << " test lights";
@@ -986,6 +1014,14 @@ void Application::CreateTriangle() {
 }
 
 void Application::CreateModelPipeline() {
+    m_ModelPipeline = MakeModelPipeline({
+        #include "model.frag.spv.inl"
+    }, m_DescriptorSet[0], ModelPass::Color);
+    METAGFX_INFO << "Model pipeline created";
+}
+
+Ref<rhi::Pipeline> Application::MakeModelPipeline(const std::vector<uint8>& fragmentCode,
+                                                  const Ref<rhi::DescriptorSet>& layout, ModelPass pass) {
     using namespace rhi;
 
     // Load model shaders (SPIR-V bytecode)
@@ -1000,13 +1036,9 @@ void Application::CreateModelPipeline() {
 
     auto vertShader = m_Device->CreateShader(vertShaderDesc);
 
-    std::vector<uint8> fragShaderCode = {
-        #include "model.frag.spv.inl"
-    };
-
     rhi::ShaderDesc fragShaderDesc{};
     fragShaderDesc.stage = rhi::ShaderStage::Fragment;
-    fragShaderDesc.code = fragShaderCode;
+    fragShaderDesc.code = fragmentCode;
     fragShaderDesc.entryPoint = "main";
 
     auto fragShader = m_Device->CreateShader(fragShaderDesc);
@@ -1047,8 +1079,10 @@ void Application::CreateModelPipeline() {
     // Enable depth testing for proper 3D rendering
     pipelineDesc.depthStencil.depthTestEnable = true;
     pipelineDesc.depthStencil.depthWriteEnable = true;
-    pipelineDesc.depthStencil.depthCompareOp = CompareOp::Less;  // Standard depth test
-    pipelineDesc.descriptorSetLayout = m_DescriptorSet[0];  // WebGPU requires explicit pipeline layout
+    pipelineDesc.depthStencil.depthCompareOp =
+        pass == ModelPass::ColorAfterDepth ? CompareOp::LessOrEqual : CompareOp::Less;
+    pipelineDesc.colorWriteEnable = pass != ModelPass::DepthOnly;
+    pipelineDesc.descriptorSetLayout = layout;  // WebGPU requires explicit pipeline layout
 
     // WebGPU requires explicit color attachment (even if using default format)
     // Vulkan and Metal do NOT use this field - it causes pipeline creation to fail
@@ -1061,9 +1095,7 @@ void Application::CreateModelPipeline() {
         METAGFX_INFO << "Skipping colorAttachments for Vulkan/Metal";
     }
 
-    m_ModelPipeline = m_Device->CreateGraphicsPipeline(pipelineDesc);
-
-    METAGFX_INFO << "Model pipeline created";
+    return m_Device->CreateGraphicsPipeline(pipelineDesc);
 }
 
 void Application::CreateSkyboxPipeline() {
@@ -1364,19 +1396,19 @@ void Application::ProcessEvents() {
                 // Direct model selection (1-4)
                 else if (event.key.key == SDLK_1 && m_AvailableModels.size() > 0) {
                     m_CurrentModelIndex = 0;
-                    LoadModel(m_AvailableModels[m_CurrentModelIndex]);
+                    LoadModel(m_AvailableModels[m_CurrentModelIndex].path);
                 }
                 else if (event.key.key == SDLK_2 && m_AvailableModels.size() > 1) {
                     m_CurrentModelIndex = 1;
-                    LoadModel(m_AvailableModels[m_CurrentModelIndex]);
+                    LoadModel(m_AvailableModels[m_CurrentModelIndex].path);
                 }
                 else if (event.key.key == SDLK_3 && m_AvailableModels.size() > 2) {
                     m_CurrentModelIndex = 2;
-                    LoadModel(m_AvailableModels[m_CurrentModelIndex]);
+                    LoadModel(m_AvailableModels[m_CurrentModelIndex].path);
                 }
                 else if (event.key.key == SDLK_4 && m_AvailableModels.size() > 3) {
                     m_CurrentModelIndex = 3;
-                    LoadModel(m_AvailableModels[m_CurrentModelIndex]);
+                    LoadModel(m_AvailableModels[m_CurrentModelIndex].path);
                 }
                 break;
 
@@ -1503,36 +1535,48 @@ Application::ModelPushConstants Application::MakeModelPushConstants() const {
         m_HasSkyAmbient ? m_SkyColor * m_SkyAmbientStrength : glm::vec3(0.03f), 0.0f);
     constants.shadowDebugMode = static_cast<uint32>(m_ShadowDebugMode);
     constants.enableShadows   = m_EnableShadows ? 1u : 0u;
+    if (m_SplitShadows) {
+        constants.splitX = m_SplitPosition * static_cast<float>(m_Device->GetSwapChain()->GetWidth());
+    }
+    constants.shadowRays      = static_cast<uint32>(m_ShadowRays);
+    const auto& lights = m_Scene->GetLights();
+    for (size_t i = 0; i < lights.size() && i < 16; ++i) {
+        if (lights[i]->GetCastsShadows()) constants.tracedLights |= 1u << i;
+    }
     return constants;
 }
 
 // Each mesh's descriptor set carries its material plus the pass's camera and settings
 void Application::DrawModelMeshes(Ref<rhi::CommandBuffer> cmd, const MeshDescriptorSets& sets,
-                                  int instanceCount, size_t skipMesh) {
-    // LOD selection based on camera distance
+                                  int instanceCount, size_t skipMesh, bool depthFirst) {
+    // LOD selection based on camera distance. Rays hit the full detail, so a simpler surface would shadow itself.
     int lod = 0;
-    if (m_EnableLOD) {
+    if (m_EnableLOD && !UsesTracedShadows()) {
         float dist = glm::length(m_Camera->GetPosition() - m_Model->GetCenter());
         if (dist > m_LOD2Distance) lod = 2;
         else if (dist > m_LOD1Distance) lod = 1;
     }
 
-    cmd->BindPipeline(m_ModelPipeline);
+    const auto draw = [&](const Ref<rhi::Pipeline>& pipeline) {
+        cmd->BindPipeline(pipeline);
 
-    const auto& meshes = m_Model->GetMeshes();
-    for (size_t i = 0; i < meshes.size() && i < sets.size(); ++i) {
-        const auto& mesh = meshes[i];
-        if (i == skipMesh || !mesh || !mesh->IsValid() || !mesh->GetMaterial()) continue;
+        const auto& meshes = m_Model->GetMeshes();
+        for (size_t i = 0; i < meshes.size() && i < sets.size(); ++i) {
+            const auto& mesh = meshes[i];
+            if (i == skipMesh || !mesh || !mesh->IsValid() || !mesh->GetMaterial()) continue;
 
-        cmd->BindDescriptorSet(m_ModelPipeline, sets[i][m_CurrentFrame], 0);
-        cmd->BindVertexBuffer(mesh->GetVertexBuffer(), 0);
-        cmd->BindVertexBuffer(m_InstanceBuffer, 1);
-        cmd->BindIndexBuffer(mesh->GetIndexBuffer(lod));
-        cmd->DrawIndexed(mesh->GetIndexCount(lod), instanceCount);
+            cmd->BindDescriptorSet(pipeline, sets[i][m_CurrentFrame], 0);
+            cmd->BindVertexBuffer(mesh->GetVertexBuffer(), 0);
+            cmd->BindVertexBuffer(m_InstanceBuffer, 1);
+            cmd->BindIndexBuffer(mesh->GetIndexBuffer(lod));
+            cmd->DrawIndexed(mesh->GetIndexCount(lod), instanceCount);
 
-        m_Metrics.drawCalls++;
-        m_Metrics.triangles += mesh->GetIndexCount(lod) / 3 * instanceCount;
-    }
+            m_Metrics.drawCalls++;
+            m_Metrics.triangles += mesh->GetIndexCount(lod) / 3 * instanceCount;
+        }
+    };
+    if (depthFirst) draw(GetTracedPipelines().depth);
+    draw(GetModelPipeline());
 }
 
 void Application::DrawSkybox(Ref<rhi::CommandBuffer> cmd, const Ref<rhi::DescriptorSet>& descriptorSet) {
@@ -1555,135 +1599,10 @@ void Application::DrawSkybox(Ref<rhi::CommandBuffer> cmd, const Ref<rhi::Descrip
     m_Metrics.drawCalls++;
 }
 
-// In Render():
-void Application::Render() {
+// Draws the image into a texture of the swap chain's size and format. Leaves the pass open, for the UI.
+void Application::DrawMainPass(Ref<rhi::CommandBuffer> cmd, const Ref<rhi::Texture>& target, const ActiveMirror& mirror,
+                               const UniformBufferObject& camera, bool showRayTracedView) {
     using namespace rhi;
-
-    if (!m_Device) return;
-
-    // Process pending backend switch (deferred from ImGui to avoid mid-render teardown)
-    if (m_HasPendingBackendSwitch) {
-        m_HasPendingBackendSwitch = false;
-        SwitchBackend(m_PendingBackendAPI);
-        return;  // Resources recreated; skip the rest of this frame
-    }
-
-    // Recreate instance buffer if dirty (deferred from ImGui to avoid destroying a
-    // buffer that the previous frame's command buffer is still referencing)
-    if (m_InstanceBufferDirty) {
-        m_InstanceBufferDirty = false;
-        m_Device->WaitIdle();  // The previous frame may still be reading the old buffers
-        CreateInstanceBuffer();
-    }
-
-    // Process pending model load (deferred from ImGui UI)
-    if (m_HasPendingModel) {
-        m_HasPendingModel = false;
-
-        // Queue old model for deletion after 2 frames
-        if (m_Model) {
-            m_DeletionQueue.push_back({std::move(m_Model), 2});
-        }
-
-        // Load new model
-        LoadModel(m_PendingModelPath);
-    }
-
-    if (m_RayTracingPathChanged) {
-        m_RayTracingPathChanged = false;
-        ReleaseRayTracingScene();
-    }
-    if (m_CompareRayTracing) {
-        m_CompareRayTracing = false;
-        CompareRayTracing();
-    }
-
-    // Replaces the image, so the passes below are skipped
-    const bool showRayTracedView = m_ShowRayTracedView && PrepareRayTracedView();
-
-    // Process deletion queue
-    for (auto it = m_DeletionQueue.begin(); it != m_DeletionQueue.end(); ) {
-        it->frameCount--;
-        if (it->frameCount == 0) {
-            it = m_DeletionQueue.erase(it);
-        } else {
-            ++it;
-        }
-    }
-
-    auto swapChain = m_Device->GetSwapChain();
-    auto backBuffer = swapChain->GetCurrentBackBuffer();
-
-    // Update uniform buffer
-    UniformBufferObject ubo{};
-    // Model matrix: identity (no transformation)
-    glm::mat4 modelMatrix = glm::mat4(1.0f);
-    ubo.model = modelMatrix;
-    ubo.view = m_Camera->GetViewMatrix();
-    ubo.projection = m_Camera->GetProjectionMatrix();
-
-    // Metal uses OpenGL clip space convention (Y-up), while Vulkan requires Y-flip.
-    // The Camera flips Y for Vulkan, so we undo it for Metal.
-    if (m_Device->GetDeviceInfo().api == rhi::GraphicsAPI::Metal) {
-        ubo.projection[1][1] *= -1.0f;
-    }
-
-    // Use per-frame uniform buffer for proper double buffering
-    m_UniformBuffers[m_CurrentFrame]->CopyData(&ubo, sizeof(ubo));
-
-    // Update light buffer before rendering
-    m_Scene->UpdateLightBuffer();
-
-    // Create command buffer
-    auto cmd = m_Device->CreateCommandBuffer();
-
-    // Written before encoding: the values apply to every draw in the main pass
-    const ModelPushConstants modelPushConst = MakeModelPushConstants();
-    m_ModelPushConstantBuffer[m_CurrentFrame]->CopyData(&modelPushConst, sizeof(modelPushConst));
-
-    const ActiveMirror mirror = showRayTracedView ? ActiveMirror{} : ResolveActiveMirror();
-    if (mirror.active) {
-        EnsureMirrorResources();
-    }
-
-    cmd->Begin();
-
-    // Advanced features now working on Metal - all features enabled
-    bool debugDisableAdvancedFeatures = false;  // All features enabled: shadows, ground plane, skybox
-
-    // DEBUG: For WebGPU, gradually enable features
-    #ifdef METAGFX_USE_WEBGPU
-    bool enableWebGPUDrawing = true;  // Clear color works! Now test rendering
-    #else
-    bool enableWebGPUDrawing = true;
-    #endif
-
-    // Add buffer memory barrier to ensure light buffer writes are visible to GPU
-    auto lightBuffer = m_Scene->GetLightBuffer();
-    if (lightBuffer && !debugDisableAdvancedFeatures) {
-        cmd->BufferMemoryBarrier(lightBuffer);
-    }
-
-    // =============================================================================
-    // Shadow Pass: Render scene depth from each shadow-casting light
-    // =============================================================================
-    if (showRayTracedView) {
-        const float distance = glm::distance(m_Camera->GetPosition(), m_Camera->GetOrbitTarget());
-        m_RayTracingView->Trace(*cmd, m_CurrentFrame, *m_Camera, m_RayTracingViewMode, distance);
-    } else {
-        RenderShadowPass(cmd);
-    }
-
-    // =============================================================================
-    // Reflection Pass: Render scene from the reflected camera for the active mirror
-    // =============================================================================
-    if (mirror.active) {
-        RenderReflectionPass(cmd, mirror, ubo);
-    }
-
-    // =============================================================================
-    // Main Pass: Render scene with shadow sampling
-    // =============================================================================
 
     // Begin rendering
     ClearValue colorClear{};
@@ -1696,36 +1615,28 @@ void Application::Render() {
     depthClear.depthStencil.depth = 1.0f;
     depthClear.depthStencil.stencil = 0;
 
-    // Re-enabled depth buffer for Metal testing (Step 2)
-    cmd->BeginRendering({ backBuffer }, m_DepthBuffer, { colorClear, depthClear });
+    cmd->BeginRendering({ target }, m_DepthBuffer, { colorClear, depthClear });
     
     // Set viewport and scissor
     Viewport viewport{};
-    viewport.width = static_cast<float>(swapChain->GetWidth());
-    viewport.height = static_cast<float>(swapChain->GetHeight());
+    viewport.width = static_cast<float>(target->GetWidth());
+    viewport.height = static_cast<float>(target->GetHeight());
     viewport.minDepth = 0.0f;
     viewport.maxDepth = 1.0f;
     cmd->SetViewport(viewport);
     
     Rect2D scissor{};
-    scissor.width = swapChain->GetWidth();
-    scissor.height = swapChain->GetHeight();
+    scissor.width = target->GetWidth();
+    scissor.height = target->GetHeight();
     cmd->SetScissor(scissor);
-
-    // DEBUG: Model rendering test (Step 3)
-    static bool loggedModelTest = false;
-    if (debugDisableAdvancedFeatures && !loggedModelTest) {
-        METAGFX_INFO << "DEBUG: Testing model rendering (shadows/skybox/ground still disabled)";
-        loggedModelTest = true;
-    }
 
     if (showRayTracedView) {
         m_RayTracingView->Draw(*cmd, m_CurrentFrame);
         m_Metrics.drawCalls++;
     }
 
-    // Draw the model FIRST - now enabled for Metal testing
-    if (!showRayTracedView && enableWebGPUDrawing && m_Model && m_Model->IsValid()) {
+    // Draw the model first
+    if (!showRayTracedView && m_Model && m_Model->IsValid()) {
         // Frustum culling + instance count resolution
         //
         // • Instancing ON  → per-instance sphere test; upload only visible transforms.
@@ -1777,13 +1688,13 @@ void Application::Render() {
 
         if (modelVisible) {
             DrawModelMeshes(cmd, m_MeshDescriptorSets, instanceCount,
-                            mirror.fromScene ? m_SceneMirror.meshIndex : NO_MESH);
+                            mirror.fromScene ? m_SceneMirror.meshIndex : NO_MESH, UsesTracedShadows());
         }
     }
 
     // Render ground plane with simple grey material (if enabled)
     const bool floorMirrorActive = mirror.active && !mirror.fromScene;
-    if (!showRayTracedView && !debugDisableAdvancedFeatures && m_ShowGroundPlane && !floorMirrorActive && m_GroundPlane && m_GroundPlane->IsValid()) {
+    if (!showRayTracedView && m_ShowGroundPlane && !floorMirrorActive && m_GroundPlane && m_GroundPlane->IsValid()) {
         // Create a simple grey material for the ground
         // Use darker grey to make shadows more visible
         MaterialProperties groundMat{};
@@ -1798,31 +1709,161 @@ void Application::Render() {
         // causes issues. Just bind the pre-configured descriptor set.
 
         // Bind ground plane's dedicated descriptor set (use current frame for double buffering)
-        cmd->BindPipeline(m_ModelPipeline);
-        cmd->BindDescriptorSet(m_ModelPipeline, m_GroundPlaneDescriptorSet[m_CurrentFrame], 0);
+        cmd->BindPipeline(GetModelPipeline());
+        cmd->BindDescriptorSet(GetModelPipeline(), m_GroundPlaneDescriptorSet[m_CurrentFrame], 0);
 
         // Draw ground plane (non-instanced: bind identity matrix to slot 1 so Vulkan is satisfied)
-        if (enableWebGPUDrawing) {
-            for (const auto& mesh : m_GroundPlane->GetMeshes()) {
-                if (mesh && mesh->IsValid()) {
-                    cmd->BindVertexBuffer(mesh->GetVertexBuffer(), 0);
-                    cmd->BindVertexBuffer(m_SingleInstanceBuffer, 1);
-                    cmd->BindIndexBuffer(mesh->GetIndexBuffer());
-                    cmd->DrawIndexed(mesh->GetIndexCount(), 1);
-                    m_Metrics.drawCalls++;
-                }
+        for (const auto& mesh : m_GroundPlane->GetMeshes()) {
+            if (mesh && mesh->IsValid()) {
+                cmd->BindVertexBuffer(mesh->GetVertexBuffer(), 0);
+                cmd->BindVertexBuffer(m_SingleInstanceBuffer, 1);
+                cmd->BindIndexBuffer(mesh->GetIndexBuffer());
+                cmd->DrawIndexed(mesh->GetIndexCount(), 1);
+                m_Metrics.drawCalls++;
             }
         }
     }
 
     if (mirror.active) {
-        DrawMirrorSurface(cmd, mirror, ubo);
+        DrawMirrorSurface(cmd, mirror, camera);
     }
 
     // Render skybox LAST (only where depth >= model depth)
-    if (!showRayTracedView && enableWebGPUDrawing && !debugDisableAdvancedFeatures && m_ShowSkybox) {
+    if (!showRayTracedView && m_ShowSkybox) {
         DrawSkybox(cmd, m_SkyboxDescriptorSet[m_CurrentFrame]);
     }
+}
+
+// In Render():
+void Application::Render() {
+    using namespace rhi;
+
+    if (!m_Device) return;
+
+    // Process pending backend switch (deferred from ImGui to avoid mid-render teardown)
+    if (m_HasPendingBackendSwitch) {
+        m_HasPendingBackendSwitch = false;
+        SwitchBackend(m_PendingBackendAPI);
+        return;  // Resources recreated; skip the rest of this frame
+    }
+
+    // Recreate instance buffer if dirty (deferred from ImGui to avoid destroying a
+    // buffer that the previous frame's command buffer is still referencing)
+    if (m_InstanceBufferDirty) {
+        m_InstanceBufferDirty = false;
+        m_Device->WaitIdle();  // The previous frame may still be reading the old buffers
+        CreateInstanceBuffer();
+    }
+
+    // Process pending model load (deferred from ImGui UI)
+    if (m_HasPendingModel) {
+        m_HasPendingModel = false;
+
+        // Queue old model for deletion after 2 frames
+        if (m_Model) {
+            m_DeletionQueue.push_back({std::move(m_Model), 2});
+        }
+
+        // Load new model
+        LoadModel(m_PendingModelPath);
+    }
+
+    if (m_RayTracingPathChanged) {
+        m_RayTracingPathChanged = false;
+        ReleaseRayTracingScene();
+    }
+    if (m_CompareRayTracing) {
+        m_CompareRayTracing = false;
+        CompareRayTracing();
+    }
+
+    // Replaces the image, so the passes below are skipped
+    const bool showRayTracedView = m_ShowRayTracedView && PrepareRayTracedView();
+    UpdateShadowMethod();
+
+    // Process deletion queue
+    for (auto it = m_DeletionQueue.begin(); it != m_DeletionQueue.end(); ) {
+        it->frameCount--;
+        if (it->frameCount == 0) {
+            it = m_DeletionQueue.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    if (IsScreenshotFrame()) PrepareScreenshot();
+
+    auto swapChain = m_Device->GetSwapChain();
+    auto backBuffer = swapChain->GetCurrentBackBuffer();
+
+    // Update uniform buffer
+    UniformBufferObject ubo{};
+    // Model matrix: identity (no transformation)
+    glm::mat4 modelMatrix = glm::mat4(1.0f);
+    ubo.model = modelMatrix;
+    ubo.view = m_Camera->GetViewMatrix();
+    ubo.projection = m_Camera->GetProjectionMatrix();
+
+    // Metal uses OpenGL clip space convention (Y-up), while Vulkan requires Y-flip.
+    // The Camera flips Y for Vulkan, so we undo it for Metal.
+    if (m_Device->GetDeviceInfo().api == rhi::GraphicsAPI::Metal) {
+        ubo.projection[1][1] *= -1.0f;
+    }
+
+    // Use per-frame uniform buffer for proper double buffering
+    m_UniformBuffers[m_CurrentFrame]->CopyData(&ubo, sizeof(ubo));
+
+    // Update light buffer before rendering
+    m_Scene->UpdateLightBuffer();
+
+    // Create command buffer
+    auto cmd = m_Device->CreateCommandBuffer();
+
+    // Written before encoding: the values apply to every draw in the main pass
+    const ModelPushConstants modelPushConst = MakeModelPushConstants();
+    m_ModelPushConstantBuffer[m_CurrentFrame]->CopyData(&modelPushConst, sizeof(modelPushConst));
+
+    const ActiveMirror mirror = showRayTracedView ? ActiveMirror{} : ResolveActiveMirror();
+    if (mirror.active) {
+        EnsureMirrorResources();
+    }
+
+    cmd->Begin();
+
+    // Add buffer memory barrier to ensure light buffer writes are visible to GPU
+    auto lightBuffer = m_Scene->GetLightBuffer();
+    if (lightBuffer) {
+        cmd->BufferMemoryBarrier(lightBuffer);
+    }
+
+    // =============================================================================
+    // Shadow Pass: Render scene depth from each shadow-casting light
+    // =============================================================================
+    if (showRayTracedView) {
+        const float distance = glm::distance(m_Camera->GetPosition(), m_Camera->GetOrbitTarget());
+        m_RayTracingView->Trace(*cmd, m_CurrentFrame, *m_Camera, m_RayTracingViewMode, distance);
+    } else {
+        RenderShadowPass(cmd);
+    }
+
+    // =============================================================================
+    // Reflection Pass: Render scene from the reflected camera for the active mirror
+    // =============================================================================
+    if (mirror.active) {
+        RenderReflectionPass(cmd, mirror, ubo);
+    }
+
+    // =============================================================================
+    // Main Pass: Render scene with shadow sampling
+    // =============================================================================
+
+    if (IsScreenshotFrame()) {
+        DrawMainPass(cmd, m_ScreenshotTexture, mirror, ubo, showRayTracedView);
+        cmd->EndRendering();
+        CopyScreenshot(*cmd);
+    }
+
+    DrawMainPass(cmd, backBuffer, mirror, ubo, showRayTracedView);
 
     // ImGui rendering order depends on backend:
     // - Metal/WebGPU: ImGui must be rendered within the main render pass (BEFORE EndRendering)
@@ -1846,22 +1887,28 @@ void Application::Render() {
 
     // Present (advances VulkanSwapChain's internal frame counter)
     swapChain->Present();
+    if (IsScreenshotFrame()) SaveScreenshot();
+    ++m_FrameNumber;
 
     // Synchronize Application's frame counter with swap chain's frame counter
     // This ensures buffer/descriptor set selection matches the sync objects
+#ifdef METAGFX_USE_VULKAN
     if (api == GraphicsAPI::Vulkan) {
         auto vkSwapChain = std::static_pointer_cast<rhi::VulkanSwapChain>(swapChain);
         m_CurrentFrame = vkSwapChain->GetCurrentFrame();
-    } else {
-        // For Metal and WebGPU, advance normally
-        m_CurrentFrame = (m_CurrentFrame + 1) % 2;
+        return;
     }
+#endif
+    // For Metal and WebGPU, advance normally
+    m_CurrentFrame = (m_CurrentFrame + 1) % 2;
 }
 
 void Application::ShutdownGPUResources() {
     if (m_Device) {
         m_Device->WaitIdle();
     }
+    m_ScreenshotTexture.reset();
+    m_ScreenshotBuffer.reset();
 
     // Force drain deferred deletion queue before tearing down the device
     for (auto& pending : m_DeletionQueue) {
@@ -1891,6 +1938,9 @@ void Application::ShutdownGPUResources() {
 
     // Clean up pipelines
     m_ModelPipeline.reset();
+    for (auto& pipelines : m_TracedPipelines) pipelines = {};
+    m_TraceBindings.clear();
+    m_TraceBindingsChanged = false;
     m_SkyboxPipeline.reset();
     m_Pipeline.reset();
 
@@ -2060,6 +2110,7 @@ void Application::InitImGui() {
         return;
     }
 
+#ifdef METAGFX_USE_VULKAN
     auto vkDevice = std::static_pointer_cast<rhi::VulkanDevice>(m_Device);
     auto& context = vkDevice->GetContext();
     auto swapChain = m_Device->GetSwapChain();
@@ -2164,6 +2215,7 @@ void Application::InitImGui() {
     // Initialize framebuffers vector (created lazily during rendering)
     // Need to match the swap chain image count (typically 2 or 3)
     m_ImGuiFramebuffers.resize(imageCount, VK_NULL_HANDLE);
+#endif
 }
 
 void Application::ShutdownImGui() {
@@ -2193,6 +2245,7 @@ void Application::ShutdownImGui() {
         return;
     }
 
+#ifdef METAGFX_USE_VULKAN
     auto vkDevice = std::static_pointer_cast<rhi::VulkanDevice>(m_Device);
     auto& context = vkDevice->GetContext();
 
@@ -2219,6 +2272,7 @@ void Application::ShutdownImGui() {
         vkDestroyDescriptorPool(context.device, m_ImGuiDescriptorPool, nullptr);
         m_ImGuiDescriptorPool = VK_NULL_HANDLE;
     }
+#endif
 }
 
 void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> backBuffer) {
@@ -2268,6 +2322,8 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
 #endif
 
     ImGui::NewFrame();
+
+    DrawShadowSplit();
 
     // Define UI
     // METAGFX_INFO << "RenderImGui: Creating UI";
@@ -2356,26 +2412,17 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
     // ── Rendering Controls ────────────────────────────────────────────────────
     if (ImGui::CollapsingHeader("Rendering Controls", ImGuiTreeNodeFlags_DefaultOpen)) {
         // Model selection
-        // Must match the order of m_AvailableModels (see Init)
-        const char* modelNames[] = {
-            "Antique Camera",
-            "Bunny",
-            "Damaged Helmet",
-            "Metal Rough Spheres",
-            "Cornell Box (PBRT)",
-            "Cornell Box Bitterli",
-            "Contemporary Bathroom",
-            "Milestone 5.2 Test",
-            "Milestone 5.3 Subdivision (PBRT)",
-            "Classroom"
-        };
-        int currentModel = m_CurrentModelIndex;
-        if (ImGui::Combo("Model", &currentModel, modelNames, IM_ARRAYSIZE(modelNames))) {
-            if (currentModel != m_CurrentModelIndex) {
-                m_CurrentModelIndex = currentModel;
-                m_PendingModelPath = m_AvailableModels[m_CurrentModelIndex];
-                m_HasPendingModel = true;
+        if (ImGui::BeginCombo("Model", m_AvailableModels[m_CurrentModelIndex].name.c_str())) {
+            for (int i = 0; i < static_cast<int>(m_AvailableModels.size()); ++i) {
+                const bool isSelected = i == m_CurrentModelIndex;
+                if (ImGui::Selectable(m_AvailableModels[i].name.c_str(), isSelected) && !isSelected) {
+                    m_CurrentModelIndex = i;
+                    m_PendingModelPath = m_AvailableModels[i].path;
+                    m_HasPendingModel = true;
+                }
+                if (isSelected) ImGui::SetItemDefaultFocus();
             }
+            ImGui::EndCombo();
         }
 
         ImGui::Spacing();
@@ -2551,6 +2598,7 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
         return;
     }
 
+#ifdef METAGFX_USE_VULKAN
     // Vulkan rendering
     auto vkDevice = std::static_pointer_cast<rhi::VulkanDevice>(m_Device);
     auto& context = vkDevice->GetContext();
@@ -2618,6 +2666,7 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
 
     // METAGFX_INFO << "RenderImGui: EXIT";
     // Note: Command buffer will be ended and submitted by Render() after this function returns
+#endif
 }
 
 } // namespace metagfx

@@ -5,6 +5,8 @@
 #include "metagfx/rhi/webgpu/WebGPUTexture.h"
 #include "metagfx/core/Logger.h"
 
+#include <chrono>
+#include <thread>
 #include <SDL3/SDL.h>
 
 namespace metagfx {
@@ -103,6 +105,27 @@ void WebGPUSwapChain::Present() {
     // Release the current surface texture references
     m_CurrentTexture = nullptr;  // Release our wrapper
     m_CurrentSurfaceTexture = nullptr;
+
+    WaitForOldFrames();
+}
+
+// Dawn queues any number of frames. If the GPU is slower than the CPU they pile up, and the
+// image falls seconds behind the input. The browser takes care of this by itself.
+void WebGPUSwapChain::WaitForOldFrames() {
+#ifndef __EMSCRIPTEN__
+    constexpr uint32 MAX_FRAMES_IN_FLIGHT = 2;  // With the one that comes next
+
+    ++*m_PendingFrames;
+    m_Context.queue.OnSubmittedWorkDone(
+        wgpu::CallbackMode::AllowProcessEvents,
+        [pending = m_PendingFrames](wgpu::QueueWorkDoneStatus, wgpu::StringView) { --*pending; });
+
+    m_Context.instance.ProcessEvents();
+    while (*m_PendingFrames >= MAX_FRAMES_IN_FLIGHT) {
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+        m_Context.instance.ProcessEvents();
+    }
+#endif
 }
 
 void WebGPUSwapChain::Resize(uint32 width, uint32 height) {

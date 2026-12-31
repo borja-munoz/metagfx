@@ -313,6 +313,16 @@ void MetalCommandBuffer::CopyBuffer(Ref<Buffer> src, Ref<Buffer> dst,
     }
 }
 
+void MetalCommandBuffer::CopyTextureToBuffer(Ref<Texture> src, Ref<Buffer> dst, uint32 bytesPerRow) {
+    if (!m_BlitEncoder) {
+        EndEncoders();
+        m_BlitEncoder = m_CommandBuffer->blitCommandEncoder();
+    }
+    m_BlitEncoder->copyFromTexture(static_cast<MetalTexture*>(src.get())->GetHandle(), 0, 0, MTL::Origin(0, 0, 0),
+                                   MTL::Size(src->GetWidth(), src->GetHeight(), 1),
+                                   static_cast<MetalBuffer*>(dst.get())->GetHandle(), 0, bytesPerRow, 0);
+}
+
 void MetalCommandBuffer::BuildAccelerationStructure(Ref<AccelerationStructure> structure,
                                                     const std::vector<AccelerationStructureInstance>& instances) {
     EncodeAccelerationStructure(structure, instances, false);

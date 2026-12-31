@@ -39,6 +39,7 @@ public:
 
     void CopyBuffer(Ref<Buffer> src, Ref<Buffer> dst,
                    uint64 size, uint64 srcOffset = 0, uint64 dstOffset = 0) override;
+    void CopyTextureToBuffer(Ref<Texture> src, Ref<Buffer> dst, uint32 bytesPerRow) override;
 
     // Abstract interface implementations
     void BindDescriptorSet(Ref<Pipeline> pipeline, Ref<DescriptorSet> descriptorSet,

@@ -41,12 +41,12 @@ void Scene::ClearLights() {
 void Scene::InitializeLightBuffer(rhi::GraphicsDevice* device, rhi::GraphicsAPI api) {
     m_Device = device;
 
-    // Create light buffer (1040 bytes: count + padding + 16 lights)
+    // Create light buffer (count + padding + 16 lights and their shapes)
     rhi::BufferDesc bufferDesc{};
     bufferDesc.size = sizeof(LightBuffer);
 
     // Use uniform buffer for all backends - the shader declares lightBuffer as uniform (std140)
-    // and the size (1040 bytes) fits within WebGPU's 65536-byte uniform buffer limit
+    // and the size (1552 bytes) fits within WebGPU's 65536-byte uniform buffer limit
     bufferDesc.usage = rhi::BufferUsage::Uniform;
     METAGFX_INFO << "Light buffer: Using UNIFORM buffer";
 
@@ -69,6 +69,7 @@ void Scene::UpdateLightBuffer() {
     // Copy light data
     for (size_t i = 0; i < m_Lights.size() && i < MAX_LIGHTS; i++) {
         bufferData.lights[i] = m_Lights[i]->ToGPUData();
+        bufferData.shapes[i] = m_Lights[i]->ToGPUShape();
     }
 
     // Upload to GPU

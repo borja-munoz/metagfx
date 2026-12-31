@@ -57,6 +57,10 @@ public:
     virtual void CopyBuffer(Ref<Buffer> src, Ref<Buffer> dst,
                            uint64 size, uint64 srcOffset = 0, uint64 dstOffset = 0) = 0;
 
+    // Copies a whole 2D color texture (first mip level), outside BeginRendering/EndRendering. It needs
+    // the usages Sampled and TransferSrc, and to have been rendered to. bytesPerRow: a multiple of 256.
+    virtual void CopyTextureToBuffer(Ref<Texture> src, Ref<Buffer> dst, uint32 bytesPerRow) = 0;
+
     // Descriptor set binding
     virtual void BindDescriptorSet(Ref<Pipeline> pipeline, Ref<DescriptorSet> descriptorSet,
                                    uint32 frameIndex = 0) = 0;

@@ -31,7 +31,7 @@ MetalShader::MetalShader(MetalContext& context, const ShaderDesc& desc)
     spirv_cross::CompilerMSL::Options mslOptions;
     mslOptions.platform = spirv_cross::CompilerMSL::Options::macOS;
     mslOptions.msl_version = resources.acceleration_structures.empty()
-        ? spirv_cross::CompilerMSL::Options::make_msl_version(2, 0)
+        ? spirv_cross::CompilerMSL::Options::make_msl_version(2, 1)  // For invariant positions
         : spirv_cross::CompilerMSL::Options::make_msl_version(2, 4);  // For ray queries
     mslCompiler.set_msl_options(mslOptions);
 
@@ -143,6 +143,7 @@ MetalShader::MetalShader(MetalContext& context, const ShaderDesc& desc)
     NS::String* source = NS::String::string(mslSource.c_str(), NS::UTF8StringEncoding);
 
     MTL::CompileOptions* compileOptions = MTL::CompileOptions::alloc()->init();
+    compileOptions->setPreserveInvariance(true);
     m_Library = m_Context.device->newLibrary(source, compileOptions, &error);
     compileOptions->release();
     source->release();

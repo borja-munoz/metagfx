@@ -55,11 +55,11 @@ bool ComputeRayTracingScene::SetInstances(const SceneBVH& bvh) {
     });
 }
 
-std::vector<DescriptorBindingDesc> ComputeRayTracingScene::GetBindings() const {
+std::vector<DescriptorBindingDesc> ComputeRayTracingScene::GetBindings(ShaderStage stage, uint32 firstBinding) const {
     std::vector<DescriptorBindingDesc> bindings;
     for (const auto& buffer : { m_MeshNodes, m_MeshTriangles, m_InstanceNodes, m_Instances }) {
-        const uint32 binding = static_cast<uint32>(bindings.size());
-        bindings.push_back({ binding, DescriptorType::StorageBuffer, ShaderStage::Compute, buffer, nullptr, nullptr });
+        const uint32 binding = firstBinding + static_cast<uint32>(bindings.size());
+        bindings.push_back({ binding, DescriptorType::StorageBuffer, stage, buffer, nullptr, nullptr });
     }
     return bindings;
 }
@@ -163,8 +163,8 @@ bool HardwareRayTracingScene::SetTransforms(const std::vector<glm::mat4>& transf
     return true;
 }
 
-std::vector<DescriptorBindingDesc> HardwareRayTracingScene::GetBindings() const {
-    return { { 0, DescriptorType::AccelerationStructure, ShaderStage::Compute, nullptr, nullptr, nullptr, m_Instances } };
+std::vector<DescriptorBindingDesc> HardwareRayTracingScene::GetBindings(ShaderStage stage, uint32 firstBinding) const {
+    return { { firstBinding, DescriptorType::AccelerationStructure, stage, nullptr, nullptr, nullptr, m_Instances } };
 }
 
 uint64 HardwareRayTracingScene::GetMemory() const {

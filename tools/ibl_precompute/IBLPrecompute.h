@@ -5,6 +5,7 @@
 
 #include "metagfx/core/Types.h"
 #include <glm/glm.hpp>
+#include <algorithm>
 #include <string>
 #include <vector>
 

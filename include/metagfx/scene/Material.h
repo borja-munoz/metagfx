@@ -92,6 +92,17 @@ public:
     void SetMirror(bool mirror) { m_IsMirror = mirror; }
     bool IsMirror() const { return m_IsMirror; }
 
+    // Light passes through, as with glass
+    void SetTransmissive(bool transmissive) { m_IsTransmissive = transmissive; }
+    bool IsTransmissive() const { return m_IsTransmissive; }
+
+    // The mesh of a light in the scene. Not for surfaces that only glow.
+    void SetAreaLight(bool areaLight) { m_IsAreaLight = areaLight; }
+    bool IsAreaLight() const { return m_IsAreaLight; }
+
+    // For ray-traced shadows. A light is a point inside its own mesh, and often behind glass.
+    bool BlocksLight() const { return !m_IsTransmissive && !m_IsAreaLight; }
+
 private:
     MaterialProperties m_Properties;
 
@@ -106,6 +117,8 @@ private:
 
     uint32 m_TextureFlags = 0;
     bool m_IsMirror = false;
+    bool m_IsTransmissive = false;
+    bool m_IsAreaLight = false;
 };
 
 } // namespace metagfx

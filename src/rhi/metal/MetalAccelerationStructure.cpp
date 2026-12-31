@@ -159,5 +159,13 @@ void MetalAccelerationStructure::Bind(MTL::ComputeCommandEncoder* encoder, uint3
     }
 }
 
+void MetalAccelerationStructure::Bind(MTL::RenderCommandEncoder* encoder, uint32 index) const {
+    encoder->setFragmentAccelerationStructure(m_Handle, index);
+    for (const auto& structure : m_BottomLevels) {
+        encoder->useResource(static_cast<MetalAccelerationStructure*>(structure.get())->GetHandle(),
+                             MTL::ResourceUsageRead, MTL::RenderStageFragment);
+    }
+}
+
 } // namespace rhi
 } // namespace metagfx

@@ -6,6 +6,8 @@
 #include "metagfx/scene/Camera.h"
 #include "metagfx/core/Logger.h"
 
+#include <algorithm>
+
 namespace metagfx {
 
 RasterizationRenderer::RasterizationRenderer(Ref<rhi::GraphicsDevice> device)

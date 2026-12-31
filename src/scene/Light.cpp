@@ -2,13 +2,16 @@
 #include "metagfx/core/Logger.h"
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
+#include <cmath>
 
 namespace metagfx {
 
 // Verify std140 alignment at compile time
 static_assert(sizeof(LightData) == 64, "LightData must be 64 bytes for std140 alignment");
-static_assert(sizeof(LightBuffer) == 1040, "LightBuffer must be 1040 bytes");
+static_assert(sizeof(LightShape) == 32, "LightShape must be 32 bytes for std140 alignment");
+static_assert(sizeof(LightBuffer) == 1552, "LightBuffer must be 1552 bytes");
 static_assert(offsetof(LightBuffer, lights) == 16, "lights array must start at offset 16");
+static_assert(offsetof(LightBuffer, shapes) == 1040, "shapes array must follow the lights");
 
 // ============================================================================
 // Light Base Class
@@ -27,6 +30,27 @@ void Light::SetColor(const glm::vec3& color) {
 
 void Light::SetIntensity(float intensity) {
     m_Intensity = std::max(0.0f, intensity);  // Clamp to non-negative
+}
+
+void Light::SetSize(float size) {
+    m_Size = std::max(0.0f, size);
+}
+
+void Light::SetRectangle(const glm::vec3& halfU, const glm::vec3& halfV) {
+    m_HalfU = halfU;
+    m_HalfV = halfV;
+}
+
+LightShape Light::ToGPUShape() const {
+    LightShape shape;
+    if (IsRectangle()) {
+        shape.halfU = glm::vec4(m_HalfU, 0.0f);
+        shape.halfV = glm::vec4(m_HalfV, 0.0f);
+    } else {
+        // Directional lights: the radius at a distance of 1
+        shape.halfU.w = m_Type == LightType::Directional ? std::tan(glm::radians(std::min(m_Size, 80.0f))) : m_Size;
+    }
+    return shape;
 }
 
 // ============================================================================
@@ -107,6 +131,33 @@ LightData PointLight::ToGPUData() const {
     // Store attenuation constants (x, y unused for point lights)
     data.spotAngles = glm::vec4(0.0f, 0.0f, m_AttenuationConstant, m_AttenuationLinear);
 
+    return data;
+}
+
+// ============================================================================
+// AreaLight
+// ============================================================================
+
+AreaLight::AreaLight(const glm::vec3& position,
+                     const glm::vec3& normal,
+                     float surface,
+                     bool twoSided,
+                     const glm::vec3& color,
+                     float radiance)
+    : Light(LightType::Area, color, radiance)
+    , m_Position(position)
+    , m_Normal(normal)
+    , m_Surface(std::max(0.0f, surface))
+    , m_TwoSided(twoSided)
+{
+}
+
+LightData AreaLight::ToGPUData() const {
+    LightData data{};
+    data.positionAndType = glm::vec4(m_Position, static_cast<float>(m_Type));
+    data.directionAndRange = glm::vec4(m_Normal, m_Surface);
+    data.colorAndIntensity = glm::vec4(m_Color, m_Intensity);
+    data.spotAngles = glm::vec4(m_TwoSided ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
     return data;
 }
 

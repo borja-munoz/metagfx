@@ -30,6 +30,12 @@ set(ASSIMP_BUILD_GLTF_IMPORTER ON CACHE BOOL "" FORCE)
 set(ASSIMP_BUILD_COLLADA_IMPORTER ON CACHE BOOL "" FORCE)
 set(ASSIMP_BUILD_PLY_IMPORTER ON CACHE BOOL "" FORCE)
 
+# Assimp has its own copy of zlib, for systems without it
+find_package(ZLIB QUIET)
+if(NOT ZLIB_FOUND)
+    set(ASSIMP_BUILD_ZLIB ON CACHE BOOL "" FORCE)
+endif()
+
 add_subdirectory(assimp)
 
 # Organize Assimp in IDE folder
@@ -110,12 +116,6 @@ if(METAGFX_USE_METAL)
     target_include_directories(imgui_backends PRIVATE ${CMAKE_SOURCE_DIR}/external/metal-cpp)
 endif()
 
-# Link Dawn for ImGui if enabled
-if(METAGFX_USE_WEBGPU)
-    target_include_directories(imgui_backends PUBLIC /Users/Borja/dev/dawn/dawn_install/include)
-    target_link_libraries(imgui_backends PUBLIC /Users/Borja/dev/dawn/dawn_install/lib/libwebgpu_dawn.a)
-endif()
-
 set_target_properties(imgui_backends PROPERTIES FOLDER "External")
 
 # meshoptimizer - mesh optimization and LOD simplification
@@ -192,13 +192,19 @@ if(METAGFX_USE_WEBGPU)
         message(FATAL_ERROR "Dawn is required for WebGPU backend but was not found.")
     endif()
 
+    # Found without DAWN_DIR: the package is in lib/cmake/Dawn
+    if(NOT DAWN_DIR)
+        get_filename_component(DAWN_DIR "${dawn_DIR}/../../.." ABSOLUTE)
+        set(DAWN_DIR "${DAWN_DIR}" CACHE PATH "Path to Dawn installation directory" FORCE)
+    endif()
+
     message(STATUS "  Found Dawn at: ${dawn_DIR}")
     message(STATUS "  Dawn version: ${dawn_VERSION}")
 
     # ImGui WebGPU backend configuration
-    target_include_directories(imgui_backends PRIVATE /Users/Borja/dev/dawn/dawn_install/include)
+    target_include_directories(imgui_backends PUBLIC ${DAWN_DIR}/include)
     target_compile_definitions(imgui_backends PRIVATE IMGUI_IMPL_WEBGPU_BACKEND_DAWN=1)
-    target_link_libraries(imgui_backends PRIVATE /Users/Borja/dev/dawn/dawn_install/lib/libwebgpu_dawn.a)
+    target_link_libraries(imgui_backends PUBLIC ${DAWN_DIR}/lib/libwebgpu_dawn.a)
 
     if(TARGET dawn_platform)
         set_target_properties(dawn_platform PROPERTIES FOLDER "External/Dawn")

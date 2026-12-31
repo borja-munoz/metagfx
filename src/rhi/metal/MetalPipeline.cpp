@@ -5,6 +5,8 @@
 #include "metagfx/rhi/metal/MetalPipeline.h"
 #include "metagfx/rhi/metal/MetalShader.h"
 
+#include <algorithm>
+
 namespace metagfx {
 namespace rhi {
 
@@ -107,6 +109,13 @@ MetalPipeline::MetalPipeline(MetalContext& context, const PipelineDesc& desc)
                 pipelineDesc->colorAttachments()->object(i)->setSourceAlphaBlendFactor(MTL::BlendFactorOne);
                 pipelineDesc->colorAttachments()->object(i)->setDestinationAlphaBlendFactor(MTL::BlendFactorZero);
             }
+        }
+    }
+
+    if (!desc.colorWriteEnable) {
+        const size_t count = std::max<size_t>(desc.colorAttachments.size(), 1);
+        for (size_t i = 0; i < count; ++i) {
+            pipelineDesc->colorAttachments()->object(i)->setWriteMask(MTL::ColorWriteMaskNone);
         }
     }
 

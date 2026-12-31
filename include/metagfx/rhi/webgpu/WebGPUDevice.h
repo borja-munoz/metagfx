@@ -49,6 +49,7 @@ private:
     void RequestDevice();
     void CreateSurface(SDL_Window* window);
     void QueryDeviceCapabilities();
+    void WaitForQueue();
 
     WebGPUContext m_Context;
     DeviceInfo m_DeviceInfo;
