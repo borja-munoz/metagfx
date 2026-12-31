@@ -1,0 +1,161 @@
+# Milestone 6.2: GPU Ray Tracing – Implementation Plan
+
+**Status**: Phase 1 in progress
+
+## Goal
+
+Trace rays on the GPU on every backend, with the same results as the CPU BVH from Milestone 6.1.
+
+| Backend | Path |
+|---|---|
+| Vulkan, WebGPU | Compute shader that traverses our BVH |
+| Metal | Hardware ray tracing. The compute path also works, and is kept to compare |
+
+Normal rendering does not change. The visible result is a debug view with ray-traced normals, updated every frame. Milestone 6.3 then uses the same functions for shadows.
+
+## Findings
+
+### Prototype
+
+Both paths were tried outside the project, on Metal (Apple M3), with 921,600 rays from one point inside each scene. The shaders are GLSL, translated by SPIRV-Cross as in the application.
+
+| Scene and rays | CPU, one thread | Compute | Hardware |
+|---|---|---|---|
+| Classroom, camera | 2.2 million/s | 146 million/s (6.3 ms) | 214 million/s (4.3 ms) |
+| Classroom, random | 1.7 million/s | 38 million/s (24.6 ms) | 152 million/s (6.1 ms) |
+| Bathroom, camera | 7.1 million/s | 621 million/s (1.5 ms) | 299 million/s (3.1 ms) |
+| Bathroom, random | 8.7 million/s | 194 million/s (4.8 ms) | 215 million/s (4.3 ms) |
+
+- **Results match**: no ray differed in hit or miss, or in front or back side. At most 2 rays per run hit a triangle at a clearly different distance. Up to 707 named another triangle at the same distance, which happens at shared edges and overlapping surfaces.
+- **Compute is fast enough** for one ray per pixel. Hardware wins clearly on the classroom, whose long, thin triangles suit our BVH badly.
+- **Hardware builds** take 11 ms (classroom) and about 95 ms (bathroom) on the GPU.
+- The viewpoints are arbitrary, so the numbers are a guide. Vulkan and WebGPU have not been measured.
+
+### Shaders
+
+- **One GLSL source for hardware too**: SPIRV-Cross translates `GL_EXT_ray_query` to Metal's `intersection_query`. No hand-written Metal code is needed, and the same source would serve the Vulkan extensions later. It needs MSL 2.4; `MetalShader` asks for 2.0.
+- **The compute shader translates to WGSL** with Tint. It has not run on WebGPU yet.
+- **No double precision**: WGSL and Metal do not have it, so the triangle test uses floats. `precise` keeps the edge test symmetric on Metal and Vulkan; WGSL has no equivalent.
+- **No infinities or NaN**: fast math and WGSL may assume there are none. The box test must not rely on them as the CPU one does, and rays need a finite `tMax`.
+- **No `.length()`** on buffer arrays: SPIRV-Cross needs an extra buffer for it. Sizes go in a uniform buffer.
+
+### RHI
+
+| Backend | What is missing or in the way |
+|---|---|
+| All | No compute pipelines, `Dispatch()`, or way to submit work outside a frame |
+| Vulkan | `SubmitCommandBuffer()` waits for a swap chain image. Descriptor sets are bound for graphics only. `BufferMemoryBarrier()` only covers CPU writes read by fragment shaders |
+| Metal | `SubmitCommandBuffer()` presents a drawable. Only render encoders receive bindings |
+| WebGPU | Storage buffers are always read-only. Bindings and push constants need a render pass. `WaitIdle()` does nothing. `Map()` ignores a failed mapping |
+
+WebGPU guarantees 8 storage buffers per shader stage and the device asks for up to 128 MB each. The compute path needs 6, and the bathroom's largest is 26 MB.
+
+---
+
+## Phase 1 – Compute in the RHI
+
+```cpp
+struct ComputePipelineDesc {
+    Ref<Shader> shader;
+    Ref<DescriptorSet> descriptorSetLayout;
+    const char* debugName = nullptr;
+};
+Ref<Pipeline> GraphicsDevice::CreateComputePipeline(const ComputePipelineDesc& desc);
+
+void CommandBuffer::Dispatch(uint32 groupsX, uint32 groupsY = 1, uint32 groupsZ = 1);
+
+// For work outside a frame, such as uploads and checks
+void GraphicsDevice::SubmitAndWait(Ref<CommandBuffer> commandBuffer);
+```
+
+- **Bindings**: `BindPipeline()` and `BindDescriptorSet()` also work for compute pipelines, outside `BeginRendering()`.
+- **Storage buffers**: add `DescriptorType::ReadWriteStorageBuffer`. `StorageBuffer` stays read-only, so nothing that exists changes.
+- **Settings** go in uniform buffers, not push constants, which WebGPU does not have.
+- **Barriers**: writes from a compute shader must be visible to later dispatches, fragment shaders and copies. `BufferMemoryBarrier()` gets source and destination arguments, whose defaults keep today's behavior. Only Vulkan needs them.
+- **Workgroup size**: Metal takes it from the pipeline side, so it is read from the SPIR-V.
+- **Reading back**: copy to a `GPUToCPU` buffer, then `Map()`. Fix the ignored failure on WebGPU.
+
+**Exit criteria**: a small shader that reads one buffer and writes another gives the right values on the three backends, before and after resizing and switching backend. Existing frames are identical.
+
+---
+
+## Phase 2 – Compute Path
+
+New class `RayTracingScene`, above the RHI, since it uses both `SceneBVH` and GPU resources:
+
+- **Upload**: one node buffer with the instance level first and then every mesh, one triangle buffer, one instance buffer, and one with the start of each mesh. The CPU structures already match std430.
+- **Shader**: `trace_bvh.glsl` offers `bool traceClosest(Ray, out Hit)` and `bool traceAny(Ray)`. Traversal is one loop with one stack for both levels, as in the prototype.
+- **Moving instances** uploads only the instance level.
+- **Lifetime**: built on first use and dropped with the model, like the CPU BVH.
+- `DeviceInfo::rayTracing` becomes `Compute` on the three backends, Metal included until Phase 3.
+
+**Check**: a "Compare with CPU" button traces the current view on both and reports the differences and the times.
+
+**Exit criteria**, on the classroom, bathroom, bunny and an instance grid, on the three backends:
+
+- No differences in hit or miss, except at edges of the geometry
+- The same triangle, or another at the same distance (relative error up to 1e-5), for at least 99.99% of the rays
+- `traceAny` agrees with `traceClosest`
+
+---
+
+## Phase 3 – Hardware Path on Metal
+
+- `MetalAccelerationStructure`, with create, build and update as designed in 6.1. The prototype from that milestone is the starting point.
+- **Bindings**: `DescriptorType::AccelerationStructure`. The Metal backend also marks the bottom-level structures as used.
+- **Shader**: `trace_hardware.glsl` offers the same functions through `GL_EXT_ray_query`. Each ray tracing shader is compiled twice, once per path.
+- **Buffers**: mesh vertex and index buffers get `AccelerationStructureInput`.
+- `DeviceInfo::rayTracing` becomes `Hardware` where Metal supports it. The UI can switch to the compute path, to compare.
+
+**Exit criteria**: the same comparison as in Phase 2 passes on both paths.
+
+---
+
+## Phase 4 – Ray-Traced View
+
+- **Debug view**: a compute shader traces one ray per pixel and writes the color to a storage buffer, which a full-screen triangle draws. Modes: normals, distance and instance. It replaces the image while it is on, and the UI stays on top.
+- **Per frame**: camera and settings are double-buffered, as required by the per-frame buffer rule. So is the output.
+- **Statistics**: path in use, build and upload time, GPU memory.
+- **Camera rays** come from the inverse view-projection, as in `Camera::GetRay()`.
+
+**Exit criteria**: ray-traced normals match the rasterized ones on the three backends, as the CPU image did (fewer than 100 of 583,271 pixels). Correct after orbiting, resizing, changing model, switching backend and changing the instance grid. To be validated by the user.
+
+---
+
+## Out of Scope
+
+- Shadows and other effects in the rendered image (6.3)
+- Transparent and alpha-tested surfaces (6.3)
+- Vulkan ray tracing extensions: no device to test them on
+- Building the BVH on the GPU
+- Writable storage textures: storage buffers are enough here. Add them when a shader needs them
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| Rays slip between triangles on WebGPU, which has no `precise` | The comparison counts missed hits. If any appear, enlarge the triangle test slightly |
+| Slow traversal on Vulkan or WebGPU | Measured in Phase 2, before anything depends on it |
+| Compute work outside a frame disturbs frame synchronization | `SubmitAndWait()` never touches the swap chain. Existing frames are compared before and after |
+| Very large scenes exceed 128 MB per buffer on WebGPU | Report it and leave the feature off. About 2.8 million triangles fit |
+
+## Files
+
+| File | Phase |
+|---|---|
+| `include/metagfx/rhi/Types.h`, `GraphicsDevice.h`, `CommandBuffer.h` | 1 |
+| `src/rhi/{vulkan,metal,webgpu}/*` (pipeline, command buffer, descriptor set, device, shader) | 1, 3 |
+| `include/metagfx/renderer/RayTracingScene.h`, `src/renderer/RayTracingScene.cpp` | 2, 3 |
+| `src/app/trace_bvh.glsl`, `trace_hardware.glsl`, `trace_view.comp` | 2–4 |
+| `src/rhi/metal/MetalAccelerationStructure.cpp` | 3 |
+| `src/app/ApplicationRayQuery.cpp` | 2, 4 |
+
+## Delivery
+
+One commit per phase. On completion, add `docs/ray_tracing.md` and update `docs/rhi.md`, the backend documents, `docs/README.md`, `CLAUDE.md` and the roadmap.
+
+## Decisions
+
+1. The compute path stays on Metal, switchable in the UI, although hardware is the default.
+2. Writable storage textures are left out until something needs them.
+3. The milestone ends with the live debug view. Shadows belong to 6.3.

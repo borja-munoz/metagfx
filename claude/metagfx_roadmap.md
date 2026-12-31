@@ -339,7 +339,7 @@ See `claude/milestone_6_1/implementation_plan.md` for the detailed plan.
 
 - **RHI Compute Support** (does not exist yet):
   - Compute pipelines and `CommandBuffer::Dispatch()`
-  - Writable storage buffers and textures
+  - Writable storage buffers (storage textures when a shader needs them)
 
 - **Compute Path** (Vulkan, WebGPU, and any device without hardware support):
   - Upload the CPU BVH from Milestone 6.1 to storage buffers
