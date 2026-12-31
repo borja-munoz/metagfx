@@ -51,15 +51,7 @@ public:
     uint64 GetMemory() const override;
 
 private:
-    struct Upload {
-        const void* data;
-        uint64 size;
-        const char* name;
-        Ref<rhi::Buffer>* buffer;
-    };
-
     explicit ComputeRayTracingScene(Ref<rhi::GraphicsDevice> device) : m_Device(std::move(device)) {}
-    bool UploadBuffers(const std::vector<Upload>& uploads);
 
     Ref<rhi::GraphicsDevice> m_Device;
     Ref<rhi::Buffer> m_MeshNodes;  // Of all meshes, with indices into the whole buffers

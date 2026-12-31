@@ -12,6 +12,7 @@
 #include "metagfx/scene/Model.h"
 #include "metagfx/scene/Scene.h"
 #include "metagfx/renderer/RayTracingScene.h"
+#include "metagfx/renderer/RayTracingView.h"
 #include "metagfx/scene/SceneBVH.h"
 #include "metagfx/scene/PlanarMirror.h"
 #include "metagfx/scene/ShadowMap.h"
@@ -210,6 +211,7 @@ private:
     bool HasHardwareRayTracing() const;
     RayTracingScene* EnsureRayTracingScene();
     void ReleaseRayTracingScene();
+    bool PrepareRayTracedView();
     void UpdateSceneBVHInstances();
     void ReleaseSceneBVH();
     void PickSurface(const glm::vec2& screen);
@@ -303,6 +305,9 @@ private:
     float m_RayTracingBuildMs = 0.0f;
     std::string m_RayTracingStatus;
     bool m_RayTracingPathChanged = false;
+    std::unique_ptr<RayTracingView> m_RayTracingView;  // Belongs to m_RayTracingScene
+    bool m_ShowRayTracedView = false;
+    RayTracingViewMode m_RayTracingViewMode = RayTracingViewMode::Normals;
     bool m_CompareRayTracing = false;  // At the start of the next frame, since it waits for the GPU
 
     // Model management

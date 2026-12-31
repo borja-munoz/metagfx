@@ -31,6 +31,7 @@ add_executable(metagfx_gpu_tests
     TestGeometry.h
     TestUtils.h
     # Compiled in directly, to avoid building the whole engine
+    ${CMAKE_SOURCE_DIR}/src/renderer/BufferUpload.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/RayTracingCheck.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/RayTracingScene.cpp
     ${CMAKE_SOURCE_DIR}/src/scene/BVH.cpp

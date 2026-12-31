@@ -1,6 +1,6 @@
 # Milestone 6.2: GPU Ray Tracing – Implementation Plan
 
-**Status**: Phases 1 and 2 complete, Phase 3 implemented
+**Status**: Phases 1 to 3 complete, Phase 4 implemented, waiting for the user's validation
 
 ## Goal
 
@@ -142,12 +142,25 @@ The closest hit took 6 to 14 ms in the classroom and 4 to 8 ms in the bathroom, 
 
 ## Phase 4 – Ray-Traced View
 
-- **Debug view**: a compute shader traces one ray per pixel and writes the color to a storage buffer, which a full-screen triangle draws. Modes: normals, distance and instance. It replaces the image while it is on, and the UI stays on top.
+- **Debug view**: a compute shader traces one ray per pixel and writes the color to a storage buffer, which a full-screen triangle draws. Modes: normals, distance, meshes and instances. It replaces the image while it is on, and the UI stays on top.
 - **Per frame**: camera and settings are double-buffered, as required by the per-frame buffer rule. So is the output.
 - **Statistics**: path in use, build and upload time, GPU memory.
-- **Camera rays** come from the inverse view-projection, as in `Camera::GetRay()`.
+- **Camera rays**: `Camera::GetRay()` gives them at three corners of the screen, and the shader interpolates. The inverse view-projection would lose precision in floats.
+- **Normals**: three per triangle, packed into 32 bits each, in one buffer for all meshes. The view uses 7 storage buffers of the 8 that WebGPU guarantees.
 
 **Exit criteria**: ray-traced normals match the rasterized ones on the three backends, as the CPU image did (fewer than 100 of 583,271 pixels). Correct after orbiting, resizing, changing model, switching backend and changing the instance grid. To be validated by the user.
+
+**Results**, ray-traced against rasterized normals at 900 x 640. 285,261 pixels are compared, those outside the UI. The three backends, and the compute path on Metal, give the same counts:
+
+| Scene | Pixels that differ by more than 8 of 255 | Not explained by an edge |
+|---|---|---|
+| Classroom | 35 | 6 |
+| Classroom, after orbiting | 50 | 2 |
+| Bathroom | 22 | 2 |
+| Bunny | 1 | 0 |
+| Helmet, 5 x 5 grid | 17 | 7 |
+
+Changing the model or the backend while the view is on gives fewer than 10. Turning it off restores the usual image exactly.
 
 ---
 
@@ -175,7 +188,9 @@ The closest hit took 6 to 14 ms in the classroom and 4 to 8 ms in the bathroom, 
 | `include/metagfx/rhi/Types.h`, `GraphicsDevice.h`, `CommandBuffer.h` | 1 |
 | `src/rhi/{vulkan,metal,webgpu}/*` (pipeline, command buffer, descriptor set, device, shader) | 1, 3 |
 | `include/metagfx/renderer/RayTracingScene.h`, `src/renderer/RayTracingScene.cpp` | 2, 3 |
-| `src/app/trace_bvh.glsl`, `trace_hardware.glsl`, `trace_view.comp` | 2–4 |
+| `src/renderer/trace.glsl`, `trace_bvh.glsl`, `trace_hardware.glsl`, `trace_rays.comp`, `trace_view.*` | 2–4 |
+| `include/metagfx/renderer/RayTracingCheck.h`, `src/renderer/RayTracingCheck.cpp` | 2 |
+| `include/metagfx/renderer/RayTracingView.h`, `src/renderer/RayTracingView.cpp` | 4 |
 | `src/rhi/metal/MetalAccelerationStructure.cpp` | 3 |
 | `src/app/ApplicationRayQuery.cpp` | 2, 4 |
 

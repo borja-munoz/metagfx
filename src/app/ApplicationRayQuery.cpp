@@ -2,7 +2,8 @@
 // src/app/ApplicationRayQuery.cpp
 //
 // Ray queries against the loaded model: click to pick a surface, an image of the surface
-// normals to compare with the rasterized ones, and a comparison of the GPU with the CPU.
+// normals to compare with the rasterized ones, a comparison of the GPU with the CPU, and a view
+// that is ray traced on the GPU every frame.
 // ============================================================================
 #include "Application.h"
 #include "metagfx/core/Logger.h"
@@ -97,7 +98,25 @@ RayTracingScene* Application::EnsureRayTracingScene() {
     return m_RayTracingScene.get();
 }
 
+// Before recording a frame. Returns false to draw the usual image instead.
+bool Application::PrepareRayTracedView() {
+    const RayTracingScene* scene = EnsureRayTracingScene();
+    if (scene && !m_RayTracingView) {
+        m_RayTracingView = RayTracingView::Create(m_Device, *scene, GetMeshViews(), m_InstanceTransforms);
+        m_Device->SetActiveDescriptorSetLayout(m_DescriptorSet[0]);  // Changed to create the pipelines
+    }
+    const auto swapChain = m_Device->GetSwapChain();
+    if (m_RayTracingView && m_RayTracingView->Prepare(swapChain->GetWidth(), swapChain->GetHeight())) return true;
+
+    m_ShowRayTracedView = false;  // Trying again every frame would be slow
+    m_RayTracingStatus = "The GPU cannot trace this model";
+    METAGFX_WARN << "Ray-traced view: " << m_RayTracingStatus;
+    return false;
+}
+
 void Application::ReleaseRayTracingScene() {
+    if (m_RayTracingScene || m_RayTracingView) m_Device->WaitIdle();  // Frames in flight may use them
+    m_RayTracingView.reset();
     m_RayTracingScene.reset();
     m_RayTracingStatus.clear();
 }
@@ -111,9 +130,12 @@ void Application::UpdateSceneBVHInstances() {
         m_SceneBVHStats = m_SceneBVH->GetStats();
     }
     if (auto* hardware = dynamic_cast<HardwareRayTracingScene*>(m_RayTracingScene.get())) {
-        if (!hardware->SetTransforms(m_InstanceTransforms)) m_RayTracingScene.reset();
+        if (!hardware->SetTransforms(m_InstanceTransforms)) ReleaseRayTracingScene();
     } else if (auto* compute = dynamic_cast<ComputeRayTracingScene*>(m_RayTracingScene.get())) {
-        if (!compute->SetInstances(*m_SceneBVH)) m_RayTracingScene.reset();
+        if (!compute->SetInstances(*m_SceneBVH)) ReleaseRayTracingScene();
+    }
+    if (m_RayTracingView && !m_RayTracingView->SetTransforms(*m_RayTracingScene, m_InstanceTransforms)) {
+        ReleaseRayTracingScene();
     }
 }
 
@@ -254,6 +276,18 @@ void Application::DrawRayQueryControls() {
     } else {
         ImGui::TextDisabled("GPU path: compute shader");
     }
+    ImGui::Checkbox("Ray-Traced View", &m_ShowRayTracedView);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Traces one ray per pixel on the GPU every frame.\n"
+                          "Only the model is traced, at full detail.");
+    }
+    if (m_ShowRayTracedView) {
+        const char* modes[] = { "Normals", "Distance", "Meshes", "Instances" };
+        int mode = static_cast<int>(m_RayTracingViewMode);
+        if (ImGui::Combo("Show", &mode, modes, IM_ARRAYSIZE(modes))) {
+            m_RayTracingViewMode = static_cast<RayTracingViewMode>(mode);
+        }
+    }
     if (ImGui::Button("Compare GPU with CPU")) {
         m_CompareRayTracing = true;
     }
@@ -267,6 +301,9 @@ void Application::DrawRayQueryControls() {
 
     if (m_RayTracingScene) {
         ImGui::Text("GPU memory:    %.1f MB", static_cast<double>(m_RayTracingScene->GetMemory()) / 1e6);
+        if (m_RayTracingView) {
+            ImGui::Text("  and the view: %.1f MB", static_cast<double>(m_RayTracingView->GetMemory()) / 1e6);
+        }
         ImGui::Text("GPU build:     %.0f ms", m_RayTracingBuildMs);
     }
     if (!m_SceneBVH) {

@@ -416,7 +416,7 @@ struct DescriptorBindingDesc {
     Ref<Buffer> buffer;    // For UniformBuffer, StorageBuffer
     Ref<Texture> texture;  // For SampledTexture, StorageTexture
     Ref<Sampler> sampler;  // For SampledTexture, Sampler
-    Ref<AccelerationStructure> accelerationStructure;
+    Ref<AccelerationStructure> accelerationStructure = nullptr;
 };
 
 // Descriptor set layout description

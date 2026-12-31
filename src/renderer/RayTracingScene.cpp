@@ -3,7 +3,7 @@
 // ============================================================================
 #include "metagfx/renderer/RayTracingScene.h"
 
-#include "metagfx/core/Logger.h"
+#include "BufferUpload.h"
 #include "metagfx/rhi/AccelerationStructure.h"
 #include "metagfx/rhi/Buffer.h"
 #include "metagfx/rhi/CommandBuffer.h"
@@ -36,7 +36,7 @@ std::unique_ptr<ComputeRayTracingScene> ComputeRayTracingScene::Create(Ref<Graph
         triangles.insert(triangles.end(), mesh.GetTriangles().begin(), mesh.GetTriangles().end());
     }
 
-    const bool uploaded = scene->UploadBuffers({
+    const bool uploaded = UploadStorageBuffers(*device, {
         { nodes.data(), nodes.size() * sizeof(BVHNode), "BVH mesh nodes", &scene->m_MeshNodes },
         { triangles.data(), triangles.size() * sizeof(BVHTriangle), "BVH triangles", &scene->m_MeshTriangles },
     });
@@ -49,46 +49,10 @@ bool ComputeRayTracingScene::SetInstances(const SceneBVH& bvh) {
 
     std::vector<BVHInstance> instances = bvh.GetInstances();
     for (BVHInstance& instance : instances) instance.padding[0] = m_RootNodes[instance.mesh];
-    return UploadBuffers({
+    return UploadStorageBuffers(*m_Device, {
         { bvh.GetNodes().data(), bvh.GetNodes().size() * sizeof(BVHNode), "BVH instance nodes", &m_InstanceNodes },
         { instances.data(), instances.size() * sizeof(BVHInstance), "BVH instances", &m_Instances },
     });
-}
-
-// Into new buffers in GPU memory, which replace the old ones if everything worked
-bool ComputeRayTracingScene::UploadBuffers(const std::vector<Upload>& uploads) {
-    const uint64 maxSize = m_Device->GetDeviceInfo().maxStorageBufferSize;
-    for (const Upload& upload : uploads) {
-        if (upload.size > maxSize) {
-            METAGFX_ERROR << "Ray tracing: " << upload.name << " need " << upload.size / 1000000
-                          << " MB, but the device allows " << maxSize / 1000000 << " MB per buffer";
-            return false;
-        }
-    }
-
-    std::vector<Ref<Buffer>> staging, buffers;
-    auto cmd = m_Device->CreateCommandBuffer();
-    cmd->Begin();
-    for (const Upload& upload : uploads) {
-        BufferDesc desc{};
-        desc.size = upload.size;
-        desc.debugName = upload.name;
-        desc.usage = BufferUsage::TransferSrc;
-        desc.memoryUsage = MemoryUsage::CPUToGPU;
-        staging.push_back(m_Device->CreateBuffer(desc));
-        staging.back()->CopyData(upload.data, upload.size);
-
-        desc.usage = BufferUsage::Storage | BufferUsage::TransferDst;
-        desc.memoryUsage = MemoryUsage::GPUOnly;
-        buffers.push_back(m_Device->CreateBuffer(desc));
-        cmd->CopyBuffer(staging.back(), buffers.back(), upload.size);
-        cmd->BufferMemoryBarrier(buffers.back(), BufferAccess::CopyWrite, BufferAccess::ComputeRead);
-    }
-    cmd->End();
-    m_Device->SubmitAndWait(cmd);
-
-    for (size_t i = 0; i < uploads.size(); ++i) *uploads[i].buffer = buffers[i];
-    return true;
 }
 
 std::vector<DescriptorBindingDesc> ComputeRayTracingScene::GetBindings() const {
