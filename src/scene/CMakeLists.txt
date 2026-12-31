@@ -2,6 +2,7 @@
 # src/scene/CMakeLists.txt
 # ============================================================================
 set(SCENE_SOURCES
+    BVH.cpp
     Camera.cpp
     Light.cpp
     LoopSubdivision.cpp
@@ -17,6 +18,7 @@ set(SCENE_SOURCES
 )
 
 set(SCENE_HEADERS
+    ${CMAKE_SOURCE_DIR}/include/metagfx/scene/BVH.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/Camera.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/Light.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/LoopSubdivision.h

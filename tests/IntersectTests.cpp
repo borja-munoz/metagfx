@@ -1,26 +1,20 @@
 #include "Test.h"
+#include "TestUtils.h"
 #include "metagfx/math/Intersect.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <array>
-#include <random>
+#include <vector>
 
 using namespace metagfx;
+using test::MakeRay;
+using test::Random;
 
 namespace {
 
 constexpr float INF = std::numeric_limits<float>::infinity();
 
 const glm::vec3 A(0.0f, 0.0f, 0.0f), B(1.0f, 0.0f, 0.0f), C(0.0f, 1.0f, 0.0f);  // Faces +Z
-
-Ray MakeRay(const glm::vec3& origin, const glm::vec3& direction, float tMin = 0.0f, float tMax = INF) {
-    Ray ray;
-    ray.origin = origin;
-    ray.direction = direction;
-    ray.tMin = tMin;
-    ray.tMax = tMax;
-    return ray;
-}
 
 bool HitsBox(const Ray& ray, const AABB& box, float* tEnter = nullptr) {
     float t = 0.0f;
@@ -38,18 +32,6 @@ bool HitsTriangle(const Ray& ray, const glm::vec3& a, const glm::vec3& b, const 
 }
 
 bool Near(float a, float b, float tolerance = 1e-5f) { return std::abs(a - b) <= tolerance; }
-
-class Random {
-public:
-    float Float(float low, float high) { return std::uniform_real_distribution<float>(low, high)(m_Engine); }
-    glm::vec3 Vec3(float low, float high) {
-        const float x = Float(low, high), y = Float(low, high), z = Float(low, high);
-        return { x, y, z };
-    }
-
-private:
-    std::mt19937 m_Engine{ 12345 };
-};
 
 } // namespace
 

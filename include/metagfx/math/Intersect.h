@@ -39,7 +39,7 @@ public:
         constexpr float FAR_SCALE = 1.0000004f;
 
         float tNear = m_TMin;
-        float tFar  = tMax;
+        float tFar  = tMax * FAR_SCALE;
         for (int axis = 0; axis < 3; ++axis) {
             const bool negative = std::signbit(m_InvDirection[axis]);
             const float t0 = ((negative ? box.max : box.min)[axis] - m_Origin[axis]) * m_InvDirection[axis];

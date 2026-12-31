@@ -1,6 +1,6 @@
 # Milestone 6.1: BVH (Bounding Volume Hierarchy) – Implementation Plan
 
-**Status**: Phase 1 implemented, Phases 2–5 to do
+**Status**: Phases 1 and 2 complete, Phases 3–5 to do
 
 ## Goal
 
@@ -11,7 +11,7 @@ What later milestones need from it:
 
 | Milestone | Uses |
 |---|---|
-| 6.2 Hardware ray tracing | The RHI interfaces. The CPU BVH serves as the reference to test against |
+| 6.2 GPU ray tracing | The RHI interfaces. The BVH itself, uploaded for compute shaders on backends without hardware support, and as the reference to test against |
 | 6.3 Ray traced shadows | "Is anything in the way" (any-hit) queries |
 | 7.1 CPU path tracer | Closest-hit queries with normal, UV and material |
 
@@ -32,11 +32,13 @@ Checked on the development machine (Apple M3):
 Consequences:
 
 - Support must be a capability the application queries at runtime, not something every backend has.
-- In 6.2, only the Metal implementation can be tested on this machine. Vulkan ray tracing needs a Windows or Linux machine with a supported GPU.
+- Metal uses hardware ray tracing. Vulkan and WebGPU traverse the BVH in **compute shaders**, which runs on any GPU.
+- No machine with another ray tracing GPU is available, so the Vulkan ray tracing extensions are left for later.
+- The RHI has no compute support yet: no compute pipelines, no dispatch, and WebGPU storage buffers are read-only. Adding it belongs to 6.2.
 
 ### The roadmap's "conversion from CPU BVH to hardware AS" is not possible
 
-Vulkan and Metal build their own acceleration structures from triangle buffers, in a private format. They do not accept an existing BVH. The CPU and GPU structures will share the **input** (meshes and instances), not the tree. The 6.2 entry in the roadmap should be corrected.
+Vulkan and Metal build their own acceleration structures from triangle buffers, in a private format. They do not accept an existing BVH, so on Metal only the **input** (meshes and instances) is shared. The compute path does use our BVH directly, which is why its layout has to suit the GPU.
 
 ### Existing code
 
@@ -82,11 +84,21 @@ public:
 ```
 
 - **Construction**: top-down binned SAH with 16 bins per axis. Leaves hold up to 4 triangles, and a node becomes a leaf when splitting would not reduce the cost.
-- **Fallback**: when all centroids coincide, no split plane exists. Split the list in half if there are too many triangles for a leaf, so the tree depth stays bounded.
-- **Node layout**: 32 bytes, stored in one array, with sibling nodes next to each other.
-- **Triangle storage**: a copy of the positions in leaf order, with the original triangle index. Traversal then does not jump around the vertex buffer. For 541,000 triangles this takes about 22 MB, plus at most 35 MB of nodes.
+- **Fallback**: when all centroids coincide, no split plane exists. Split the list in half if there are too many triangles for a leaf.
+- **Depth limit**: 32 levels. Close to the limit, nodes are split in half instead of by SAH. Traversal then needs a stack of only 32 entries, on the CPU and in shaders.
+- **Node layout**: 32 bytes, stored in one array, with sibling nodes next to each other. Nodes and triangles match std430, so both arrays can be uploaded to storage buffers unchanged.
+- **Triangle storage**: a copy of the positions in leaf order, with the original triangle index. Traversal then does not jump around the vertex buffer. For 541,000 triangles this takes about 26 MB (48 bytes each), plus at most 35 MB of nodes.
 - **Traversal**: iterative with a fixed-size stack, nearer child first, skipping nodes beyond the closest hit so far.
 - **Bad input**: degenerate triangles, non-finite vertices and out-of-range indices are skipped with one warning per mesh.
+
+**Measured** (Release, one thread, Apple M3):
+
+| Scene | Triangles | Build | Depth | Memory | Closest hit |
+|---|---|---|---|---|---|
+| Classroom | 103,830 | 55 ms | 25 | 8 MB | 3.8 million rays/s |
+| Bathroom PLY meshes | 539,228 | 230 ms | 29 | 42 MB | 9.2 million rays/s |
+
+Each scene was built as a single mesh, with rays in random directions from one point. A Debug build is about 20 times slower.
 
 **Exit criteria**: closest-hit distances and occlusion match a brute-force loop over all triangles for random rays, on random triangle soup, a grid, a sphere, and thin and overlapping triangles. Every triangle appears in exactly one leaf, and every node contains its children.
 
@@ -147,14 +159,14 @@ New header `include/metagfx/rhi/AccelerationStructure.h`:
 
 Changes to existing types:
 
-- `DeviceInfo::supportsRayTracing`, false by default.
+- `DeviceInfo::rayTracing`: `None` by default, `Compute` (BVH traversal in shaders) or `Hardware`.
 - `GraphicsDevice::CreateAccelerationStructure()` returns `nullptr` and logs an error unless a backend overrides it.
 - `CommandBuffer::BuildAccelerationStructure()` and `UpdateAccelerationStructure()`, with a default that logs an error.
 - `BufferUsage::AccelerationStructureInput`, which Vulkan needs on vertex and index buffers.
 
 Scratch memory stays inside the backends, because its size and alignment rules differ. The application fills instances in our own format, and each backend converts them: Vulkan takes a row-major 3×4 matrix, Metal a column-major 4×3 one.
 
-`supportsRayTracing` stays false on every backend, including Metal, until 6.2 implements the builds.
+The capability stays `None` on every backend until 6.2 implements the builds. The interface must suit both kinds: a hardware structure hides its contents, while the compute one is a set of storage buffers filled from the CPU BVH.
 
 **Exit criteria**: all backends compile and behave as before. Each field has been checked against the Vulkan and Metal headers, with the mapping written in `docs/rhi.md`.
 
@@ -162,7 +174,7 @@ Scratch memory stays inside the backends, because its size and alignment rules d
 
 ## Out of Scope
 
-- GPU builds and ray tracing shaders (6.2)
+- Compute pipelines, GPU builds and ray tracing shaders (6.2)
 - Ray traced shadows (6.3)
 - Replacing the sphere-based frustum culling with the BVH
 - SIMD or wide (4 or 8 children) BVHs; revisit in 7.1 if the path tracer needs them
@@ -192,11 +204,10 @@ Scratch memory stays inside the backends, because its size and alignment rules d
 
 One commit per phase. Phases 1–3 are checked by tests; Phase 4 needs validation by the user.
 
-On completion, add `docs/bvh.md`, update `docs/rhi.md`, `docs/README.md` and `CLAUDE.md`, and correct the 6.2 entry in the roadmap.
+On completion, add `docs/bvh.md`, update `docs/rhi.md`, `docs/README.md` and `CLAUDE.md`.
 
 ## Decisions
 
 1. Metal acceleration structure builds wait for 6.2, as in the roadmap.
 2. Click-to-pick is included in Phase 4.
-
-**Open, needed before 6.2**: is a Windows or Linux machine with a ray tracing GPU available? If not, 6.2 should cover Metal only and leave Vulkan ray tracing for later.
+3. Platforms without native support intersect rays in compute shaders. On the available hardware that is every backend except Metal.
