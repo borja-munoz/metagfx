@@ -23,11 +23,13 @@ public:
     Ref<Sampler> CreateSampler(const SamplerDesc& desc) override;
     Ref<Shader> CreateShader(const ShaderDesc& desc) override;
     Ref<Pipeline> CreateGraphicsPipeline(const PipelineDesc& desc) override;
+    Ref<Pipeline> CreateComputePipeline(const ComputePipelineDesc& desc) override;
     Ref<Framebuffer> CreateFramebuffer(const FramebufferDesc& desc) override;
     Ref<DescriptorSet> CreateDescriptorSet(const DescriptorSetDesc& desc) override;
 
     Ref<CommandBuffer> CreateCommandBuffer() override;
     void SubmitCommandBuffer(Ref<CommandBuffer> commandBuffer) override;
+    void SubmitAndWait(Ref<CommandBuffer> commandBuffer) override;
     
     void WaitIdle() override;
     

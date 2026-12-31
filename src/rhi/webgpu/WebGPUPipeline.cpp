@@ -10,6 +10,19 @@
 namespace metagfx {
 namespace rhi {
 
+// Null (automatic layout) without a descriptor set
+static wgpu::PipelineLayout CreatePipelineLayout(WebGPUContext& context, const Ref<DescriptorSet>& descriptorSet) {
+    if (!descriptorSet) return nullptr;
+    wgpu::BindGroupLayout bindGroupLayout =
+        std::static_pointer_cast<WebGPUDescriptorSet>(descriptorSet)->GetBindGroupLayout();
+
+    wgpu::PipelineLayoutDescriptor layoutDesc{};
+    layoutDesc.label = "Pipeline Layout";
+    layoutDesc.bindGroupLayoutCount = 1;
+    layoutDesc.bindGroupLayouts = &bindGroupLayout;
+    return context.device.CreatePipelineLayout(&layoutDesc);
+}
+
 WebGPUPipeline::WebGPUPipeline(WebGPUContext& context, const PipelineDesc& desc)
     : m_Context(context) {
 
@@ -19,17 +32,7 @@ WebGPUPipeline::WebGPUPipeline(WebGPUContext& context, const PipelineDesc& desc)
     m_FrontFace = ToWebGPUFrontFace(desc.rasterization.frontFace);
 
     // Create pipeline layout from descriptor set layout (if provided)
-    wgpu::PipelineLayout pipelineLayout = nullptr;
-    if (desc.descriptorSetLayout) {
-        auto webgpuDescSet = std::static_pointer_cast<WebGPUDescriptorSet>(desc.descriptorSetLayout);
-        wgpu::BindGroupLayout bindGroupLayout = webgpuDescSet->GetBindGroupLayout();
-
-        wgpu::PipelineLayoutDescriptor layoutDesc{};
-        layoutDesc.label = "Pipeline Layout";
-        layoutDesc.bindGroupLayoutCount = 1;
-        layoutDesc.bindGroupLayouts = &bindGroupLayout;
-        pipelineLayout = m_Context.device.CreatePipelineLayout(&layoutDesc);
-    }
+    wgpu::PipelineLayout pipelineLayout = CreatePipelineLayout(m_Context, desc.descriptorSetLayout);
 
     // Create render pipeline descriptor
     wgpu::RenderPipelineDescriptor pipelineDesc{};
@@ -197,6 +200,22 @@ WebGPUPipeline::WebGPUPipeline(WebGPUContext& context, const PipelineDesc& desc)
 
 WebGPUPipeline::~WebGPUPipeline() {
     m_RenderPipeline = nullptr;
+}
+
+WebGPUComputePipeline::WebGPUComputePipeline(WebGPUContext& context, const ComputePipelineDesc& desc) {
+    auto shader = static_cast<WebGPUShader*>(desc.shader.get());
+
+    wgpu::ComputePipelineDescriptor pipelineDesc{};
+    pipelineDesc.label = desc.debugName ? desc.debugName : "Compute Pipeline";
+    pipelineDesc.layout = CreatePipelineLayout(context, desc.descriptorSetLayout);
+    pipelineDesc.compute.module = shader->GetModule();
+    pipelineDesc.compute.entryPoint = shader->GetEntryPoint().c_str();
+
+    m_ComputePipeline = context.device.CreateComputePipeline(&pipelineDesc);
+    if (!m_ComputePipeline) {
+        METAGFX_ERROR << "Failed to create compute pipeline";
+        throw std::runtime_error("Failed to create WebGPU compute pipeline");
+    }
 }
 
 } // namespace rhi

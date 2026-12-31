@@ -1268,11 +1268,7 @@ void Application::CreateInstanceBuffer() {
 
     // Store CPU-side so per-frame frustum culling can filter them
     m_InstanceTransforms = transforms;
-    if (m_SceneBVH) {
-        m_SceneBVH->SetTransforms(transforms);
-        m_SceneBVHStats = m_SceneBVH->GetStats();
-    }
-    m_PickedSurface.reset();
+    UpdateSceneBVHInstances();
 
     // Size the GPU buffer for the maximum number of instances so per-frame uploads
     // of a culled subset never need to reallocate
@@ -1593,6 +1589,18 @@ void Application::Render() {
         LoadModel(m_PendingModelPath);
     }
 
+    if (m_RayTracingPathChanged) {
+        m_RayTracingPathChanged = false;
+        ReleaseRayTracingScene();
+    }
+    if (m_CompareRayTracing) {
+        m_CompareRayTracing = false;
+        CompareRayTracing();
+    }
+
+    // Replaces the image, so the passes below are skipped
+    const bool showRayTracedView = m_ShowRayTracedView && PrepareRayTracedView();
+
     // Process deletion queue
     for (auto it = m_DeletionQueue.begin(); it != m_DeletionQueue.end(); ) {
         it->frameCount--;
@@ -1633,7 +1641,7 @@ void Application::Render() {
     const ModelPushConstants modelPushConst = MakeModelPushConstants();
     m_ModelPushConstantBuffer[m_CurrentFrame]->CopyData(&modelPushConst, sizeof(modelPushConst));
 
-    const ActiveMirror mirror = ResolveActiveMirror();
+    const ActiveMirror mirror = showRayTracedView ? ActiveMirror{} : ResolveActiveMirror();
     if (mirror.active) {
         EnsureMirrorResources();
     }
@@ -1659,7 +1667,12 @@ void Application::Render() {
     // =============================================================================
     // Shadow Pass: Render scene depth from each shadow-casting light
     // =============================================================================
-    RenderShadowPass(cmd);
+    if (showRayTracedView) {
+        const float distance = glm::distance(m_Camera->GetPosition(), m_Camera->GetOrbitTarget());
+        m_RayTracingView->Trace(*cmd, m_CurrentFrame, *m_Camera, m_RayTracingViewMode, distance);
+    } else {
+        RenderShadowPass(cmd);
+    }
 
     // =============================================================================
     // Reflection Pass: Render scene from the reflected camera for the active mirror
@@ -1706,8 +1719,13 @@ void Application::Render() {
         loggedModelTest = true;
     }
 
+    if (showRayTracedView) {
+        m_RayTracingView->Draw(*cmd, m_CurrentFrame);
+        m_Metrics.drawCalls++;
+    }
+
     // Draw the model FIRST - now enabled for Metal testing
-    if (enableWebGPUDrawing && m_Model && m_Model->IsValid()) {
+    if (!showRayTracedView && enableWebGPUDrawing && m_Model && m_Model->IsValid()) {
         // Frustum culling + instance count resolution
         //
         // • Instancing ON  → per-instance sphere test; upload only visible transforms.
@@ -1765,7 +1783,7 @@ void Application::Render() {
 
     // Render ground plane with simple grey material (if enabled)
     const bool floorMirrorActive = mirror.active && !mirror.fromScene;
-    if (!debugDisableAdvancedFeatures && m_ShowGroundPlane && !floorMirrorActive && m_GroundPlane && m_GroundPlane->IsValid()) {
+    if (!showRayTracedView && !debugDisableAdvancedFeatures && m_ShowGroundPlane && !floorMirrorActive && m_GroundPlane && m_GroundPlane->IsValid()) {
         // Create a simple grey material for the ground
         // Use darker grey to make shadows more visible
         MaterialProperties groundMat{};
@@ -1802,7 +1820,7 @@ void Application::Render() {
     }
 
     // Render skybox LAST (only where depth >= model depth)
-    if (enableWebGPUDrawing && !debugDisableAdvancedFeatures && m_ShowSkybox) {
+    if (!showRayTracedView && enableWebGPUDrawing && !debugDisableAdvancedFeatures && m_ShowSkybox) {
         DrawSkybox(cmd, m_SkyboxDescriptorSet[m_CurrentFrame]);
     }
 

@@ -23,7 +23,7 @@ The interfaces include only what's needed for:
 - Material system (Phase 2)
 - Advanced rendering (Phase 7-8)
 
-Additional features (like compute shaders) will be added as needed. The ray tracing interfaces exist, but no backend implements them yet.
+Additional features are added as needed. For example, compute shaders can write to storage buffers but not to textures, because nothing needs that yet.
 
 ### 4. Type Safety
 - Strong typing with enums and structs
@@ -73,7 +73,7 @@ device->GetSwapChain()->Present();
 1. **GraphicsDevice** - Main device interface
    - Device creation and information
    - Resource creation (buffers, textures, shaders, pipelines)
-   - Command buffer management
+   - Command buffer management, for frames and for work outside them (`SubmitAndWait()`)
    - Synchronization
 
 2. **Buffer** - GPU buffer abstraction
@@ -100,7 +100,7 @@ device->GetSwapChain()->Present();
    - Stage identification
    - Bytecode management
 
-7. **Pipeline** - Graphics pipeline state
+7. **Pipeline** - Graphics or compute pipeline state
    - Combines shaders, vertex layout, rasterization state
    - Depth/stencil and blending configuration
 
@@ -110,7 +110,8 @@ device->GetSwapChain()->Present();
    - Pipeline binding
    - Viewport and scissor
    - Draw commands (indexed and non-indexed)
-   - Buffer copies
+   - Compute dispatches
+   - Buffer copies and barriers
 
 9. **SwapChain** - Presentation
    - Back buffer access
@@ -119,15 +120,41 @@ device->GetSwapChain()->Present();
 
 10. **AccelerationStructure** - Hardware ray tracing (see below)
 
+## Compute
+
+```cpp
+ComputePipelineDesc desc;
+desc.shader = shader;  // ShaderStage::Compute
+desc.descriptorSetLayout = descriptorSet;  // Any set with the same bindings
+auto pipeline = device->CreateComputePipeline(desc);
+
+cmd->BindPipeline(pipeline);  // Outside BeginRendering/EndRendering, and before the descriptor set
+cmd->BindDescriptorSet(pipeline, descriptorSet);
+cmd->Dispatch(groupsX, groupsY);  // In workgroups, whose own size is set by the shader
+cmd->BufferMemoryBarrier(results, BufferAccess::ComputeWrite, BufferAccess::FragmentRead);
+```
+
+- **Storage buffers**: `StorageBuffer` is read-only in shaders, which must declare it `readonly`. `ReadWriteStorageBuffer` is for compute shaders only.
+- **Barriers**: `BufferMemoryBarrier()` takes the previous and the next access. Only Vulkan needs it, but call it for every backend.
+- **Settings** go in uniform buffers. Push constants are not supported in compute shaders.
+- **Outside a frame**: `SubmitAndWait()` submits uploads or queries without presenting, and returns when the GPU has finished.
+- **Reading back**: copy to a `GPUToCPU` buffer with a barrier to `HostRead`, submit with `SubmitAndWait()`, then `Map()`.
+- **Size**: a shader can use buffers of up to `DeviceInfo::maxStorageBufferSize`.
+- Avoid `.length()` on buffer arrays: SPIRV-Cross needs an extra buffer for it on Metal.
+
+`tests/ComputeTests.cpp` has a complete example.
+
 ## Ray Tracing
+
+[GPU Ray Tracing](ray_tracing.md) explains how shaders trace rays on every backend. This section covers what the RHI offers for it.
 
 `DeviceInfo::rayTracing` tells how a device can trace rays:
 
-| Value | Meaning | Planned for (Milestone 6.2) |
+| Value | Meaning | Backends |
 |---|---|---|
-| `None` | No support. The value of every backend today | |
-| `Compute` | Compute shaders trace the arrays of `SceneBVH` from storage buffers | Vulkan, WebGPU |
-| `Hardware` | `AccelerationStructure` is available | Metal |
+| `None` | No support | |
+| `Compute` | Compute shaders trace the arrays of `SceneBVH` from storage buffers | Vulkan, WebGPU, Metal without ray tracing |
+| `Hardware` | `AccelerationStructure` is available. So is everything that `Compute` offers | Metal from macOS 12, if the GPU supports it |
 
 `AccelerationStructure` is for hardware only. The [BVH](bvh.md) belongs to the scene layer, above the RHI, so a compute backend could not build one from GPU buffers.
 
@@ -145,7 +172,9 @@ cmd->BuildAccelerationStructure(mesh);  // Outside BeginRendering/EndRendering
 cmd->BuildAccelerationStructure(scene, instances);
 ```
 
-How the fields map to each API, checked against the Vulkan and metal-cpp headers:
+Compute shaders receive the top level through `DescriptorType::AccelerationStructure`. `UpdateAccelerationStructure()` changes a structure in place after its vertices or instances moved. The tests cover it, but the application does not use it yet.
+
+How the fields map to each API. Only Metal is implemented; the Vulkan column was checked against its headers:
 
 | RHI | Vulkan | Metal |
 |---|---|---|
@@ -165,14 +194,12 @@ How the fields map to each API, checked against the Vulkan and metal-cpp headers
 | `AllowUpdate` | `ALLOW_UPDATE` | `AccelerationStructureUsageRefit` |
 | Update | Build in `UPDATE` mode, onto itself | `refitAccelerationStructure`, without a destination |
 
-Notes for the implementations:
+Notes on the implementations:
 
-- **Front side**: on Metal, leave the winding option of the instances at its default. Its name suggests otherwise, but `TriangleFrontFacingWindingCounterClockwise` swaps front and back for our meshes. On Vulkan, check this on real hardware.
+- **Front side**: on Metal, the backend leaves the winding option of the instances at its default. Its name suggests otherwise, but `TriangleFrontFacingWindingCounterClockwise` swaps front and back for our meshes. On Vulkan, check this on real hardware.
 - **Scratch memory and instance buffers** stay inside the backends, because their size and alignment rules differ.
-- **Metal** needs `useResource` for every bottom-level structure when tracing.
+- **Metal** needs `useResource` for every bottom-level structure when tracing. The backend calls it when binding the top level.
 - **Vulkan** also needs `VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT` for `BufferUsage::AccelerationStructureInput`. The flag is ignored until the extensions are supported.
-
-A throwaway Metal implementation of this interface gave the same hits as the CPU BVH, including masks, mirrored instances and updates.
 
 ## File Structure
 
@@ -268,6 +295,7 @@ Having multiple backend implementations provides:
 ---
 
 **See Also**:
+- [GPU Ray Tracing](ray_tracing.md) - Tracing rays in shaders
 - [BVH and Ray Queries](bvh.md) - Ray tracing on the CPU
 - [Modern Graphics APIs](modern_graphics_apis.md) - Underlying concepts
 - [Vulkan Implementation](vulkan.md) - Vulkan-specific details

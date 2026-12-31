@@ -3,6 +3,7 @@
 // ============================================================================
 #include "metagfx/core/Logger.h"
 #include "metagfx/rhi/metal/MetalDevice.h"
+#include "metagfx/rhi/metal/MetalAccelerationStructure.h"
 #include "metagfx/rhi/metal/MetalSwapChain.h"
 #include "metagfx/rhi/metal/MetalBuffer.h"
 #include "metagfx/rhi/metal/MetalTexture.h"
@@ -34,6 +35,8 @@ MetalDevice::MetalDevice(SDL_Window* window) : m_Window(window) {
     m_DeviceInfo.deviceName = std::string(deviceName);
     m_DeviceInfo.api = GraphicsAPI::Metal;
     m_DeviceInfo.apiVersion = 0; // Metal doesn't have a version number like Vulkan
+    m_DeviceInfo.rayTracing = m_Context.supportsRayTracing ? RayTracingSupport::Hardware : RayTracingSupport::Compute;
+    m_DeviceInfo.maxStorageBufferSize = m_Context.device->maxBufferLength();
 
     METAGFX_INFO << "Metal device initialized: " << m_DeviceInfo.deviceName;
 }
@@ -95,7 +98,9 @@ void MetalDevice::CreateDevice(SDL_Window* window) {
         m_Context.device->argumentBuffersSupport() != MTL::ArgumentBuffersTier1;
 
 #if TARGET_OS_OSX
-    m_Context.supportsRayTracing = m_Context.device->supportsRaytracing();
+    // Ray queries in shaders need MSL 2.4, which came with macOS 12
+    m_Context.supportsRayTracing = m_Context.device->supportsRaytracing() &&
+        NS::ProcessInfo::processInfo()->operatingSystemVersion().majorVersion >= 12;
 #else
     m_Context.supportsRayTracing = false;
 #endif
@@ -138,12 +143,23 @@ Ref<Pipeline> MetalDevice::CreateGraphicsPipeline(const PipelineDesc& desc) {
     return CreateRef<MetalPipeline>(m_Context, desc);
 }
 
+Ref<Pipeline> MetalDevice::CreateComputePipeline(const ComputePipelineDesc& desc) {
+    auto pipeline = CreateRef<MetalComputePipeline>(m_Context, desc);
+    return pipeline->GetState() ? pipeline : nullptr;
+}
+
 Ref<Framebuffer> MetalDevice::CreateFramebuffer(const FramebufferDesc& desc) {
     return CreateRef<MetalFramebuffer>(m_Context, desc);
 }
 
 Ref<DescriptorSet> MetalDevice::CreateDescriptorSet(const DescriptorSetDesc& desc) {
     return CreateRef<MetalDescriptorSet>(m_Context, desc);
+}
+
+Ref<AccelerationStructure> MetalDevice::CreateAccelerationStructure(const AccelerationStructureDesc& desc) {
+    if (!m_Context.supportsRayTracing) return GraphicsDevice::CreateAccelerationStructure(desc);
+    auto structure = CreateRef<MetalAccelerationStructure>(m_Context, desc);
+    return structure->GetHandle() ? structure : nullptr;
 }
 
 void MetalDevice::SetActiveDescriptorSetLayout(Ref<DescriptorSet> descriptorSet) {
@@ -222,6 +238,18 @@ void MetalDevice::SubmitCommandBuffer(Ref<CommandBuffer> commandBuffer) {
 
     // Advance to next frame
     swapChain->AdvanceFrame();
+}
+
+void MetalDevice::SubmitAndWait(Ref<CommandBuffer> commandBuffer) {
+    MTL::CommandBuffer* handle = static_cast<MetalCommandBuffer*>(commandBuffer.get())->GetHandle();
+    if (!handle) return;
+
+    handle->commit();
+    handle->waitUntilCompleted();
+    if (handle->status() == MTL::CommandBufferStatusError) {
+        NS::Error* error = handle->error();
+        METAGFX_ERROR << "SubmitAndWait failed: " << (error ? error->localizedDescription()->utf8String() : "no details");
+    }
 }
 
 void MetalDevice::WaitIdle() {

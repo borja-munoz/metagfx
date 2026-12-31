@@ -1,0 +1,167 @@
+# GPU Ray Tracing
+
+Compute shaders can trace rays through the loaded model on every backend. A shader calls the same two functions everywhere, but two paths implement them:
+
+| Path | Backends | How |
+|---|---|---|
+| Compute | Vulkan, WebGPU, Metal without ray tracing | The shader traverses the CPU [BVH](bvh.md), uploaded to storage buffers |
+| Hardware | Metal, from macOS 12, on GPUs that support it | Acceleration structures built by the driver, and ray queries |
+
+`DeviceInfo::rayTracing` tells which one the device offers. The compute path also works where hardware is available, so the two can be compared.
+
+Normal rendering does not use ray tracing yet. The result can be seen in a debug view.
+
+| File | Contents |
+|---|---|
+| `include/metagfx/renderer/RayTracingScene.h` | The model on the GPU, one class per path |
+| `src/renderer/trace.glsl` | The functions for shaders. Includes `trace_bvh.glsl` or `trace_hardware.glsl` |
+| `include/metagfx/renderer/RayTracingView.h`, `src/renderer/trace_view.*` | The debug view |
+| `include/metagfx/renderer/RayTracingCheck.h`, `src/renderer/trace_rays.comp` | Comparison with the CPU |
+| `src/app/ApplicationRayQuery.cpp` | Creation, updates and UI |
+| `tests/RayTracingTests.cpp`, `ComputeTests.cpp` | GPU tests |
+
+## Tracing rays in a shader
+
+```glsl
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "trace.glsl"
+
+Ray shadowRay;
+shadowRay.origin = origin;
+shadowRay.tMin = 0.001;
+shadowRay.direction = direction;
+shadowRay.tMax = 100.0;  // Must be finite
+
+Hit hit;
+if (traceClosest(shadowRay, hit)) { /* hit.t, mesh, triangle, instance, barycentrics, frontFace */ }
+bool shadowed = traceAny(shadowRay);  // Stops at the first hit
+```
+
+- Bindings 0 to 3 belong to the scene. The shader's own start at 4.
+- Hits count when `tMin < t < tMax`. The direction does not have to be normalized: `t` is measured in multiples of it.
+- `barycentrics` are the weights of the triangle's second and third vertex.
+- `instance` is the index into the transforms that the scene was made from.
+- `hit` is only valid if `traceClosest()` returns true.
+
+Compile every such shader twice, once per path, and convert both results with `src/app/convert_spv.py`:
+
+```bash
+glslangValidator -V name.comp -o name.comp.spv
+glslangValidator -V --target-env vulkan1.2 -DTRACE_HARDWARE name.comp -o name_hardware.comp.spv
+```
+
+Changing `trace.glsl` or the files it includes means compiling every shader that uses it again.
+
+## Using it from C++
+
+```cpp
+// Compute path
+auto scene = ComputeRayTracingScene::Create(device, sceneBVH);
+// Hardware path, from the buffers that the meshes already have
+auto scene = HardwareRayTracingScene::Create(device, meshBuffers, transforms);
+
+DescriptorSetDesc desc;
+desc.bindings = scene->GetBindings();  // Then add the shader's own, from 4
+```
+
+- Pick the shader version with `scene->GetPath()`.
+- Creating a scene and moving its instances wait for the GPU, so neither can be done while recording a frame.
+- `SetInstances()` (compute) and `SetTransforms()` (hardware) move the copies without touching the meshes. Call `GetBindings()` again afterwards.
+- `Create()` returns null if there is nothing to trace or the device cannot do it.
+
+See [RHI](rhi.md#compute) for compute pipelines, dispatches and barriers.
+
+## Compute path
+
+The arrays of all meshes are joined into one buffer of nodes and one of triangles. Indices are made relative to the whole buffers, so the shader needs no table of meshes. Two more buffers hold the nodes over the instances, and the instances.
+
+Traversal is one loop with one stack for both levels. The stack has 64 entries, which is enough because the CPU limits each level to a depth of 32.
+
+**Watertightness**: rays must not slip between triangles that share an edge. The CPU uses double precision for this, which shaders do not have. Instead, `traceEdge()` always computes an edge from the same end, so both triangles get exactly opposite results. This works even if the compiler fuses operations, which WGSL offers no way to prevent.
+
+**Limits**: a buffer cannot exceed `DeviceInfo::maxStorageBufferSize`, which is at least 128 MB. That is enough for about 2.8 million triangles. WebGPU guarantees 8 storage buffers per shader stage, of which the scene uses 4.
+
+## Hardware path
+
+The bottom level holds the whole model, with one geometry per mesh, and the top level holds the copies. A hit then gives the mesh and the copy directly. Meshes that are not drawn keep their place with a triangle that no ray can hit.
+
+SPIRV-Cross translates `GL_EXT_ray_query` to Metal. Do not name a variable `ray` in a function that uses ray queries: it clashes with the Metal type of that name.
+
+The [RHI document](rhi.md#ray-tracing) describes acceleration structures.
+
+## In the application
+
+Everything is under **Ray Queries**:
+
+- **Ray-Traced View** replaces the image with one ray per pixel, traced again every frame. The UI stays on top.
+- **Show** selects what it displays:
+
+| Mode | Shows |
+|---|---|
+| Normals | World space normals, with the colors of **Shadow Mapping > Debug Mode > Normals** |
+| Distance | Brighter is closer. Medium gray is the distance to the point that the camera orbits |
+| Meshes | One color per mesh |
+| Instances | One color per copy of the model |
+
+- **Hardware Ray Tracing** (only where available) switches between the paths. The image should not visibly change.
+- **Compare GPU with CPU** traces the current view on both, and shows the differences and the times.
+- GPU memory and build time are shown below.
+
+The GPU scene is created on first use, at full detail (LOD 0), and dropped with the model.
+
+### How the view works
+
+`trace_view.comp` writes one color per pixel to a storage buffer, and a full-screen triangle draws it. `Camera::GetRay()` gives the rays at three corners of the screen and the shader interpolates, which is more precise than inverting the view-projection matrix in floats. Settings and pixels exist once per frame in flight.
+
+The shader needs the vertex normals, which are not part of the scene. The view uploads three per triangle, packed into 32 bits each. It uses 7 of the 8 storage buffers that WebGPU guarantees.
+
+## Accuracy
+
+Camera rays compared with the CPU, 576,000 or 874,800 per run. The compute column covers the three backends:
+
+| Scene | Compute: hit or miss differs | Compute: other distance | Hardware: any difference in either |
+|---|---|---|---|
+| Classroom | 0 | 0 | 0 |
+| Classroom, 5×5 grid | 0 | up to 2 | 0 |
+| Bathroom | 0 | up to 1 | 0 |
+| Bunny, 1 and 49 copies | 0 | 0 | 0 |
+
+Rays that pass an edge, or hit overlapping surfaces, may report another triangle at the same distance. This is expected.
+
+The view's normals match the rasterized ones, except for at most 50 of the 285,261 pixels compared. Most of those are at the edges of triangles.
+
+## Performance
+
+Closest hit for 874,800 camera rays on an Apple M3, including the wait for the GPU:
+
+| Scene | Compute | Hardware | Hardware build | Hardware memory |
+|---|---|---|---|---|
+| Classroom | 6 to 14 ms | 5 to 6 ms | 19 to 33 ms | 8.6 MB |
+| Bathroom | 4 to 8 ms | 3 ms | 39 ms | 49.7 MB |
+
+The compute times are for 576,000 or 874,800 rays. They vary between runs, and show no clear difference between backends. The frame rate of the view has not been measured.
+
+## Tests
+
+```bash
+cmake .. -DMETAGFX_BUILD_TESTS=ON
+cmake --build . --target metagfx_gpu_tests
+./bin/metagfx_gpu_tests
+```
+
+They run on every backend of the build and on both paths, and need a GPU and a display. They compare generated scenes with the CPU, including moved, stretched and mirrored copies, and check that no ray leaves a closed mesh. The debug view has no automated test.
+
+## Limitations
+
+- **No materials**: the view cannot show the colors of the scene. A shader knows which mesh and triangle a ray hit, but materials, textures and lights are not available to it.
+- All surfaces block rays: alpha-tested and transparent ones too
+- The ground plane, the floor mirror and the skybox are not included
+- Vulkan always uses the compute path. The Vulkan ray tracing extensions are not supported, as there is no device to test them on
+- Meshes cannot be animated without creating the scene again
+
+---
+
+**See Also**:
+- [BVH and Ray Queries](bvh.md) - The CPU side, and how the BVH is built
+- [RHI](rhi.md) - Compute and acceleration structures

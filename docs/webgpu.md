@@ -72,7 +72,7 @@ include/metagfx/rhi/webgpu/
 ├── WebGPUTexture.h            # Textures and views (2D, cubemap, depth)
 ├── WebGPUSampler.h            # Sampler state
 ├── WebGPUShader.h             # SPIR-V → WGSL compilation (via Tint)
-├── WebGPUPipeline.h           # Graphics pipeline state (render pipeline)
+├── WebGPUPipeline.h           # Render and compute pipelines
 ├── WebGPUCommandBuffer.h      # Command encoder wrapper
 ├── WebGPUFramebuffer.h        # Render target references
 └── WebGPUDescriptorSet.h      # Bind group wrapper
@@ -85,7 +85,7 @@ src/rhi/webgpu/
 ├── WebGPUTexture.cpp          # Texture creation and upload
 ├── WebGPUSampler.cpp          # Sampler creation
 ├── WebGPUShader.cpp           # Tint SPIR-V → WGSL compilation
-├── WebGPUPipeline.cpp         # Render pipeline state objects
+├── WebGPUPipeline.cpp         # Render and compute pipeline creation
 ├── WebGPUCommandBuffer.cpp    # Command encoder implementation
 ├── WebGPUFramebuffer.cpp      # Framebuffer setup
 ├── WebGPUDescriptorSet.cpp    # Bind group management
@@ -220,6 +220,19 @@ m_BindGroup = m_Context.device.CreateBindGroup(&groupDesc);
 ```cpp
 m_RenderPass.SetBindGroup(groupIndex, bindGroup, 0, nullptr);
 ```
+
+---
+
+## Compute
+
+- `WebGPUCommandBuffer` begins a compute pass when a compute pipeline is bound, and ends it when other work begins. Barriers do nothing: WebGPU orders the work itself.
+- `StorageBuffer` becomes `ReadOnlyStorage` and `ReadWriteStorageBuffer` becomes `Storage`. The shader must match, so read-only buffers need `readonly` in GLSL.
+- Push constants do not work in compute shaders. Use a uniform buffer.
+- WebGPU guarantees 8 storage buffers per shader stage, and 128 MB for each.
+- `SubmitAndWait()` and `Map()` call `instance.ProcessEvents()` until their callback arrives. `device.Tick()` is not enough.
+- WGSL has no `precise`, so the compiler may fuse operations. Code that depends on exact rounding must be written so that this does not matter, like `traceEdge()` in `trace_bvh.glsl`.
+
+Rays are traced in compute shaders, as WebGPU has no hardware ray tracing. See [GPU Ray Tracing](ray_tracing.md).
 
 ---
 

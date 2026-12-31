@@ -35,6 +35,7 @@ public:
     virtual Ref<Sampler> CreateSampler(const SamplerDesc& desc) = 0;
     virtual Ref<Shader> CreateShader(const ShaderDesc& desc) = 0;
     virtual Ref<Pipeline> CreateGraphicsPipeline(const PipelineDesc& desc) = 0;
+    virtual Ref<Pipeline> CreateComputePipeline(const ComputePipelineDesc& desc) = 0;
     virtual Ref<Framebuffer> CreateFramebuffer(const FramebufferDesc& desc) = 0;
     virtual Ref<DescriptorSet> CreateDescriptorSet(const DescriptorSetDesc& desc) = 0;
 
@@ -48,6 +49,10 @@ public:
     // Command buffer management
     virtual Ref<CommandBuffer> CreateCommandBuffer() = 0;
     virtual void SubmitCommandBuffer(Ref<CommandBuffer> commandBuffer) = 0;
+
+    // For work that is not part of a frame, such as uploads and queries. Does not present, and
+    // returns when the GPU has finished. The command buffer must not draw to the swap chain.
+    virtual void SubmitAndWait(Ref<CommandBuffer> commandBuffer) = 0;
     
     // Synchronization
     virtual void WaitIdle() = 0;

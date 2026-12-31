@@ -30,7 +30,8 @@ public:
                                 const std::vector<ClearValue>& clearValues) = 0;
     virtual void EndRendering() = 0;
     
-    // Pipeline binding
+    // Pipeline binding. Compute pipelines are bound outside BeginRendering/EndRendering, and
+    // before their descriptor set.
     virtual void BindPipeline(Ref<Pipeline> pipeline) = 0;
     
     // Viewport and scissor
@@ -49,6 +50,9 @@ public:
                             uint32 firstIndex = 0, int32 vertexOffset = 0,
                             uint32 firstInstance = 0) = 0;
     
+    // Compute. Sizes are in workgroups, whose own size is set by the shader.
+    virtual void Dispatch(uint32 groupsX, uint32 groupsY = 1, uint32 groupsZ = 1) = 0;
+
     // Copy commands
     virtual void CopyBuffer(Ref<Buffer> src, Ref<Buffer> dst,
                            uint64 size, uint64 srcOffset = 0, uint64 dstOffset = 0) = 0;
@@ -61,8 +65,10 @@ public:
     virtual void PushConstants(Ref<Pipeline> pipeline, ShaderStage stages,
                                uint32 offset, uint32 size, const void* data) = 0;
 
-    // Memory barriers (for synchronization between CPU and GPU)
-    virtual void BufferMemoryBarrier(Ref<Buffer> buffer) = 0;
+    // Makes earlier writes to a buffer visible to later commands, or to the CPU (HostRead).
+    // Not inside BeginRendering/EndRendering. Only Vulkan needs it, but call it for every backend.
+    virtual void BufferMemoryBarrier(Ref<Buffer> buffer, BufferAccess from = BufferAccess::HostWrite,
+                                     BufferAccess to = BufferAccess::FragmentRead) = 0;
 
     // Acceleration structures (outside BeginRendering/EndRendering). Later commands see the
     // result without a barrier. The instances are for the top level only, and are copied.

@@ -25,10 +25,14 @@ MetalShader::MetalShader(MetalContext& context, const ShaderDesc& desc)
 
     spirv_cross::CompilerMSL mslCompiler(spirvData);
 
+    spirv_cross::ShaderResources resources = mslCompiler.get_shader_resources();
+
     // Set MSL options
     spirv_cross::CompilerMSL::Options mslOptions;
     mslOptions.platform = spirv_cross::CompilerMSL::Options::macOS;
-    mslOptions.msl_version = spirv_cross::CompilerMSL::Options::make_msl_version(2, 0);
+    mslOptions.msl_version = resources.acceleration_structures.empty()
+        ? spirv_cross::CompilerMSL::Options::make_msl_version(2, 0)
+        : spirv_cross::CompilerMSL::Options::make_msl_version(2, 4);  // For ray queries
     mslCompiler.set_msl_options(mslOptions);
 
     // Override resource bindings to preserve Vulkan binding indices in MSL
@@ -59,10 +63,10 @@ MetalShader::MetalShader(MetalContext& context, const ShaderDesc& desc)
         }
     };
 
-    // Get shader resources and add explicit binding overrides
-    spirv_cross::ShaderResources resources = mslCompiler.get_shader_resources();
+    // Add explicit binding overrides
     addResourceBindings(resources.uniform_buffers, spirv_cross::SPIRType::Struct, true);   // Buffers need offset
     addResourceBindings(resources.storage_buffers, spirv_cross::SPIRType::Struct, true);   // Buffers need offset
+    addResourceBindings(resources.acceleration_structures, spirv_cross::SPIRType::AccelerationStructure, true);  // Bound like buffers
     addResourceBindings(resources.sampled_images, spirv_cross::SPIRType::SampledImage, false);  // Textures, no offset
     addResourceBindings(resources.separate_images, spirv_cross::SPIRType::Image, false);        // Textures, no offset
     addResourceBindings(resources.separate_samplers, spirv_cross::SPIRType::Sampler, false);    // Samplers, no offset
@@ -80,6 +84,14 @@ MetalShader::MetalShader(MetalContext& context, const ShaderDesc& desc)
         mslCompiler.add_msl_resource_binding(pushConstBinding);
     }
 
+    // Metal takes this when dispatching instead of from the shader
+    if (desc.stage == ShaderStage::Compute) {
+        m_WorkgroupSize = MTL::Size(
+            mslCompiler.get_execution_mode_argument(spv::ExecutionModeLocalSize, 0),
+            mslCompiler.get_execution_mode_argument(spv::ExecutionModeLocalSize, 1),
+            mslCompiler.get_execution_mode_argument(spv::ExecutionModeLocalSize, 2));
+    }
+
     std::string mslSource;
     try {
         mslSource = mslCompiler.compile();
@@ -94,7 +106,8 @@ MetalShader::MetalShader(MetalContext& context, const ShaderDesc& desc)
     static int shaderCount = 0;
     shaderCount++;
     const char* stageName = (desc.stage == ShaderStage::Vertex) ? "VERTEX" :
-                            (desc.stage == ShaderStage::Fragment) ? "FRAGMENT" : "OTHER";
+                            (desc.stage == ShaderStage::Fragment) ? "FRAGMENT" :
+                            (desc.stage == ShaderStage::Compute) ? "COMPUTE" : "OTHER";
 
     // Log ALL shaders for now to debug the issue
     METAGFX_INFO << "=== MSL Shader " << shaderCount << " (" << stageName << ") ===";

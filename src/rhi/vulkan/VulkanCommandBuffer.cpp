@@ -264,7 +264,7 @@ void VulkanCommandBuffer::EndRendering() {
 
 void VulkanCommandBuffer::BindPipeline(Ref<Pipeline> pipeline) {
     auto vkPipeline = std::static_pointer_cast<VulkanPipeline>(pipeline);
-    vkCmdBindPipeline(m_CommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vkPipeline->GetHandle());
+    vkCmdBindPipeline(m_CommandBuffer, vkPipeline->GetBindPoint(), vkPipeline->GetHandle());
 }
 
 void VulkanCommandBuffer::SetViewport(const Viewport& viewport) {
@@ -311,6 +311,10 @@ void VulkanCommandBuffer::DrawIndexed(uint32 indexCount, uint32 instanceCount,
     vkCmdDrawIndexed(m_CommandBuffer, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
 }
 
+void VulkanCommandBuffer::Dispatch(uint32 groupsX, uint32 groupsY, uint32 groupsZ) {
+    vkCmdDispatch(m_CommandBuffer, groupsX, groupsY, groupsZ);
+}
+
 void VulkanCommandBuffer::CopyBuffer(Ref<Buffer> src, Ref<Buffer> dst,
                                     uint64 size, uint64 srcOffset, uint64 dstOffset) {
     auto vkSrc = std::static_pointer_cast<VulkanBuffer>(src);
@@ -324,8 +328,9 @@ void VulkanCommandBuffer::CopyBuffer(Ref<Buffer> src, Ref<Buffer> dst,
     vkCmdCopyBuffer(m_CommandBuffer, vkSrc->GetHandle(), vkDst->GetHandle(), 1, &copyRegion);
 }
 
-void VulkanCommandBuffer::BindDescriptorSet(VkPipelineLayout layout, VkDescriptorSet descriptorSet) {
-    vkCmdBindDescriptorSets(m_CommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+void VulkanCommandBuffer::BindDescriptorSet(VkPipelineLayout layout, VkDescriptorSet descriptorSet,
+                                            VkPipelineBindPoint bindPoint) {
+    vkCmdBindDescriptorSets(m_CommandBuffer, bindPoint,
                            layout, 0, 1, &descriptorSet, 0, nullptr);
 }
 
@@ -363,7 +368,7 @@ void VulkanCommandBuffer::BindDescriptorSet(Ref<Pipeline> pipeline, Ref<Descript
                                             uint32 frameIndex) {
     auto vkPipeline = std::static_pointer_cast<VulkanPipeline>(pipeline);
     VkDescriptorSet vkDescSet = static_cast<VkDescriptorSet>(descriptorSet->GetNativeHandle(frameIndex));
-    BindDescriptorSet(vkPipeline->GetLayout(), vkDescSet);
+    BindDescriptorSet(vkPipeline->GetLayout(), vkDescSet, vkPipeline->GetBindPoint());
 }
 
 void VulkanCommandBuffer::PushConstants(Ref<Pipeline> pipeline, ShaderStage stages,
@@ -382,16 +387,42 @@ void VulkanCommandBuffer::PushConstants(Ref<Pipeline> pipeline, ShaderStage stag
     PushConstants(vkPipeline->GetLayout(), vkStages, offset, size, data);
 }
 
-void VulkanCommandBuffer::BufferMemoryBarrier(Ref<Buffer> buffer) {
+namespace {
+
+struct AccessScope {
+    VkPipelineStageFlags stage;
+    VkAccessFlags access;
+};
+
+AccessScope ToVulkanAccess(BufferAccess access) {
+    switch (access) {
+        case BufferAccess::HostWrite:    return { VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_WRITE_BIT };
+        case BufferAccess::HostRead:     return { VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT };
+        case BufferAccess::CopyRead:     return { VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT };
+        case BufferAccess::CopyWrite:    return { VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT };
+        case BufferAccess::ComputeRead:  return { VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                                  VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT };
+        case BufferAccess::ComputeWrite: return { VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                                  VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT };
+        case BufferAccess::FragmentRead: return { VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                                                  VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT };
+    }
+    return { VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT };
+}
+
+} // namespace
+
+void VulkanCommandBuffer::BufferMemoryBarrier(Ref<Buffer> buffer, BufferAccess from, BufferAccess to) {
+    const AccessScope source = ToVulkanAccess(from), destination = ToVulkanAccess(to);
     auto vkBuffer = std::static_pointer_cast<VulkanBuffer>(buffer);
     BufferMemoryBarrier(
         vkBuffer->GetHandle(),
         0,
         vkBuffer->GetSize(),
-        VK_PIPELINE_STAGE_HOST_BIT,
-        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-        VK_ACCESS_HOST_WRITE_BIT,
-        VK_ACCESS_UNIFORM_READ_BIT
+        source.stage,
+        destination.stage,
+        source.access,
+        destination.access
     );
 }
 

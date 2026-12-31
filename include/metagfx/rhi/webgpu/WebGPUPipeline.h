@@ -30,5 +30,18 @@ private:
     wgpu::FrontFace m_FrontFace = wgpu::FrontFace::CCW;
 };
 
+class WebGPUComputePipeline : public Pipeline {
+public:
+    WebGPUComputePipeline(WebGPUContext& context, const ComputePipelineDesc& desc);
+
+    bool IsCompute() const override { return true; }
+
+    // WebGPU-specific
+    wgpu::ComputePipeline GetComputePipeline() const { return m_ComputePipeline; }
+
+private:
+    wgpu::ComputePipeline m_ComputePipeline = nullptr;
+};
+
 } // namespace rhi
 } // namespace metagfx

@@ -66,7 +66,8 @@ bool Mesh::Initialize(rhi::GraphicsDevice* device,
     // Create vertex buffer
     rhi::BufferDesc vbDesc = {};
     vbDesc.size = static_cast<uint32_t>(vertices.size() * sizeof(Vertex));
-    vbDesc.usage = rhi::BufferUsage::Vertex | rhi::BufferUsage::TransferDst;
+    vbDesc.usage = rhi::BufferUsage::Vertex | rhi::BufferUsage::TransferDst |
+                   rhi::BufferUsage::AccelerationStructureInput;
     vbDesc.memoryUsage = rhi::MemoryUsage::CPUToGPU;
 
     m_VertexBuffer = device->CreateBuffer(vbDesc);
@@ -79,7 +80,8 @@ bool Mesh::Initialize(rhi::GraphicsDevice* device,
     // Create index buffer
     rhi::BufferDesc ibDesc = {};
     ibDesc.size = static_cast<uint32_t>(indices.size() * sizeof(uint32_t));
-    ibDesc.usage = rhi::BufferUsage::Index | rhi::BufferUsage::TransferDst;
+    ibDesc.usage = rhi::BufferUsage::Index | rhi::BufferUsage::TransferDst |
+                   rhi::BufferUsage::AccelerationStructureInput;
     ibDesc.memoryUsage = rhi::MemoryUsage::CPUToGPU;
 
     m_IndexBuffer = device->CreateBuffer(ibDesc);

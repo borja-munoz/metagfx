@@ -37,6 +37,8 @@ public:
                      uint32 firstIndex = 0, int32 vertexOffset = 0,
                      uint32 firstInstance = 0) override;
 
+    void Dispatch(uint32 groupsX, uint32 groupsY = 1, uint32 groupsZ = 1) override;
+
     void CopyBuffer(Ref<Buffer> src, Ref<Buffer> dst,
                     uint64 size, uint64 srcOffset = 0, uint64 dstOffset = 0) override;
 
@@ -45,7 +47,13 @@ public:
                            uint32 frameIndex = 0) override;
     void PushConstants(Ref<Pipeline> pipeline, ShaderStage stages,
                        uint32 offset, uint32 size, const void* data) override;
-    void BufferMemoryBarrier(Ref<Buffer> buffer) override;
+    void BufferMemoryBarrier(Ref<Buffer> buffer, BufferAccess from = BufferAccess::HostWrite,
+                             BufferAccess to = BufferAccess::FragmentRead) override;
+
+    void BuildAccelerationStructure(Ref<AccelerationStructure> structure,
+                                    const std::vector<AccelerationStructureInstance>& instances = {}) override;
+    void UpdateAccelerationStructure(Ref<AccelerationStructure> structure,
+                                     const std::vector<AccelerationStructureInstance>& instances = {}) override;
 
     // Metal-specific
     MTL::CommandBuffer* GetHandle() const { return m_CommandBuffer; }
@@ -56,6 +64,12 @@ private:
     MTL::CommandBuffer* m_CommandBuffer = nullptr;
     MTL::RenderCommandEncoder* m_RenderEncoder = nullptr;
     MTL::BlitCommandEncoder* m_BlitEncoder = nullptr;
+    MTL::ComputeCommandEncoder* m_ComputeEncoder = nullptr;
+
+    void EncodeAccelerationStructure(const Ref<AccelerationStructure>& structure,
+                                     const std::vector<AccelerationStructureInstance>& instances, bool update);
+
+    void EndEncoders();  // Only one encoder can be active at a time
 
     // Current pipeline state
     Ref<Pipeline> m_BoundPipeline;

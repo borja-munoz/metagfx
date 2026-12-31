@@ -49,6 +49,17 @@ inline BufferUsage operator&(BufferUsage a, BufferUsage b) {
     return static_cast<BufferUsage>(static_cast<int>(a) & static_cast<int>(b));
 }
 
+// Uses of a buffer that BufferMemoryBarrier() puts in order
+enum class BufferAccess {
+    HostWrite,
+    HostRead,
+    CopyRead,
+    CopyWrite,
+    ComputeRead,
+    ComputeWrite,
+    FragmentRead
+};
+
 enum class RayTracingSupport {
     None,
     Compute,  // Compute shaders can trace a BVH in storage buffers
@@ -82,10 +93,12 @@ inline ShaderStage operator&(ShaderStage a, ShaderStage b) {
 // Backend-agnostic descriptor types
 enum class DescriptorType {
     UniformBuffer,
-    StorageBuffer,
+    StorageBuffer,           // Read-only in shaders
+    ReadWriteStorageBuffer,  // Compute shaders only
     SampledTexture,      // Texture + sampler combined
     StorageTexture,      // Read/write texture
-    Sampler              // Standalone sampler
+    Sampler,             // Standalone sampler
+    AccelerationStructure  // Top level. Compute shaders only.
 };
 
 enum class PrimitiveTopology {
@@ -239,6 +252,7 @@ struct DeviceInfo {
     uint32 apiVersion;
     uint64 deviceMemory;
     RayTracingSupport rayTracing = RayTracingSupport::None;
+    uint64 maxStorageBufferSize = 128 * 1024 * 1024;  // That a shader can use. Every API allows this much.
 };
 
 struct BufferDesc {
@@ -387,6 +401,7 @@ struct ClearValue {
 };
 
 // Forward declarations for descriptor binding
+class AccelerationStructure;
 class Buffer;
 class Texture;
 class Sampler;
@@ -401,9 +416,16 @@ struct DescriptorBindingDesc {
     Ref<Buffer> buffer;    // For UniformBuffer, StorageBuffer
     Ref<Texture> texture;  // For SampledTexture, StorageTexture
     Ref<Sampler> sampler;  // For SampledTexture, Sampler
+    Ref<AccelerationStructure> accelerationStructure = nullptr;
 };
 
 // Descriptor set layout description
+struct ComputePipelineDesc {
+    Ref<Shader> shader;
+    Ref<class DescriptorSet> descriptorSetLayout;  // Any set with the bindings that will be used
+    const char* debugName = nullptr;
+};
+
 struct DescriptorSetDesc {
     std::vector<DescriptorBindingDesc> bindings;
     const char* debugName = nullptr;

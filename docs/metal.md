@@ -93,7 +93,8 @@ All Metal backend classes are in `src/rhi/metal/` and `include/metagfx/rhi/metal
 | **MetalTexture** | `MetalTexture.cpp` | Textures and render targets |
 | **MetalSampler** | `MetalSampler.cpp` | Texture sampling configuration |
 | **MetalShader** | `MetalShader.cpp` | SPIR-V to MSL shader compilation |
-| **MetalPipeline** | `MetalPipeline.cpp` | Graphics pipeline state objects |
+| **MetalPipeline** | `MetalPipeline.cpp` | Graphics and compute pipeline state objects |
+| **MetalAccelerationStructure** | `MetalAccelerationStructure.cpp` | Hardware ray tracing |
 | **MetalDescriptorSet** | `MetalDescriptorSet.cpp` | Resource binding |
 | **MetalFramebuffer** | `MetalFramebuffer.cpp` | Render target management |
 | **MetalTypes** | `MetalTypes.cpp` | Format conversion utilities |
@@ -101,7 +102,7 @@ All Metal backend classes are in `src/rhi/metal/` and `include/metagfx/rhi/metal
 
 ### File Extensions
 
-- **`.cpp` files**: Pure C++ implementation using metal-cpp (11 files)
+- **`.cpp` files**: Pure C++ implementation using metal-cpp (13 files)
 - **`.mm` file**: Only `MetalSDLBridge.mm` uses Objective-C++ for SDL layer bridging
 
 ## Key Implementation Details
@@ -232,6 +233,24 @@ samplerDesc->setSAddressMode(ToMetalAddressMode(desc.addressModeU));
 m_Sampler = m_Context.device->newSamplerState(samplerDesc);
 samplerDesc->release();
 ```
+
+### 7. Compute
+
+- `MetalCommandBuffer` opens a compute encoder when a compute pipeline is bound, and ends it when other work begins.
+- Metal takes the workgroup size when dispatching, not from the shader. `MetalShader` reads it from the SPIR-V.
+- Barriers do nothing: Metal tracks the buffers itself.
+- `didModifyRange` is only called for managed buffers. On shared ones it is an error, which the Metal debug layer turns into a crash.
+
+### 8. Ray Tracing
+
+`DeviceInfo::rayTracing` is `Hardware` if the GPU supports it and the system is macOS 12 or later, since ray queries need MSL 2.4. Other shaders still use MSL 2.0.
+
+- Each build gets its own encoder, so that Metal puts builds that depend on each other in order.
+- Acceleration structures are bound like buffers, with the same offset of 10.
+- Binding the top level also calls `useResource` for the bottom levels, which Metal requires.
+- `CreateComputePipeline()` returns null if the shader does not compile.
+
+See [GPU Ray Tracing](ray_tracing.md) for how shaders use it, and [RHI](rhi.md#ray-tracing) for the mapping of the fields.
 
 ## Coordinate System Differences
 
@@ -414,6 +433,7 @@ All features verified on macOS (Metal 3):
 - ✅ **ImGui Integration**: Full UI controls for all rendering features
 - ✅ **Multi-Light Support**: Up to 16 lights (directional, point, spot)
 - ✅ **ACES Tone Mapping**: Filmic tone mapping with exposure control
+- ✅ **Compute Shaders and Hardware Ray Tracing**: Compared with the CPU BVH
 
 ## CMake Configuration
 
@@ -459,7 +479,6 @@ Potential Metal-specific optimizations:
 - **Argument Buffers**: More efficient resource binding for complex scenes
 - **Tile Shading**: Mobile GPU optimization for deferred rendering
 - **Metal Performance Shaders (MPS)**: Compute shader optimizations
-- **Ray Tracing**: Metal ray tracing API integration (macOS 12+)
 - **Variable Rate Rasterization**: Adaptive shading for VR/AR
 
 ## Resources

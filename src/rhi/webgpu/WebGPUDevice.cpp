@@ -46,6 +46,7 @@ WebGPUDevice::WebGPUDevice(SDL_Window* window)
     m_DeviceInfo.deviceName = "WebGPU Device (Dawn)";
     m_DeviceInfo.api = GraphicsAPI::WebGPU;
     m_DeviceInfo.apiVersion = 1;  // WebGPU version
+    m_DeviceInfo.rayTracing = RayTracingSupport::Compute;
     m_DeviceInfo.deviceMemory = 0;  // Not easily queryable in WebGPU
 
     METAGFX_INFO << "WebGPU device initialized successfully";
@@ -287,6 +288,7 @@ void WebGPUDevice::QueryDeviceCapabilities() {
         m_Context.maxBindGroups = limits.maxBindGroups;
         m_Context.maxUniformBufferBindingSize = static_cast<uint32>(limits.maxUniformBufferBindingSize);
         m_Context.minUniformBufferOffsetAlignment = limits.minUniformBufferOffsetAlignment;
+        m_DeviceInfo.maxStorageBufferSize = std::min(limits.maxStorageBufferBindingSize, limits.maxBufferSize);
     }
 
     // Query features (these would need to be checked individually in Dawn)
@@ -321,6 +323,10 @@ Ref<Pipeline> WebGPUDevice::CreateGraphicsPipeline(const PipelineDesc& desc) {
     return CreateRef<WebGPUPipeline>(m_Context, desc);
 }
 
+Ref<Pipeline> WebGPUDevice::CreateComputePipeline(const ComputePipelineDesc& desc) {
+    return CreateRef<WebGPUComputePipeline>(m_Context, desc);
+}
+
 Ref<Framebuffer> WebGPUDevice::CreateFramebuffer(const FramebufferDesc& desc) {
     return CreateRef<WebGPUFramebuffer>(m_Context, desc);
 }
@@ -340,6 +346,25 @@ void WebGPUDevice::SubmitCommandBuffer(Ref<CommandBuffer> commandBuffer) {
     if (cmd) {
         m_Context.queue.Submit(1, &cmd);
     }
+}
+
+void WebGPUDevice::SubmitAndWait(Ref<CommandBuffer> commandBuffer) {
+    SubmitCommandBuffer(commandBuffer);  // Presenting is up to the swap chain
+
+    bool done = false;
+    m_Context.queue.OnSubmittedWorkDone(
+        wgpu::CallbackMode::AllowProcessEvents,
+        [&done](wgpu::QueueWorkDoneStatus status, wgpu::StringView message) {
+            if (status != wgpu::QueueWorkDoneStatus::Success) {
+                METAGFX_ERROR << "SubmitAndWait failed: " << std::string_view(message);
+            }
+            done = true;
+        });
+#ifndef __EMSCRIPTEN__
+    while (!done) {
+        m_Context.instance.ProcessEvents();
+    }
+#endif
 }
 
 void WebGPUDevice::WaitIdle() {

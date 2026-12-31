@@ -186,6 +186,17 @@ Ray queries on the CPU (Milestone 6.1):
 
 ---
 
+#### [GPU Ray Tracing](ray_tracing.md)
+**Topics**: Compute shaders, hardware ray tracing, debug view
+
+Ray tracing in shaders on every backend (Milestone 6.2):
+- One shader interface with two paths: compute shaders (all backends) and hardware (Metal)
+- Uploading the BVH and building acceleration structures
+- Live debug view: normals, distance, meshes and instances
+- Accuracy compared with the CPU, performance, tests and limitations
+
+---
+
 #### [Performance Metrics](performance_metrics.md)
 **Topics**: Frame time, draw calls, triangle count, frustum culling counter
 
@@ -299,7 +310,8 @@ Per-milestone implementation notes and artifacts:
 11. [Resource Management](resource_management.md) - GPU resource lifetimes
 12. [ImGui Integration](imgui_integration.md) - GUI system
 13. [BVH and Ray Queries](bvh.md) - Ray intersection on the CPU, picking
-14. [Roadmap](../claude/metagfx_roadmap.md) - Future features
+14. [GPU Ray Tracing](ray_tracing.md) - Tracing rays in shaders
+15. [Roadmap](../claude/metagfx_roadmap.md) - Future features
 
 **Development**:
 1. [CLAUDE.md](../CLAUDE.md) - Development guide
@@ -348,7 +360,7 @@ cd bin
 ```
 
 ### Project Status
-**Current Milestone**: 6.1 (BVH and Ray Queries) ✅ Complete
+**Current Milestone**: 6.2 (GPU Ray Tracing) ✅ Complete
 **Implemented Features**:
 - ✅ **Vulkan backend** (Windows, Linux, macOS)
 - ✅ **Metal backend** (macOS, iOS-ready)
@@ -372,6 +384,7 @@ cd bin
 - ✅ **Planar mirrors** — flat mirrors in PBRT scenes and an optional floor mirror
 - ✅ **Loop subdivision** — PBRT `loopsubdiv` shape
 - ✅ **CPU ray queries** — two-level BVH with instances, click-to-pick
+- ✅ **GPU ray tracing** — compute shaders on every backend, hardware on Metal, live debug view
 - ✅ Skybox rendering with LOD control (cubemap, all 6 faces)
 - ✅ ImGui integration (Vulkan + Metal + WebGPU backends)
 - ✅ **PBRT v4 basic parser** — trianglemesh, plymesh, all material types, lights, camera
@@ -379,7 +392,7 @@ cd bin
 - ✅ **HDR environment map pipeline** — PFM loader, equirectangular→cubemap (R16F), irradiance cubemap (Fibonacci Monte Carlo, R16F)
 
 **Next Milestones**:
-- 6.2: GPU Ray Tracing (compute shaders on Vulkan and WebGPU, hardware on Metal)
+- 6.3: Hybrid Renderer (ray traced shadows)
 - 8.1: Direct3D 12 Implementation (Windows) - Postponed to Phase 8
 
 ### Key Files

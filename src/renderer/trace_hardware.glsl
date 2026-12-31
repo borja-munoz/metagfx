@@ -1,0 +1,35 @@
+// ============================================================================
+// src/renderer/trace_hardware.glsl
+// Hardware path of trace.glsl, for a HardwareRayTracingScene
+// ============================================================================
+#extension GL_EXT_ray_query : require
+
+layout(binding = 0) uniform accelerationStructureEXT traceScene;
+
+// No variable here may be called "ray": SPIRV-Cross uses the Metal type of that name.
+
+// hit is only valid if this returns true
+bool traceClosest(Ray traced, out Hit hit) {
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, traceScene, gl_RayFlagsOpaqueEXT, 0xFF,
+                          traced.origin, traced.tMin, traced.direction, traced.tMax);
+    while (rayQueryProceedEXT(query)) {}
+    if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT) return false;
+
+    hit.t = rayQueryGetIntersectionTEXT(query, true);
+    hit.mesh = uint(rayQueryGetIntersectionGeometryIndexEXT(query, true));
+    hit.triangle = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true));
+    hit.instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+    hit.barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
+    hit.frontFace = rayQueryGetIntersectionFrontFaceEXT(query, true);
+    return true;
+}
+
+// Whether anything is hit. Faster than traceClosest(), since it stops at the first hit.
+bool traceAny(Ray traced) {
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, traceScene, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, 0xFF,
+                          traced.origin, traced.tMin, traced.direction, traced.tMax);
+    while (rayQueryProceedEXT(query)) {}
+    return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+}

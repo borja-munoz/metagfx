@@ -14,7 +14,8 @@ namespace rhi {
 VkDescriptorType VulkanDescriptorSet::ToVulkanDescriptorType(DescriptorType type) {
     switch (type) {
         case DescriptorType::UniformBuffer: return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        case DescriptorType::StorageBuffer: return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        case DescriptorType::StorageBuffer:
+        case DescriptorType::ReadWriteStorageBuffer: return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         case DescriptorType::SampledTexture: return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         case DescriptorType::StorageTexture: return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         case DescriptorType::Sampler: return VK_DESCRIPTOR_TYPE_SAMPLER;

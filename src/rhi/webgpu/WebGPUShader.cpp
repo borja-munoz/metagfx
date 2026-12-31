@@ -26,7 +26,8 @@ WebGPUShader::WebGPUShader(WebGPUContext& context, const ShaderDesc& desc)
     );
 
     METAGFX_INFO << "Transpiling SPIR-V to WGSL for "
-                    << (desc.stage == ShaderStage::Vertex ? "vertex" : "fragment") << " shader...";
+                    << (desc.stage == ShaderStage::Vertex ? "vertex" :
+                        desc.stage == ShaderStage::Fragment ? "fragment" : "compute") << " shader...";
 
     // Initialize Tint library (idempotent, safe to call multiple times)
     tint::Initialize();

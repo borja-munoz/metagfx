@@ -3,6 +3,7 @@
 // ============================================================================
 #include "metagfx/core/Logger.h"
 #include "metagfx/rhi/vulkan/VulkanPipeline.h"
+#include "metagfx/rhi/DescriptorSet.h"
 #include "metagfx/rhi/vulkan/VulkanShader.h"
 
 namespace metagfx {
@@ -175,6 +176,31 @@ VulkanPipeline::VulkanPipeline(VulkanContext& context, const PipelineDesc& desc,
     VK_CHECK(vkCreateGraphicsPipelines(m_Context.device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &m_Pipeline));
     
     METAGFX_DEBUG << "Vulkan graphics pipeline created";
+}
+
+VulkanPipeline::VulkanPipeline(VulkanContext& context, const ComputePipelineDesc& desc)
+    : m_Context(context), m_BindPoint(VK_PIPELINE_BIND_POINT_COMPUTE) {
+
+    VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
+    if (desc.descriptorSetLayout) {
+        setLayout = static_cast<VkDescriptorSetLayout>(desc.descriptorSetLayout->GetNativeLayout());
+    }
+
+    VkPipelineLayoutCreateInfo layoutInfo{};
+    layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    layoutInfo.setLayoutCount = setLayout != VK_NULL_HANDLE ? 1 : 0;
+    layoutInfo.pSetLayouts = &setLayout;
+    VK_CHECK(vkCreatePipelineLayout(m_Context.device, &layoutInfo, nullptr, &m_Layout));
+
+    auto shader = std::static_pointer_cast<VulkanShader>(desc.shader);
+    VkComputePipelineCreateInfo pipelineInfo{};
+    pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+    pipelineInfo.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    pipelineInfo.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    pipelineInfo.stage.module = shader->GetModule();
+    pipelineInfo.stage.pName = shader->GetEntryPoint().c_str();
+    pipelineInfo.layout = m_Layout;
+    VK_CHECK(vkCreateComputePipelines(m_Context.device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &m_Pipeline));
 }
 
 VulkanPipeline::~VulkanPipeline() {

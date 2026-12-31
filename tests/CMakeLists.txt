@@ -20,3 +20,36 @@ target_include_directories(metagfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_link_libraries(metagfx_tests PRIVATE metagfx_core SDL3::Headers)  # Camera only uses key codes from SDL
 
 add_test(NAME metagfx_tests COMMAND metagfx_tests)
+
+# Needs a GPU and a display, and links every backend of the build
+add_executable(metagfx_gpu_tests
+    main.cpp
+    ComputeTests.cpp
+    GPUTest.h
+    RayTracingTests.cpp
+    Test.h
+    TestGeometry.h
+    TestUtils.h
+    # Compiled in directly, to avoid building the whole engine
+    ${CMAKE_SOURCE_DIR}/src/renderer/BufferUpload.cpp
+    ${CMAKE_SOURCE_DIR}/src/renderer/RayTracingCheck.cpp
+    ${CMAKE_SOURCE_DIR}/src/renderer/RayTracingScene.cpp
+    ${CMAKE_SOURCE_DIR}/src/scene/BVH.cpp
+    ${CMAKE_SOURCE_DIR}/src/scene/SceneBVH.cpp
+)
+
+target_link_libraries(metagfx_gpu_tests PRIVATE metagfx_rhi SDL3::SDL3)
+
+# Dawn is a static library that does not bring its system frameworks
+if(METAGFX_USE_WEBGPU AND APPLE)
+    target_link_libraries(metagfx_gpu_tests PRIVATE
+        "-framework Foundation"
+        "-framework QuartzCore"
+        "-framework Metal"
+        "-framework IOSurface"
+        "-framework IOKit"
+        "-framework CoreGraphics"
+        objc)
+endif()
+
+add_test(NAME metagfx_gpu_tests COMMAND metagfx_gpu_tests)

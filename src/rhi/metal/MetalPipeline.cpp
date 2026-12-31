@@ -152,5 +152,25 @@ MetalPipeline::~MetalPipeline() {
     }
 }
 
+MetalComputePipeline::MetalComputePipeline(MetalContext& context, const ComputePipelineDesc& desc) {
+    auto shader = static_cast<MetalShader*>(desc.shader.get());
+    m_WorkgroupSize = shader->GetWorkgroupSize();
+
+    NS::Error* error = nullptr;
+    if (shader->GetFunction()) {
+        m_State = context.device->newComputePipelineState(shader->GetFunction(), &error);
+    }
+    if (!m_State) {
+        MTL_LOG_ERROR("Failed to create compute pipeline: "
+                      << (error ? error->localizedDescription()->utf8String() : "the shader has no function"));
+    }
+}
+
+MetalComputePipeline::~MetalComputePipeline() {
+    if (m_State) {
+        m_State->release();
+    }
+}
+
 } // namespace rhi
 } // namespace metagfx
