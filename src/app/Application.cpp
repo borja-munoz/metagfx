@@ -525,9 +525,15 @@ void Application::LoadModel(const std::string& path) {
     RestoreDefaultEnvironment();
     RestoreCameraLens();
 
+    // A PBRT scene may have been the last one. The next may bring its own lights, but does not have to.
+    m_Scene->ClearLights();
+    CreateTestLights();
+    m_HasDefaultLights = true;
+
     // ── PBRT v4 scene files ───────────────────────────────────────────────────
     if (path.size() > 5 && path.rfind(".pbrt") == path.size() - 5) {
         auto result = PbrtLoader::Load(m_Device.get(), path, m_Scene.get());
+        m_HasDefaultLights = !result.hasLights;
 
         if (!result.model || !result.model->IsValid()) {
             METAGFX_WARN << "PBRT load failed: " << path << " — using fallback cube";
@@ -575,10 +581,6 @@ void Application::LoadModel(const std::string& path) {
             return;
         }
     }
-
-    // Restore default scene lights (may have been replaced by a PBRT scene)
-    m_Scene->ClearLights();
-    CreateTestLights();
 
     // Extract model name from path for display
     size_t lastSlash = path.find_last_of("/\\");
@@ -2310,6 +2312,9 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
         colorAttachment->setTexture(metalTexture->GetHandle());
         colorAttachment->setLoadAction(MTL::LoadActionLoad);  // Keep existing content
         colorAttachment->setStoreAction(MTL::StoreActionStore);
+
+        // ImGui does not use depth, but its pipeline has to name the format of the pass
+        renderPassDesc->depthAttachment()->setTexture(std::static_pointer_cast<rhi::MetalTexture>(m_DepthBuffer)->GetHandle());
 
         ImGui_ImplMetal_NewFrame(renderPassDesc);
         renderPassDesc->release();

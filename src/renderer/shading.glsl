@@ -45,12 +45,12 @@ float DistributionGGX(vec3 N, vec3 H, float roughness) {
     float a = roughness * roughness;
     float a2 = a * a;
     float NdotH = max(dot(N, H), 0.0);
-    float NdotH2 = NdotH * NdotH;
+    if (NdotH <= 0.0) return 0.0;
 
-    float denom = (NdotH2 * (a2 - 1.0) + 1.0);
-    denom = PI * denom * denom;
-
-    return a2 / max(denom, 0.0001);
+    // The same as NdotH^2 * (a2 - 1) + 1. The cross product keeps the highlights of smooth surfaces precise.
+    vec3 sine = cross(N, H);
+    float denom = a2 * NdotH * NdotH + dot(sine, sine);
+    return a2 / max(PI * denom * denom, 1e-12);
 }
 
 // Geometry Function (Smith's Schlick-GGX)
@@ -87,9 +87,10 @@ vec3 FresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness) {
 // PBR Lighting Calculation
 // ============================================================================
 
-// Calculate PBR lighting contribution from a single light using Cook-Torrance BRDF
+// Calculate PBR lighting contribution from a single light using Cook-Torrance BRDF.
+// specular is the strength of the reflection of non-metals: 1.0 = like plastic, 0.0 = matte
 vec3 calculatePBRLighting(LightData light, vec3 fragPos, vec3 normal, vec3 viewDir,
-                          vec3 albedo, float roughness, float metallic, float shadowFactor) {
+                          vec3 albedo, float roughness, float metallic, float specularStrength, float shadowFactor) {
     int lightType = int(light.positionAndType.w);
     vec3 lightColor = light.colorAndIntensity.rgb * light.colorAndIntensity.w;
 
@@ -167,7 +168,7 @@ vec3 calculatePBRLighting(LightData light, vec3 fragPos, vec3 normal, vec3 viewD
     // Cook-Torrance BRDF components
     float NDF = DistributionGGX(N, H, roughness);   // Normal Distribution
     float G = GeometrySmith(N, V, L, roughness);    // Geometry shadowing/masking
-    vec3 F = FresnelSchlick(max(dot(H, V), 0.0), F0); // Fresnel reflection
+    vec3 F = FresnelSchlick(max(dot(H, V), 0.0), F0) * mix(specularStrength, 1.0, metallic); // Fresnel reflection
 
     // Specular component (Cook-Torrance)
     vec3 numerator = NDF * G * F;
@@ -192,14 +193,15 @@ float environmentLod(float roughness) {
     return roughness * 5.0;  // Number of mip levels - 1
 }
 
-vec3 environmentLight(float NdotV, vec3 albedo, float roughness, float metallic,
+vec3 environmentLight(float NdotV, vec3 albedo, float roughness, float metallic, float specularStrength,
                       vec3 irradiance, vec3 prefiltered, vec2 brdf) {
     // For energy conservation, the diffuse part gets what is not reflected. Metals have none.
     vec3 F0 = mix(vec3(0.04), albedo, metallic);
+    float strength = mix(specularStrength, 1.0, metallic);
     vec3 F = FresnelSchlickRoughness(NdotV, F0, roughness);
-    vec3 kD = (1.0 - F) * (1.0 - metallic);
+    vec3 kD = (1.0 - strength * F) * (1.0 - metallic);
     vec3 diffuse = kD * irradiance * albedo / PI;
-    vec3 specular = prefiltered * (F * brdf.x + brdf.y);  // Split-sum approximation
+    vec3 specular = strength * prefiltered * (F * brdf.x + brdf.y);  // Split-sum approximation
     return diffuse + specular;
 }
 

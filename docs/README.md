@@ -199,6 +199,16 @@ Ray tracing in shaders on every backend (Milestones 6.2 to 7.1):
 
 ---
 
+#### [CPU Path Tracer](path_tracing.md)
+**Topics**: Global illumination, glass, sky, light sampling, references
+
+Path-traced images from the command line (Milestone 7.2):
+- How paths find light, and the material, glass and light models
+- Code that compiles as GLSL and as C++
+- Accuracy compared with Tungsten, performance, tests and limitations
+
+---
+
 #### [Ray Tracing Hardware](ray_tracing_hardware.md)
 **Topics**: NVIDIA, AMD, Intel and Apple GPUs, API features, plans
 
@@ -327,7 +337,8 @@ Per-milestone implementation notes and artifacts:
 12. [ImGui Integration](imgui_integration.md) - GUI system
 13. [BVH and Ray Queries](bvh.md) - Ray intersection on the CPU, picking
 14. [GPU Ray Tracing](ray_tracing.md) - Tracing rays in shaders
-15. [Roadmap](../claude/metagfx_roadmap.md) - Future features
+15. [CPU Path Tracer](path_tracing.md) - Global illumination and glass
+16. [Roadmap](../claude/metagfx_roadmap.md) - Future features
 
 **Development**:
 1. [CLAUDE.md](../CLAUDE.md) - Development guide
@@ -376,7 +387,7 @@ cd bin
 ```
 
 ### Project Status
-**Current Milestone**: 7.1 (Materials for Ray Tracing) ✅ Complete
+**Current Milestone**: 7.2 (CPU Path Tracer) ✅ Complete
 **Implemented Features**:
 - ✅ **Vulkan backend** (Windows, Linux, macOS)
 - ✅ **Metal backend** (macOS, iOS-ready)
@@ -402,6 +413,7 @@ cd bin
 - ✅ **CPU ray queries** — two-level BVH with instances, click-to-pick
 - ✅ **GPU ray tracing** — compute shaders on every backend, hardware on Metal and Vulkan, live view with the scene's colors
 - ✅ **Ray-traced shadows** — soft edges, every light, on every backend
+- ✅ **CPU path tracer** — global illumination, glass and sky, from the command line
 - ✅ Skybox rendering with LOD control (cubemap, all 6 faces)
 - ✅ ImGui integration (Vulkan + Metal + WebGPU backends)
 - ✅ **PBRT v4 basic parser** — trianglemesh, plymesh, all material types, lights, camera
@@ -409,7 +421,7 @@ cd bin
 - ✅ **HDR environment map pipeline** — PFM loader, equirectangular→cubemap (R16F), irradiance cubemap (Fibonacci Monte Carlo, R16F)
 
 **Next Milestones**:
-- 7.1: Materials for Ray Tracing
+- 7.3: GPU Path Tracer
 - 8.1: Direct3D 12 Implementation (Windows) - Postponed to Phase 8
 
 ### Key Files

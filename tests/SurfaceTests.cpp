@@ -5,6 +5,7 @@
 #include "GPUTest.h"
 #include "TestGeometry.h"
 
+#include "metagfx/renderer/HitSurface.h"
 #include "metagfx/renderer/RayTracingMaterials.h"
 #include "metagfx/renderer/RayTracingScene.h"
 #include "metagfx/rhi/Buffer.h"
@@ -134,6 +135,26 @@ std::vector<Result> Trace(const Ref<GraphicsDevice>& device, const RayTracingSce
     return results;
 }
 
+// The same with the CPU version
+std::vector<Result> TraceOnCPU(const SceneBVH& bvh, const std::vector<SceneBVH::MeshView>& meshes, const Material& material) {
+    std::vector<Result> results;
+    for (uint32 i = 0; i < GRID * GRID * SIDES * INSTANCES; ++i) {
+        const uint32 layer = i / GRID / GRID;
+        const float front = layer % 2 == 0 ? 1.0f : -1.0f;
+        const glm::vec2 place = (glm::vec2(i % GRID, i / GRID % GRID) + 0.5f) / float(GRID) + glm::vec2(10.0f * (layer / 2), 0.0f);
+        const Ray ray{ glm::vec3(place, front), glm::vec3(0.0f, 0.0f, -front) };
+        Result result{};
+        SceneRayHit hit;
+        if (bvh.Intersect(ray, hit)) {
+            const HitSurface surface = GetHitSurface(bvh, hit, meshes[hit.mesh], material, ray.direction);
+            result = { surface.albedo, surface.roughness, surface.emission, surface.metallic, surface.normal, surface.occlusion,
+                       surface.position, 1.0f + surface.specular };
+        }
+        results.push_back(result);
+    }
+    return results;
+}
+
 bool Near(const glm::vec3& a, const glm::vec3& b, float tolerance) {
     return glm::all(glm::lessThan(glm::abs(a - b), glm::vec3(tolerance)));  // False for NaN
 }
@@ -183,10 +204,12 @@ void CheckMaterial(const Ref<GraphicsDevice>& device, const Material& material, 
     CHECK(materials != nullptr && materials->GetMemory() > 0);
     if (!materials) return;
 
+    std::vector<std::vector<Result>> versions = { TraceOnCPU(bvh, meshes, material) };
     for (const auto& scene : scenes) {
         CHECK(scene != nullptr);
-        if (!scene) continue;
-        const std::vector<Result> results = Trace(device, *scene, *materials);
+        if (scene) versions.push_back(Trace(device, *scene, *materials));
+    }
+    for (const std::vector<Result>& results : versions) {
         uint32 misses = 0, colors = 0, values = 0, normals = 0, positions = 0;
         for (uint32 i = 0; i < results.size(); ++i) {
             const Result& result = results[i];
@@ -196,7 +219,7 @@ void CheckMaterial(const Ref<GraphicsDevice>& device, const Material& material, 
             const glm::vec2 place = (glm::vec2(cell) + 0.5f) / float(GRID);
             const glm::vec2 local(mirror > 0.0f ? place.x : 1.0f - place.x, place.y);
             const glm::vec2 texCoord = uvMatrix * local + uvOffset;
-            misses += result.hit != 1.0f;
+            misses += result.hit != 1.0f + material.GetSpecular();  // 0 without a hit
             positions += !Near(result.position, glm::vec3(place.x + 10.0f * (layer / 2), place.y, 0.0f), 1e-4f);
 
             const auto sample = [&](MaterialTextureFlags flag) { return Sample(material.GetMap(flag), texCoord); };
@@ -256,6 +279,7 @@ GPU_TEST(Surface) {
 
     // Any map can be in either color space
     Material combined = plain;
+    combined.SetSpecular(0.25f);
     combined.SetMetallicRoughnessMap(MakeTexture(*device, random, 11, 6, false));
     combined.SetNormalMap(MakeTexture(*device, random, 6, 6, true));
     CheckMaterial(device, combined, rotated, glm::vec2(0.25f, 0.5f));

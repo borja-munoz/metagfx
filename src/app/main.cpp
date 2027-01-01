@@ -62,7 +62,9 @@ const char* USAGE =
     "  --view <mode>                   Ray-traced view: colors, normals, distance, meshes, instances, albedo,\n"
     "                                  roughness or metallic\n"
     "  --ray-tracing compute|hardware  Instead of hardware where the device has it\n"
-    "  --screenshot <file.png>         Saves an image without the UI and exits\n";
+    "  --screenshot <file.png>         Saves an image without the UI and exits\n"
+    "  --path-trace <samples>          Path-traced screenshot, on the CPU. Name it .pfm to save HDR colors\n"
+    "  --exact-glass                   Path tracer: glass also bends the light of lamps. Much noisier\n";
 
 // Returns false if there is something wrong with them
 bool ParseArguments(int argc, char* argv[], metagfx::ApplicationConfig& config) {
@@ -71,7 +73,11 @@ bool ParseArguments(int argc, char* argv[], metagfx::ApplicationConfig& config) 
 
     for (int i = 1; i < argc; ++i) {
         const std::string option = argv[i];
-        if (i + 1 == argc) return false;  // All of them need a value
+        if (option == "--exact-glass") {
+            config.exactGlass = true;
+            continue;
+        }
+        if (i + 1 == argc) return false;  // All others need a value
         const std::string value = argv[++i];
 
         if (option == "--backend") {
@@ -106,11 +112,15 @@ bool ParseArguments(int argc, char* argv[], metagfx::ApplicationConfig& config) 
             else return false;
         } else if (option == "--screenshot") {
             config.screenshot = value;
+        } else if (option == "--path-trace") {
+            const int samples = std::atoi(value.c_str());
+            if (samples <= 0) return false;
+            config.pathTracedSamples = static_cast<metagfx::uint32>(samples);
         } else {
             return false;
         }
     }
-    return true;
+    return config.pathTracedSamples == 0 || !config.screenshot.empty();
 }
 
 } // anonymous namespace

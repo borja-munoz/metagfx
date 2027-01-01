@@ -4,12 +4,21 @@
 // ============================================================================
 #include "Application.h"
 #include "metagfx/core/Logger.h"
+#include "metagfx/renderer/PathTracer.h"
 #include "metagfx/rhi/Buffer.h"
 #include "metagfx/rhi/CommandBuffer.h"
 #include "metagfx/rhi/GraphicsDevice.h"
 #include "metagfx/rhi/SwapChain.h"
 #include "metagfx/rhi/Texture.h"
+#include "metagfx/scene/Camera.h"
+#include "metagfx/scene/Mesh.h"
+#include "metagfx/scene/Model.h"
+#include "metagfx/scene/Scene.h"
+#include "metagfx/utils/TextureUtils.h"
 #include <SDL3/SDL.h>
+
+#include <chrono>
+#include <cmath>
 
 namespace metagfx {
 
@@ -57,6 +66,10 @@ void Application::CopyScreenshot(rhi::CommandBuffer& cmd) {
 void Application::SaveScreenshot() {
     m_Device->WaitIdle();
     m_Running = false;
+    if (m_Config.pathTracedSamples > 0) {
+        SavePathTracedImage();
+        return;
+    }
 
     if (m_Config.shadows != ApplicationConfig::Shadows::Maps && !UsesTracedShadows()) {
         METAGFX_ERROR << "Screenshot: the shadows could not be ray traced";
@@ -102,6 +115,65 @@ void Application::SaveScreenshot() {
     } else {
         METAGFX_INFO << "Screenshot saved: " << m_Config.screenshot;
         m_ExitCode = 0;
+    }
+}
+
+// With the current camera and exposure, in the size that was asked for
+void Application::SavePathTracedImage() {
+    if (!EnsureSceneBVH()) {
+        METAGFX_ERROR << "Path tracer: there is nothing to trace";
+        return;
+    }
+    std::vector<const Material*> materials;
+    for (const auto& mesh : m_Model->GetMeshes()) materials.push_back(mesh ? mesh->GetMaterial() : nullptr);
+    PathTracerLighting lighting;
+    for (const auto& light : m_Scene->GetLights()) {
+        if (m_HasDefaultLights && m_SkyLight) break;  // They stand in for a sky that the other views cannot use
+        lighting.lights.push_back(light->ToGPUData());
+        lighting.shapes.push_back(light->ToGPUShape());
+    }
+    lighting.sky = m_SkyLight;
+    const PathTracer tracer(*m_SceneBVH, GetMeshViews(), materials, m_InstanceTransforms, lighting);
+
+    PathTracerSettings settings;
+    settings.width = m_Config.width;
+    settings.height = m_Config.height;
+    settings.samples = m_Config.pathTracedSamples;
+    settings.exactGlass = m_Config.exactGlass;
+    Camera camera = *m_Camera;
+    camera.SetAspectRatio(static_cast<float>(settings.width) / static_cast<float>(settings.height));
+
+    const auto start = std::chrono::steady_clock::now();
+    int shownTenths = 0;
+    const std::vector<glm::vec3> image = tracer.Render(camera, settings, [&shownTenths](float finished) {
+        const int tenths = static_cast<int>(10.0f * finished);
+        if (tenths > shownTenths) METAGFX_INFO << "Path tracer: " << 10 * tenths << "%";
+        shownTenths = tenths;
+    });
+    const std::chrono::duration<float> seconds = std::chrono::steady_clock::now() - start;
+    METAGFX_INFO << "Path tracer: " << settings.samples << " samples per pixel in " << seconds.count() << " s";
+
+    bool saved = false;
+    if (m_Config.screenshot.ends_with(".pfm")) {
+        saved = utils::SavePFMImage(m_Config.screenshot, &image[0].x, settings.width, settings.height);
+    } else {
+        std::vector<uint8> pixels;
+        pixels.reserve(3 * image.size());
+        for (const glm::vec3& color : image) {  // As displayColor() in shading.glsl
+            const glm::vec3 shown = glm::pow(glm::clamp(color * m_Exposure, 0.0f, 1.0f), glm::vec3(1.0f / 2.2f));
+            for (int i = 0; i < 3; ++i) pixels.push_back(static_cast<uint8>(std::lround(255.0f * shown[i])));
+        }
+        const int width = static_cast<int>(settings.width);
+        SDL_Surface* surface = SDL_CreateSurfaceFrom(width, static_cast<int>(settings.height), SDL_PIXELFORMAT_RGB24,
+                                                     pixels.data(), 3 * width);
+        saved = surface && SDL_SavePNG(surface, m_Config.screenshot.c_str());
+        SDL_DestroySurface(surface);
+    }
+    if (saved) {
+        METAGFX_INFO << "Path-traced image saved: " << m_Config.screenshot;
+        m_ExitCode = 0;
+    } else {
+        METAGFX_ERROR << "Could not save the path-traced image: " << m_Config.screenshot;
     }
 }
 

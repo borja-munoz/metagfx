@@ -6,6 +6,7 @@
 // ============================================================================
 #include "Application.h"
 #include "metagfx/core/Logger.h"
+#include "metagfx/renderer/SkyLight.h"
 #include "metagfx/rhi/GraphicsDevice.h"
 #include "metagfx/rhi/Texture.h"
 #include "metagfx/scene/Camera.h"
@@ -15,12 +16,44 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <filesystem>
 
 namespace metagfx {
 
+namespace {
+
+Ref<const SkyLight> MakeSkyLight(const utils::HDRImageData& image, const glm::mat3& worldToLight) {
+    std::vector<glm::vec3> pixels;
+    if (image.width == image.height) {
+        for (size_t i = 0; i < static_cast<size_t>(image.width) * image.height; ++i) {
+            const float* pixel = image.pixels + i * image.channels;
+            pixels.emplace_back(pixel[0], pixel[1], pixel[2]);
+        }
+        return CreateRef<SkyLight>(image.width, pixels, worldToLight);
+    }
+    // Equirectangular: to the layout of the path tracer, with about as many pixels
+    constexpr uint32 STEPS = 4;
+    const uint32 size = static_cast<uint32>(std::ceil(std::sqrt(static_cast<double>(image.width) * image.height)));
+    for (uint32 y = 0; y < size; ++y) {
+        for (uint32 x = 0; x < size; ++x) {
+            glm::vec3 sum(0.0f);
+            for (uint32 i = 0; i < STEPS * STEPS; ++i) {
+                const glm::vec2 inside = (glm::vec2(i % STEPS, i / STEPS) + 0.5f) / static_cast<float>(STEPS);
+                const glm::vec2 position = (glm::vec2(x, y) + inside) / static_cast<float>(size);
+                sum += utils::SampleEnvironment(image, glm::mat3(1.0f), SkyLight::GetDirection(position));
+            }
+            pixels.push_back(sum / static_cast<float>(STEPS * STEPS));
+        }
+    }
+    return CreateRef<SkyLight>(size, pixels, glm::mat3(1.0f));
+}
+
+} // namespace
+
 void Application::RestoreDefaultEnvironment() {
     m_HasSkyAmbient = false;
+    m_SkyLight.reset();
     if (m_EnvironmentMap == m_DefaultEnvironment.skybox) return;
 
     m_Device->WaitIdle();  // The previous frame may still be using the scene's maps
@@ -52,14 +85,19 @@ void Application::ApplyPbrtCamera(const PbrtCameraParams& camera) {
     m_LensBeforePbrt = CameraLens{ m_Camera->GetFOV(), m_Camera->GetNearPlane(), m_Camera->GetFarPlane() };
 
     const float aspect = static_cast<float>(m_Config.width) / static_cast<float>(m_Config.height);
-    const float farPlane = glm::length(camera.eye - camera.look) * 100.0f;
+    // Far enough to still see the whole scene after zooming out
+    const float reach = glm::length(camera.eye - m_Model->GetCenter()) + m_Model->GetBoundingSphereRadius();
+    const float farPlane = std::max(100.0f, 10.0f * reach);
     m_Camera->SetPerspective(camera.fov, aspect, 0.1f, farPlane);
 
-    // Orbit around the model center so the user can orbit freely around the scene
-    const glm::vec3 orbitCenter = m_Model->GetCenter();
+    // Keep the view of the file, and orbit around the point on its line of sight that is closest to the model's center
+    const glm::vec3 direction = glm::normalize(camera.look - camera.eye);
+    float distance = glm::dot(m_Model->GetCenter() - camera.eye, direction);
+    if (distance < 0.1f * m_Model->GetBoundingSphereRadius()) distance = glm::length(camera.look - camera.eye);
+    const glm::vec3 orbitCenter = camera.eye + distance * direction;
     m_Camera->SetPosition(camera.eye);
-    m_Camera->LookAt(orbitCenter, camera.up);
     m_Camera->SetOrbitTarget(orbitCenter);
+    m_Camera->LookAt(orbitCenter, camera.up);
 }
 
 void Application::RestoreCameraLens() {
@@ -95,6 +133,7 @@ void Application::LoadPbrtEnvironment(const PbrtLoadResult& scene) {
     auto prefiltered = utils::ComputePrefilteredCubemap(m_Device.get(), image, worldToLight, 128);
     m_SkyColor       = utils::AverageEnvironmentColor(image);
     m_HasSkyAmbient  = true;
+    m_SkyLight       = MakeSkyLight(image, worldToLight);
     utils::FreeHDRImage(image);
 
     if (!skybox || !irradiance || !prefiltered) {

@@ -29,7 +29,8 @@ struct MaterialProperties {
     float roughness;          //  4 bytes (offset 12)  - Surface roughness [0,1]
     float metallic;           //  4 bytes (offset 16)  - Metallic property [0,1]
     uint32 textureFlags;      //  4 bytes (offset 20)  - MaterialTextureFlags bitmask
-    float padding1[2];        //  8 bytes (offset 24)  - Padding for vec3 alignment
+    float specular = 1.0f;    //  4 bytes (offset 24)  - Strength of the reflection of non-metals, 0 = matte
+    float padding1;           //  4 bytes (offset 28)  - Padding for vec3 alignment
     glm::vec3 emissiveFactor; // 12 bytes (offset 32)  - Emissive color multiplier
     float padding2;           //  4 bytes (offset 44)  - Padding to 48 bytes
 };
@@ -45,6 +46,7 @@ public:
     void SetAlbedo(const glm::vec3& albedo);
     void SetRoughness(float roughness);
     void SetMetallic(float metallic);
+    void SetSpecular(float specular);  // Of non-metals: 1 = like plastic, 0 = perfectly matte
     void SetEmissiveFactor(const glm::vec3& emissive);
 
     // Getters
@@ -52,6 +54,7 @@ public:
     const glm::vec3& GetAlbedo() const { return m_Properties.albedo; }
     float GetRoughness() const { return m_Properties.roughness; }
     float GetMetallic() const { return m_Properties.metallic; }
+    float GetSpecular() const { return m_Properties.specular; }
     const glm::vec3& GetEmissiveFactor() const { return m_Properties.emissiveFactor; }
 
     // Texture management. which is a single flag. Without that map, the result is empty.
@@ -96,9 +99,18 @@ public:
     void SetTransmissive(bool transmissive) { m_IsTransmissive = transmissive; }
     bool IsTransmissive() const { return m_IsTransmissive; }
 
+    // Glass: the index of refraction, and whether the surface is a whole sheet, which does not bend light,
+    // instead of the border of a solid. Only for the path tracer.
+    void SetGlass(float indexOfRefraction, bool thin) { m_IndexOfRefraction = indexOfRefraction; m_IsThin = thin; }
+    float GetIndexOfRefraction() const { return m_IndexOfRefraction; }
+    bool IsThin() const { return m_IsThin; }
+
     // The mesh of a light in the scene. Not for surfaces that only glow.
-    void SetAreaLight(bool areaLight) { m_IsAreaLight = areaLight; }
+    void SetAreaLight(bool areaLight, bool twoSided = true) { m_IsAreaLight = areaLight; m_GlowsOnBothSides = twoSided; }
     bool IsAreaLight() const { return m_IsAreaLight; }
+
+    // Otherwise only on the side of the vertex normals. The path tracer respects this, the others always show the glow.
+    bool GlowsOnBothSides() const { return m_GlowsOnBothSides; }
 
     // For ray-traced shadows. A light is a point inside its own mesh, and often behind glass.
     bool BlocksLight() const { return !m_IsTransmissive && !m_IsAreaLight; }
@@ -110,7 +122,10 @@ private:
     uint32 m_TextureFlags = 0;
     bool m_IsMirror = false;
     bool m_IsTransmissive = false;
+    float m_IndexOfRefraction = 1.5f;
+    bool m_IsThin = false;
     bool m_IsAreaLight = false;
+    bool m_GlowsOnBothSides = true;
 };
 
 } // namespace metagfx

@@ -4,6 +4,9 @@
 set(RENDERER_SOURCES
     BufferUpload.cpp
     BufferUpload.h
+    HitSurface.cpp
+    PathTracer.cpp
+    SkyLight.cpp
     Renderer.cpp
     RasterizationRenderer.cpp
     RayTracingCheck.cpp
@@ -14,6 +17,9 @@ set(RENDERER_SOURCES
 )
 
 set(RENDERER_HEADERS
+    ${CMAKE_SOURCE_DIR}/include/metagfx/renderer/PathTracer.h
+    ${CMAKE_SOURCE_DIR}/include/metagfx/renderer/HitSurface.h
+    ${CMAKE_SOURCE_DIR}/include/metagfx/renderer/SkyLight.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/renderer/Renderer.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/renderer/RasterizationRenderer.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/renderer/RayTracingCheck.h
@@ -30,7 +36,10 @@ target_include_directories(metagfx_renderer
         ${CMAKE_SOURCE_DIR}/include
 )
 
+find_package(Threads REQUIRED)
 target_link_libraries(metagfx_renderer
+    PRIVATE
+        Threads::Threads
     PUBLIC
         metagfx_core
         metagfx_rhi

@@ -17,7 +17,8 @@ layout(binding = 1) uniform MaterialUBO {
     float roughness;     //  4 bytes (offset 12)
     float metallic;      //  4 bytes (offset 16)
     uint textureFlags;   //  4 bytes (offset 20)
-    vec2 padding1;       //  8 bytes (offset 24)
+    float specular;      //  4 bytes (offset 24)
+    float padding1;      //  4 bytes (offset 28)
     vec3 emissiveFactor; // 12 bytes (offset 32)
     float padding2;      //  4 bytes (offset 44)
 } material;
@@ -302,6 +303,7 @@ void main() {
             albedo,
             roughness,
             metallic,
+            material.specular,
             lightShadow
         );
     }
@@ -316,7 +318,7 @@ void main() {
         vec3 irradiance = texture(irradianceMap, N).rgb;
         vec3 prefiltered = textureLod(prefilteredMap, reflect(-V, N), environmentLod(roughness)).rgb;
         vec2 brdf = texture(brdfLUT, vec2(NdotV, roughness)).rg;
-        ambient = environmentLight(NdotV, albedo, roughness, metallic, irradiance, prefiltered, brdf) *
+        ambient = environmentLight(NdotV, albedo, roughness, metallic, material.specular, irradiance, prefiltered, brdf) *
                   pushConstants.iblIntensity;
     } else {
         // IBL disabled: flat ambient, from the sky's average color if the scene has one

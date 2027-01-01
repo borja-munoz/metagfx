@@ -287,7 +287,7 @@ pops back to the parent file transparently.
 
 | Directive | Action |
 |-----------|--------|
-| `LookAt` | 9 floats → eye, look, up |
+| `LookAt` | 9 floats → eye, look, up. CTM = CTM × view matrix, so a `Scale` before it counts |
 | `Camera "perspective"` | Extracts `fov` from params |
 | `Transform [16 floats]` | Set CTM (column-major) |
 | `Translate x y z` | CTM = CTM × T |
@@ -322,7 +322,7 @@ pops back to the parent file transparently.
 | `LightSource "distant"` | Add `DirectionalLight` to result |
 | `LightSource "point"` | Add `PointLight` to result |
 | `LightSource "spot"` | Add `SpotLight` to result |
-| `LightSource "infinite"` | Record environment map path for IBL setup |
+| `LightSource "infinite"` | Record environment map path for the skybox, IBL and the path tracer |
 | `AreaLightSource "diffuse"` | The following shapes glow, and each adds an `AreaLight` to result |
 | `ReverseOrientation` | Flip normal winding in state |
 | `ObjectBegin "name"` | Begin object definition (push state, buffer meshes) |
@@ -414,15 +414,36 @@ texture is stored as-is (the scale factor is ignored as an approximation).
 
 | PBRT type | Albedo | Roughness | Metallic | Notes |
 |-----------|--------|-----------|----------|-------|
-| `diffuse` | `rgb reflectance` or texture | 1.0 | 0.0 | Fully matte |
-| `coateddiffuse` | `rgb reflectance` or texture | `float roughness` | 0.0 | Diffuse with glossy coat |
-| `conductor` | Spectral F0 from `spectrum eta/k` | `float roughness` (≥ 0.02) | 1.0 | Metallic |
+| `diffuse` | `rgb reflectance` or texture | 1.0 | 0.0 | Perfectly matte: no reflection (`SetSpecular(0)`) |
+| `coateddiffuse` | `rgb reflectance` or texture, [converted](#coated-colors) | [From the file](#roughness) | 0.0 | Diffuse with glossy coat |
+| `conductor` | F0 from `eta` and `k`, as named spectra or RGB, or `reflectance` | [From the file](#roughness) | 1.0 | A mirror if perfectly smooth |
 | `coatedconductor` | Same as conductor | Same | 1.0 | Conductor with dielectric coat |
-| `dielectric` | White | `float roughness` | 0.0 | Drawn opaque, but marked transmissive: it casts no ray-traced shadows |
+| `dielectric`, `thindielectric` | White | [From the file](#roughness) | 0.0 | Real glass in the [path tracer](path_tracing.md#glass), with the number given as `eta`, or 1.5. Other views draw it opaque, without ray-traced shadows |
 | `mirror` | White | 0.0 | 1.0 | Perfect reflector |
 | `mix` | Linear blend of `mat1`/`mat2` by `amount` | Blended | Blended | Both materials looked up in `m_NamedMaterials` |
 | `measured` | White-grey (0.9) | 0.3 | 0.0 | Proprietary BSDF approximated as coateddiffuse |
 | default | Grey 0.5 | 0.5 | 0.0 | Fallback for unknown types |
+
+#### Roughness
+
+PBRT's roughness is not the same number as ours. The size of the microfacets (`alpha`) is the square of our roughness. PBRT's value is `alpha` itself if `remaproughness` is false, and the square of `alpha` otherwise:
+
+| `remaproughness` | Our roughness | Example: 0.1 in the file |
+|---|---|---|
+| `true` (default) | fourth root of the value | 0.56 |
+| `false` | square root of the value | 0.32 |
+
+`uroughness` and `vroughness` are averaged. Shaders raise anything below 0.04 to that value. Roughness textures are used as they are, without this conversion.
+
+#### Coated colors
+
+`coateddiffuse` gives the color under the coating. Part of the light that it reflects goes back down at the coating and is absorbed again, so from outside the color looks darker and stronger. Materials here have the color from outside, so the parser converts it, for a coating with an index of refraction of 1.5:
+
+```
+outside = color × (1 − 0.596) / (1 − color × 0.596)
+```
+
+White and black stay the same, and 0.5 becomes 0.29. Textures get a converted copy, `GetCoatedTexture()`.
 
 #### `mix` material blending
 
@@ -493,10 +514,10 @@ F0(λ) = ((n(λ) - 1)² + k(λ)²) / ((n(λ) + 1)² + k(λ)²)
 | `metal-Ti` | Titanium | (0.542, 0.497, 0.449) |
 | `metal-W` | Tungsten | (0.504, 0.500, 0.478) |
 
-**Minimum roughness clamp**: Conductor roughness is clamped to 0.02 regardless of the
-scene value. Near-zero roughness creates a perfect mirror that appears black without
-ray-traced reflections — the clamp ensures direct lights still produce visible highlights
-in the real-time rasteriser.
+`eta` and `k` can also be RGB values, which go into the same formula.
+
+**Smooth conductors** reflect little but the lights in the normal image. Flat ones are drawn as
+[planar mirrors](planar_reflections.md), and the [path tracer](path_tracing.md) reflects the scene in any of them.
 
 ### Light extraction
 
@@ -544,7 +565,7 @@ the default 3% (see [Sky Ambient](ibl_system.md#sky-ambient)).
 
 Lights are added directly to the `Scene` object passed to `PbrtLoader::Load()`. If a
 scene is provided, `scene->ClearLights()` is called first so PBRT-defined lights replace
-the default test lights.
+the default test lights. A PBRT scene without lights keeps the default ones.
 
 ### Camera extraction
 
@@ -560,7 +581,8 @@ Camera "perspective"
 ```
 
 When `camera.defined == true`, the application sets the camera perspective and position
-then sets the orbit target to the scene centre so the user can freely orbit after loading.
+as in the file, looking in the same direction. The orbit target is the point on the line of sight that is
+closest to the scene centre. The far plane is 10 times as far as the model reaches, and at least 100.
 
 ### Procedural shapes
 
@@ -940,7 +962,8 @@ HDRImageData
         ├─ CreateEnvironmentCubemap()     skybox, 256×256 per face
         ├─ ComputeIrradianceCubemap()     diffuse IBL, 32×32 per face
         ├─ ComputePrefilteredCubemap()    specular IBL, 128×128 per face, 6 mips
-        └─ AverageEnvironmentColor()      flat ambient color while IBL is off
+        ├─ AverageEnvironmentColor()      flat ambient color while IBL is off
+        └─ SkyLight                       pixels for the path tracer
 ```
 
 ### LoadPFMImage

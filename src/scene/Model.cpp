@@ -225,6 +225,12 @@ static std::unique_ptr<Material> ProcessMaterial(ModelSource& source, const aiMa
     }
     material->SetTransmissive(opacity < 1.0f || transmission > 0.0f);
 
+    // Without a volume, glTF's glass is a thin sheet. The same if it only blends.
+    float indexOfRefraction = 1.5f, thickness = 0.0f;
+    aiMat->Get(AI_MATKEY_REFRACTI, indexOfRefraction);
+    aiMat->Get(AI_MATKEY_VOLUME_THICKNESS_FACTOR, thickness);
+    material->SetGlass(indexOfRefraction > 1.0f ? indexOfRefraction : 1.5f, transmission <= 0.0f || thickness <= 0.0f);
+
     // Extract emissive texture and factor (glTF/PBR)
     aiColor3D emissiveColor(0.0f, 0.0f, 0.0f);
     if (aiMat->Get(AI_MATKEY_COLOR_EMISSIVE, emissiveColor) == AI_SUCCESS) {

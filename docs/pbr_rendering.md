@@ -47,12 +47,12 @@ float DistributionGGX(vec3 N, vec3 H, float roughness) {
     float a = roughness * roughness;
     float a2 = a * a;
     float NdotH = max(dot(N, H), 0.0);
-    float NdotH2 = NdotH * NdotH;
+    if (NdotH <= 0.0) return 0.0;
 
-    float denom = (NdotH2 * (a2 - 1.0) + 1.0);
-    denom = PI * denom * denom;
-
-    return a2 / max(denom, 0.0001);
+    // The same as NdotH^2 * (a2 - 1) + 1. The cross product keeps the highlights of smooth surfaces precise.
+    vec3 sine = cross(N, H);
+    float denom = a2 * NdotH * NdotH + dot(sine, sine);
+    return a2 / max(PI * denom * denom, 1e-12);
 }
 ```
 
@@ -112,6 +112,14 @@ vec3 kS = F;  // Specular ratio from Fresnel
 vec3 kD = vec3(1.0) - kS;  // Diffuse ratio
 kD *= 1.0 - metallic;  // Metals have no diffuse
 ```
+
+### Strength of the Reflection
+
+`Material::SetSpecular()` scales the Fresnel term of non-metals: 1 is like plastic (the default), and 0 is perfectly matte, as PBRT's `diffuse`. Metals ignore it.
+
+### Compared with the Path Tracer
+
+These formulas are approximations. The geometry function reflects too little at flat angles, and light only arrives from the lights and the ambient term. The [CPU path tracer](path_tracing.md) uses exact versions.
 
 ---
 

@@ -422,9 +422,11 @@ See `claude/milestone_7_1/implementation_plan.md` for the detailed plan.
 - BSDF sampling, Russian roulette, emissive meshes as lights
 - Light sampling and multiple importance sampling from the start
 - Material and sampling code shared with the GPU version if possible (GLSL that also compiles as C++ with GLM)
-- HDR accumulation, saved as an image
+- HDR accumulation, saved as an image from the command line
 
-**Deliverable**: Images that match PBRT's references
+**Deliverable**: The Cornell box matches its HDR reference, made with Tungsten
+
+See `claude/milestone_7_2/implementation_plan.md` for the detailed plan.
 
 ---
 
@@ -724,7 +726,7 @@ This means:
 - Better sampling and denoising
 - Real-time ray tracing at 60 fps
 - **Deliverable**: Full path tracer (1-30 FPS progressive)
-- **Current Status**: Milestone 7.1 complete
+- **Current Status**: Milestones 7.1 and 7.2 complete
 
 ### Phase 8: Direct3D 12 Backend (Milestones 8.1-8.2)
 - D3D12 rasterization backend
@@ -736,4 +738,4 @@ This means:
 - Production pipeline (asset management, offline rendering, editor)
 - Final optimization and documentation
 
-**Current Focus**: Milestone 7.2 - CPU Path Tracer
+**Current Focus**: Milestone 7.3 - GPU Path Tracer

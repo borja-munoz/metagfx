@@ -21,6 +21,7 @@ PbrtLoadResult PbrtLoader::Load(rhi::GraphicsDevice* device,
 
     // ── Lights → Scene ────────────────────────────────────────────────────────
     if (scene && !parsed.lights.empty()) {
+        out.hasLights = true;
         scene->ClearLights();
         for (auto& light : parsed.lights) {
             scene->AddLight(std::move(light));

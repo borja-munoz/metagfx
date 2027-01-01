@@ -618,6 +618,17 @@ HDRImageData LoadPFMImage(const std::string& filepath) {
     return data;
 }
 
+bool SavePFMImage(const std::string& filepath, const float* rgb, uint32 width, uint32 height) {
+    std::ofstream file(filepath, std::ios::binary);
+    file << "PF\n" << width << " " << height << "\n-1.0\n";  // Little-endian
+    for (uint32 row = height; row > 0; --row) {  // From bottom to top
+        file.write(reinterpret_cast<const char*>(rgb + static_cast<size_t>(row - 1) * width * 3),
+                   static_cast<std::streamsize>(width) * 3 * static_cast<std::streamsize>(sizeof(float)));
+    }
+    file.close();
+    return file.good();
+}
+
 namespace {
 
 // Convert IEEE 754 float32 to float16 (round towards zero, clamp to ±inf).
@@ -707,13 +718,16 @@ static glm::vec3 SampleOctahedral(const HDRImageData& image, const glm::vec3& di
                     glm::mix(get(x0, y1), get(x1, y1), f.x), f.y);
 }
 
-static glm::vec3 SampleEnvironment(const HDRImageData& image, const glm::mat3& worldToLight,
-                                   const glm::vec3& dir) {
+} // namespace
+
+glm::vec3 SampleEnvironment(const HDRImageData& image, const glm::mat3& worldToLight, const glm::vec3& dir) {
     if (image.width == image.height) {
         return SampleOctahedral(image, glm::normalize(worldToLight * dir));
     }
     return SampleEquirect(image.pixels, image.width, image.height, dir);
 }
+
+namespace {
 
 static void BuildTangentFrame(const glm::vec3& normal, glm::vec3& tangent, glm::vec3& bitangent) {
     const glm::vec3 up = std::abs(normal.y) < 0.999f ? glm::vec3(0.0f, 1.0f, 0.0f)

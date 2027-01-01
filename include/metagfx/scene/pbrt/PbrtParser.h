@@ -110,10 +110,15 @@ private:
 
     // ── Graphics state (pushed/popped per attribute block) ───────────────────
 
+    static Material Matte() {
+        Material material(glm::vec3(0.5f), 1.0f, 0.0f);
+        material.SetSpecular(0.0f);
+        return material;
+    }
+
     struct GraphicsState {
         glm::mat4 ctm { 1.0f };
-        Material  material;
-        bool      hasMaterial        = false;
+        Material  material = Matte();  // PBRT's default
         bool      reverseOrientation = false;
         glm::vec3 areaLightEmission { 0.0f };
         bool      hasAreaLight       = false;
@@ -128,6 +133,7 @@ private:
     // Named materials/textures are global (not scoped to attribute blocks)
     std::map<std::string, Material>           m_NamedMaterials;
     std::map<std::string, MaterialTexture>    m_NamedTextures;  // Color and float
+    std::map<std::string, MaterialTexture>    m_CoatedTextures;  // See GetCoatedTexture()
 
     // Object instancing state
     std::map<std::string, std::vector<PbrtMesh>> m_NamedObjects;
@@ -166,10 +172,12 @@ private:
     void EmitMesh(PbrtMesh mesh);
 
     Material BuildMaterial(const std::string& typeStr, const ParamMap& params);
+    MaterialTexture GetCoatedTexture(const std::string& name, const MaterialTexture& texture);
 
     /// Derive conductor albedo (F0) from "spectrum eta"/"spectrum k" params.
     /// Falls back to glm::vec3(0.9f) (generic bright metal) if unknown.
     static glm::vec3 ConductorAlbedoFromParams(const ParamMap& params);
+    static float     RoughnessFromParams(const ParamMap& params);
 
     // ── Parameter parsing ────────────────────────────────────────────────────
 

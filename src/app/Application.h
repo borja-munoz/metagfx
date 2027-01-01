@@ -39,6 +39,7 @@ namespace rhi {
     class Sampler;
     class DescriptorSet;
 }
+class SkyLight;
 class Material;
 class DirectionalLight;
 struct PbrtLoadResult;
@@ -57,6 +58,8 @@ struct ApplicationConfig {
     rhi::RayTracingSupport rayTracing = rhi::RayTracingSupport::None;  // Path to use, None = the best one of the device
     std::optional<RayTracingViewMode> view;  // Ray-traced view to show instead of the usual image
     std::string screenshot;  // PNG to save before exiting, empty for the usual interactive mode
+    bool exactGlass = false;  // See PathTracerSettings
+    uint32 pathTracedSamples = 0;  // Per pixel, for a path-traced screenshot. 0 = the usual image. Can also be a PFM.
 };
 
 class Application {
@@ -216,6 +219,7 @@ private:
     void PrepareScreenshot();
     void CopyScreenshot(rhi::CommandBuffer& cmd);
     void SaveScreenshot();
+    void SavePathTracedImage();  // Instead of a screenshot
     Ref<rhi::Texture> m_ScreenshotTexture;
     Ref<rhi::Buffer> m_ScreenshotBuffer;
 
@@ -446,6 +450,8 @@ private:
     // GUI parameters
     float m_Exposure = 1.0f;
     bool m_EnableIBL = false;  // Disable IBL by default for shadow visualization
+    bool m_HasDefaultLights = true;  // The scene brings none of its own
+    Ref<const SkyLight> m_SkyLight;  // The PBRT scene's sky for the path tracer
     glm::vec3 m_SkyColor{ 0.0f };  // Average color of the PBRT scene's sky
     bool m_HasSkyAmbient = false;  // Use it as ambient light instead of the default 3%
     float m_SkyAmbientStrength = 0.5f;  // Walls block part of the sky indoors

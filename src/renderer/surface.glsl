@@ -34,7 +34,8 @@ struct SurfaceMaterial {
     vec3 emissive;
     float metallic;
     uint textureFlags;  // MaterialTextureFlags
-    uint padding0, padding1, padding2;
+    float specular;
+    uint padding0, padding1;
     SurfaceTexture textures[6];
 };
 
@@ -59,6 +60,7 @@ struct Surface {
     vec3 albedo;
     float roughness;
     float metallic;
+    float specular;  // Strength of the reflection of non-metals
     float occlusion;
     vec3 emission;
 };
@@ -160,6 +162,7 @@ Surface getSurface(Ray ray, Hit hit) {
         surface.occlusion = (flags & (1u << 5)) != 0u ? sampleSurfaceMap(hit, OCCLUSION_MAP, texCoord).r : 1.0;
     }
     surface.roughness = max(surface.roughness, 0.04);
+    surface.specular = surfaceMaterials[hit.mesh].specular;
 
     surface.emission = surfaceMaterials[hit.mesh].emissive;
     if ((flags & (1u << 6)) != 0u) surface.emission *= sampleSurfaceMap(hit, EMISSIVE_MAP, texCoord).rgb;
