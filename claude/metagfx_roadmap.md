@@ -441,6 +441,8 @@ See `claude/milestone_7_2/implementation_plan.md` for the detailed plan.
 
 **Deliverable**: Interactive path tracer that converges to the CPU image
 
+See `claude/milestone_7_3/implementation_plan.md` for the detailed plan.
+
 ---
 
 ### Milestone 7.4: Noise Reduction
@@ -466,6 +468,20 @@ Ray-traced shadows in the bathroom take 29 ms per frame with 1 ray per light and
 - Lower resolution with upscaling, on every backend, only if the rest is not enough
 
 **Deliverable**: The bathroom with smooth ray-traced shadows in 16 ms per frame on an Apple M3
+
+---
+
+### Milestone 7.6: Tone Curves
+**Goal**: Bright areas that fade to white instead of being cut off
+
+Today every view multiplies by the exposure, clamps at 1 and applies gamma. Windows, lamps and skies lose their color and detail.
+
+- A choice of curves, for every view and for stills: clamp (as today), and film-like ones such as AgX, ACES and Khronos PBR Neutral
+- The rasterizer draws to an HDR image first, so that it can use the tone mapping pass from 7.3. This also allows glow around bright areas (bloom) later
+- Automatic exposure, optional
+- Clamp stays in the image tests and in comparisons between renderers
+
+**Deliverable**: The bathroom and the classroom without white, cut-off areas, in every view
 
 ---
 
@@ -720,11 +736,12 @@ This means:
 - **Deliverable**: Hybrid rasterization + RT (30-60 FPS)
 - **Current Status**: Complete
 
-### Phase 7: Path Tracing Mode (Milestones 7.1-7.5)
+### Phase 7: Path Tracing Mode (Milestones 7.1-7.6)
 - Materials for ray tracing
 - CPU path tracer as the reference, then **GPU path tracing**
 - Better sampling and denoising
 - Real-time ray tracing at 60 fps
+- Film-like tone curves
 - **Deliverable**: Full path tracer (1-30 FPS progressive)
 - **Current Status**: Milestones 7.1 and 7.2 complete
 
