@@ -3,6 +3,7 @@
 // ============================================================================
 #include "metagfx/core/Logger.h"
 #include "metagfx/rhi/vulkan/VulkanDescriptorSet.h"
+#include "metagfx/rhi/vulkan/VulkanAccelerationStructure.h"
 #include "metagfx/rhi/vulkan/VulkanBuffer.h"
 #include "metagfx/rhi/vulkan/VulkanTexture.h"
 #include "metagfx/rhi/vulkan/VulkanSampler.h"
@@ -19,6 +20,7 @@ VkDescriptorType VulkanDescriptorSet::ToVulkanDescriptorType(DescriptorType type
         case DescriptorType::SampledTexture: return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         case DescriptorType::StorageTexture: return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         case DescriptorType::Sampler: return VK_DESCRIPTOR_TYPE_SAMPLER;
+        case DescriptorType::AccelerationStructure: return VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
         default: return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     }
 }
@@ -54,6 +56,7 @@ VulkanDescriptorSet::VulkanDescriptorSet(VulkanContext& context, const Descripto
         vkBinding.buffer = binding.buffer;
         vkBinding.texture = binding.texture;
         vkBinding.sampler = binding.sampler;
+        vkBinding.accelerationStructure = binding.accelerationStructure;
         m_Bindings.push_back(vkBinding);
     }
 
@@ -141,10 +144,14 @@ void VulkanDescriptorSet::UpdateSets(const std::vector<DescriptorBinding>& bindi
         std::vector<VkWriteDescriptorSet> descriptorWrites;
         std::vector<VkDescriptorBufferInfo> bufferInfos;
         std::vector<VkDescriptorImageInfo> imageInfos;
+        std::vector<VkAccelerationStructureKHR> structures;
+        std::vector<VkWriteDescriptorSetAccelerationStructureKHR> structureInfos;
 
         // Reserve space to prevent reallocation (which would invalidate pointers)
         bufferInfos.reserve(bindings.size());
         imageInfos.reserve(bindings.size());
+        structures.reserve(bindings.size());
+        structureInfos.reserve(bindings.size());
         descriptorWrites.reserve(bindings.size());
 
         for (const auto& binding : bindings) {
@@ -190,6 +197,26 @@ void VulkanDescriptorSet::UpdateSets(const std::vector<DescriptorBinding>& bindi
                     descriptorWrite.descriptorCount = 1;
                     descriptorWrite.pImageInfo = &imageInfos.back();
 
+                    descriptorWrites.push_back(descriptorWrite);
+                }
+            } else if (binding.type == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR) {
+                if (binding.accelerationStructure) {
+                    structures.push_back(
+                        static_cast<VulkanAccelerationStructure*>(binding.accelerationStructure.get())->GetHandle());
+
+                    VkWriteDescriptorSetAccelerationStructureKHR structureInfo{};
+                    structureInfo.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
+                    structureInfo.accelerationStructureCount = 1;
+                    structureInfo.pAccelerationStructures = &structures.back();
+                    structureInfos.push_back(structureInfo);
+
+                    VkWriteDescriptorSet descriptorWrite{};
+                    descriptorWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+                    descriptorWrite.pNext = &structureInfos.back();
+                    descriptorWrite.dstSet = m_DescriptorSets[i];
+                    descriptorWrite.dstBinding = binding.binding;
+                    descriptorWrite.descriptorType = binding.type;
+                    descriptorWrite.descriptorCount = 1;
                     descriptorWrites.push_back(descriptorWrite);
                 }
             }

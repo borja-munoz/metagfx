@@ -24,6 +24,10 @@ jobs:
     # The validation layers of 24.04 do not notice missing barriers between compute shaders
     runs-on: ubuntu-26.04
     timeout-minutes: 45
+    env:
+      # Lavapipe crashes when it builds acceleration structures with other vector widths:
+      # https://gitlab.freedesktop.org/mesa/mesa/-/issues/16641
+      LP_NATIVE_VECTOR_WIDTH: 256
     steps:
       - uses: actions/checkout@v7
         with:

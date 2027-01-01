@@ -63,11 +63,6 @@ float traceEdge(vec2 a, vec2 b) {
     return ordered ? area : -area;
 }
 
-// Tests the bits, since compilers may assume that there are no infinities or NaNs
-bool traceIsFinite(vec3 v) {
-    return all(notEqual(floatBitsToUint(v) & uvec3(0x7F800000u), uvec3(0x7F800000u)));
-}
-
 bool traceBVH(Ray ray, bool anyHit, out Hit hit) {
     hit = Hit(ray.tMax, 0u, 0u, 0u, vec2(0.0), false);
     // They would hit every box, and going through a whole model for one pixel can hang the GPU

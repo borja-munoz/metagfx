@@ -20,6 +20,19 @@ namespace rhi {
         } \
     } while(0)
 
+// Ray queries and acceleration structures. All zero if the device does not support them.
+struct VulkanRayTracing {
+    bool available = false;
+    uint32 scratchAlignment = 1;
+
+    // The loader does not export them
+    PFN_vkCreateAccelerationStructureKHR create = nullptr;
+    PFN_vkDestroyAccelerationStructureKHR destroy = nullptr;
+    PFN_vkGetAccelerationStructureBuildSizesKHR getBuildSizes = nullptr;
+    PFN_vkGetAccelerationStructureDeviceAddressKHR getAddress = nullptr;
+    PFN_vkCmdBuildAccelerationStructuresKHR cmdBuild = nullptr;
+};
+
 // Vulkan context shared across all Vulkan objects
 struct VulkanContext {
     VkInstance instance = VK_NULL_HANDLE;
@@ -35,6 +48,8 @@ struct VulkanContext {
     VkPhysicalDeviceProperties deviceProperties;
     VkPhysicalDeviceFeatures deviceFeatures;
     VkPhysicalDeviceMemoryProperties memoryProperties;
+
+    VulkanRayTracing rayTracing;
 };
 
 // Format conversion utilities

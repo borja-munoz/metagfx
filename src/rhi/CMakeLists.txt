@@ -24,6 +24,7 @@ set(RHI_HEADERS
 if(METAGFX_USE_VULKAN)
     list(APPEND RHI_SOURCES
         vulkan/VulkanTypes.cpp
+        vulkan/VulkanAccelerationStructure.cpp
         vulkan/VulkanDevice.cpp
         vulkan/VulkanSwapChain.cpp
         vulkan/VulkanBuffer.cpp
@@ -37,6 +38,7 @@ if(METAGFX_USE_VULKAN)
     )
     list(APPEND RHI_HEADERS
         ${CMAKE_SOURCE_DIR}/include/metagfx/rhi/vulkan/VulkanTypes.h
+        ${CMAKE_SOURCE_DIR}/include/metagfx/rhi/vulkan/VulkanAccelerationStructure.h
         ${CMAKE_SOURCE_DIR}/include/metagfx/rhi/vulkan/VulkanDevice.h
         ${CMAKE_SOURCE_DIR}/include/metagfx/rhi/vulkan/VulkanSwapChain.h
         ${CMAKE_SOURCE_DIR}/include/metagfx/rhi/vulkan/VulkanBuffer.h

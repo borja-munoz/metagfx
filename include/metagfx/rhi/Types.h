@@ -98,7 +98,7 @@ enum class DescriptorType {
     SampledTexture,      // Texture + sampler combined
     StorageTexture,      // Read/write texture
     Sampler,             // Standalone sampler
-    AccelerationStructure  // Top level. Compute shaders only.
+    AccelerationStructure  // Top level. Compute and fragment shaders.
 };
 
 enum class PrimitiveTopology {

@@ -1,6 +1,6 @@
 # Milestone 6.4: Vulkan Ray Queries – Implementation Plan
 
-**Status**: Approved. Phase 1 in progress
+**Status**: Approved. Phase 1 complete. Phase 2 in progress
 
 ## Goal
 
@@ -22,7 +22,7 @@ No new features appear in the image. Shadows, the debug view and the comparison 
 
 ### Lavapipe has everything
 
-Checked in the Ubuntu 26.04 container, the same system as the GitHub job. Mesa 26.2.4 reports `accelerationStructure`, `rayQuery` and `bufferDeviceAddress`, and offers `VK_KHR_acceleration_structure`, `VK_KHR_ray_query` and `VK_KHR_deferred_host_operations`. No structure has been built with it yet.
+Checked in the Ubuntu 26.04 container, the same system as the GitHub job. Mesa 26.2.4 reports `accelerationStructure`, `rayQuery` and `bufferDeviceAddress`, and offers `VK_KHR_acceleration_structure`, `VK_KHR_ray_query` and `VK_KHR_deferred_host_operations`. Building structures crashes with 128-bit vectors, as on ARM, because of a [known bug](https://gitlab.freedesktop.org/mesa/mesa/-/issues/16641). `LP_NATIVE_VECTOR_WIDTH=256` avoids it.
 
 ### Most of the work exists
 
@@ -38,7 +38,7 @@ Checked in the Ubuntu 26.04 container, the same system as the GitHub job. Mesa 2
 | Functions are not in the loader | Loaded with `vkGetDeviceProcAddr` |
 | Builds need barriers | The build command adds them: bottom level → top level → shaders. The RHI promises that callers need none |
 | Scratch and instance buffers must live until the GPU has finished | Kept by the command buffer, as it does with render passes |
-| Scratch memory has an alignment | `minAccelerationStructureScratchOffsetAlignment`. 8 on Lavapipe, often more on GPUs, so tests there cannot find a mistake. Checked by an assertion |
+| Scratch memory has an alignment | `minAccelerationStructureScratchOffsetAlignment`. 8 on Lavapipe, often more on GPUs, so tests there cannot find a mistake. The address is always rounded up to it |
 | The top level refers to the others by address | The structure keeps them alive |
 
 ### Rays that are not finite
@@ -57,7 +57,7 @@ Checked in the Ubuntu 26.04 container, the same system as the GitHub job. Mesa 2
 - **`VulkanAccelerationStructure`**, with the build and update commands.
 - **Buffers and descriptor sets**: device addresses, and the acceleration structure type.
 - **Shaders**: the check for rays that are not finite.
-- **Tests**: the existing ones run on the new path without changes. A new one builds in one frame and traces in the next, without waiting in between, to test lifetimes and barriers.
+- **Tests**: the existing ones run on the new path without changes. A new one builds and traces in the same command buffer, and drops what the GPU still needs, to test barriers and lifetimes.
 
 **Exit criteria**: all GPU tests pass on Lavapipe with validation, and on the Mac.
 

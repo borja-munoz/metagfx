@@ -10,6 +10,7 @@ layout(binding = TRACE_BINDING) uniform accelerationStructureEXT traceScene;
 
 // hit is only valid if this returns true
 bool traceClosest(Ray traced, out Hit hit) {
+    if (!traceIsFinite(traced.origin) || !traceIsFinite(traced.direction)) return false;  // Not allowed by Vulkan
     rayQueryEXT query;
     rayQueryInitializeEXT(query, traceScene, gl_RayFlagsOpaqueEXT, 0xFF,
                           traced.origin, traced.tMin, traced.direction, traced.tMax);
@@ -27,6 +28,7 @@ bool traceClosest(Ray traced, out Hit hit) {
 
 // Whether anything is hit. Faster than traceClosest(), since it stops at the first hit.
 bool traceAny(Ray traced) {
+    if (!traceIsFinite(traced.origin) || !traceIsFinite(traced.direction)) return false;
     rayQueryEXT query;
     rayQueryInitializeEXT(query, traceScene, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, 0xFF,
                           traced.origin, traced.tMin, traced.direction, traced.tMax);

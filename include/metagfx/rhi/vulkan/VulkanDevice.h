@@ -27,6 +27,8 @@ public:
     Ref<Framebuffer> CreateFramebuffer(const FramebufferDesc& desc) override;
     Ref<DescriptorSet> CreateDescriptorSet(const DescriptorSetDesc& desc) override;
 
+    Ref<AccelerationStructure> CreateAccelerationStructure(const AccelerationStructureDesc& desc) override;
+
     Ref<CommandBuffer> CreateCommandBuffer() override;
     void SubmitCommandBuffer(Ref<CommandBuffer> commandBuffer) override;
     void SubmitAndWait(Ref<CommandBuffer> commandBuffer) override;
@@ -49,6 +51,7 @@ public:
 private:
     void CreateInstance(SDL_Window* window);
     void PickPhysicalDevice();
+    bool SupportsRayTracing() const;
     void CreateLogicalDevice();
     void CreateCommandPool();
 

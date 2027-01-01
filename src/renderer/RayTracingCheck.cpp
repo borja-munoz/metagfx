@@ -111,7 +111,8 @@ public:
         m_Count = count;
     }
 
-    bool Trace(bool anyHit, std::vector<GPUResult>& results, float& ms) {
+    bool Trace(bool anyHit, std::vector<GPUResult>& results, float& ms,
+               const std::function<void(CommandBuffer&)>& before) {
         if (!m_Pipeline) return false;
         static std::atomic<uint32> nextStamp{ 1 };
         const Settings settings{ m_Count, anyHit ? 1u : 0u, nextStamp++ };
@@ -121,6 +122,7 @@ public:
         for (int i = 0; i < REPETITIONS; ++i) {
             auto cmd = m_Device->CreateCommandBuffer();
             cmd->Begin();
+            if (before) before(*cmd);
             cmd->BindPipeline(m_Pipeline);
             cmd->BindDescriptorSet(m_Pipeline, m_Set);
             cmd->Dispatch((m_Count + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE);
@@ -190,7 +192,8 @@ void TraceOnCPU(const SceneBVH& bvh, const Ray* rays, std::vector<CPUResult>& re
 } // namespace
 
 bool CompareWithCPU(const Ref<GraphicsDevice>& device, const RayTracingScene& scene, const SceneBVH& bvh,
-                    const std::vector<Ray>& rays, RayTracingComparison& result) {
+                    const std::vector<Ray>& rays, RayTracingComparison& result,
+                    const std::function<void(rhi::CommandBuffer&)>& before) {
     result = {};
     if (rays.empty()) return true;
 
@@ -200,7 +203,7 @@ bool CompareWithCPU(const Ref<GraphicsDevice>& device, const RayTracingScene& sc
         const uint32 count = static_cast<uint32>(std::min<size_t>(rays.size() - start, BATCH_SIZE));
         float closestMs, anyMs;
         tracer.SetRays(&rays[start], count);
-        if (!tracer.Trace(false, closest, closestMs) || !tracer.Trace(true, any, anyMs)) {
+        if (!tracer.Trace(false, closest, closestMs, before) || !tracer.Trace(true, any, anyMs, before)) {
             METAGFX_ERROR << "Ray tracing check: the GPU returned no results";
             return false;
         }

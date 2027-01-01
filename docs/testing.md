@@ -59,6 +59,10 @@ Without the second variable, a missing barrier goes unnoticed. The layers of Ubu
 
 If validation is requested and the layers are not installed, that counts as an error.
 
+## Lavapipe on ARM
+
+Lavapipe crashes when it builds acceleration structures if its vectors are not 256 bits wide, as in a container on a Mac ([Mesa issue 16641](https://gitlab.freedesktop.org/mesa/mesa/-/issues/16641), seen with Mesa 26.2.4). Set `LP_NATIVE_VECTOR_WIDTH=256` to avoid it. The GitHub job does so too.
+
 ## GitHub Actions
 
 `.github/workflows/ci.yml` runs on every push and pull request:

@@ -12,6 +12,7 @@ namespace metagfx {
 namespace rhi {
 
 // Forward declarations
+class AccelerationStructure;
 class Buffer;
 class Texture;
 class Sampler;
@@ -26,6 +27,7 @@ struct DescriptorBinding {
     Ref<Buffer> buffer;    // For uniform/storage buffers
     Ref<Texture> texture;  // For combined image samplers
     Ref<Sampler> sampler;  // For combined image samplers
+    Ref<AccelerationStructure> accelerationStructure;
 };
 
 class VulkanDescriptorSet : public DescriptorSet {
