@@ -228,6 +228,6 @@ Two buffers are maintained (`m_UniformBuffers[0/1]`), one per frame in flight, t
 
 ## Related Documentation
 
-- [Model Loading](model_loading.md) — bounding box / sphere used by culling
+- [Model Loading](asset_loading.md) — bounding box / sphere used by culling
 - [Resource Management](resource_management.md) — double-buffered uniform buffers
 - [Performance Metrics](performance_metrics.md) — culled mesh counter

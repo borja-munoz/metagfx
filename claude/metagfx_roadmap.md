@@ -409,6 +409,8 @@ See `claude/milestone_6_4/implementation_plan.md` for the detailed plan.
 
 **Deliverable**: Ray-traced view that matches the colors of the rasterizer
 
+See `claude/milestone_7_1/implementation_plan.md` for the detailed plan.
+
 **Optional afterwards**: alpha-tested surfaces for rays (leaves and fences are solid today), ray-traced reflections and ambient occlusion
 
 ---
@@ -722,6 +724,7 @@ This means:
 - Better sampling and denoising
 - Real-time ray tracing at 60 fps
 - **Deliverable**: Full path tracer (1-30 FPS progressive)
+- **Current Status**: Milestone 7.1 complete
 
 ### Phase 8: Direct3D 12 Backend (Milestones 8.1-8.2)
 - D3D12 rasterization backend
@@ -733,4 +736,4 @@ This means:
 - Production pipeline (asset management, offline rendering, editor)
 - Final optimization and documentation
 
-**Current Focus**: Milestone 7.1 - Materials for Ray Tracing
+**Current Focus**: Milestone 7.2 - CPU Path Tracer

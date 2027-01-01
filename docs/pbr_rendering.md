@@ -38,7 +38,7 @@ Where:
 
 ### Normal Distribution Function (GGX)
 
-**Implementation**: `src/app/model.frag:59-69`
+**Implementation**: `DistributionGGX()` in `src/renderer/shading.glsl`
 
 The GGX (Trowbridge-Reitz) distribution describes how microfacet normals are oriented:
 
@@ -63,7 +63,7 @@ float DistributionGGX(vec3 N, vec3 H, float roughness) {
 
 ### Geometry Function (Smith's Schlick-GGX)
 
-**Implementation**: `src/app/model.frag:73-88`
+**Implementation**: `GeometrySmith()` in `src/renderer/shading.glsl`
 
 Models microfacet self-shadowing and masking:
 
@@ -88,7 +88,7 @@ float GeometrySmith(vec3 N, vec3 V, vec3 L, float roughness) {
 
 ### Fresnel (Schlick Approximation)
 
-**Implementation**: `src/app/model.frag:92-94`
+**Implementation**: `FresnelSchlick()` in `src/renderer/shading.glsl`
 
 Describes how reflection changes with viewing angle:
 
@@ -128,6 +128,10 @@ kD *= 1.0 - metallic;  // Metals have no diffuse
 - Samples all PBR textures
 - Computes Cook-Torrance BRDF
 - Applies tone mapping and gamma correction
+
+**Shared functions**: `src/renderer/shading.glsl`
+- The BRDF, lights, environment light and the conversion to screen colors
+- The [ray-traced view](ray_tracing.md) includes it too, so both renderers shade the same way
 
 ### Uniform Bindings
 
@@ -244,7 +248,7 @@ The `LoadTextureFromAssimp()` function handles:
 
 ### Normal Mapping
 
-**Implementation**: `src/app/model.frag:118-136`
+**Implementation**: `getNormalFromMap()` in `src/app/model.frag`
 
 **Both sides of a surface are lit**, as in PBRT. `getSurfaceNormal()` turns the vertex normal towards the camera before anything uses it, since some scenes, such as the Cornell box, have normals that point away. The side is decided by the triangle, calculated from derivatives of the position. The vertex normal alone would be wrong near the outline of smooth meshes, where it can point away from the camera on the visible side too.
 
@@ -261,10 +265,16 @@ vec3 getNormalFromMap(vec2 texCoord, vec3 worldPos, vec3 worldNormal) {
     vec2 st1 = dFdx(texCoord);
     vec2 st2 = dFdy(texCoord);
 
+    float area = st1.s * st2.t - st2.s * st1.t;
     vec3 N = normalize(worldNormal);
-    vec3 T = normalize(Q1 * st2.t - Q2 * st1.t);
-    vec3 B = -normalize(cross(N, T));
-    mat3 TBN = mat3(T, B, N);
+    if (area == 0.0) return N;
+
+    // Red points to the right in the image, where u grows. Green points up, where v gets smaller.
+    vec3 right = (Q1 * st2.t - Q2 * st1.t) * sign(area);
+    vec3 up = (Q1 * st2.s - Q2 * st1.s) * sign(area);
+    vec3 T = normalize(right);
+    vec3 B = normalize(cross(N, T));
+    mat3 TBN = mat3(T, dot(B, up) < 0.0 ? -B : B, N);
 
     return normalize(TBN * tangentNormal);
 }
@@ -278,7 +288,7 @@ vec3 getNormalFromMap(vec2 texCoord, vec3 worldPos, vec3 worldNormal) {
 ### Emissive Rendering
 
 **Added**: January 9, 2026
-**Implementation**: `src/app/model.frag:388-394`
+**Implementation**: `main()` in `src/app/model.frag`
 
 Emissive rendering enables materials to emit light independently of scene lighting, creating self-illuminating surfaces for screens, lights, neon signs, or sci-fi glowing elements.
 
@@ -379,7 +389,7 @@ The DamagedHelmet model demonstrates emissive rendering:
 
 ### Tone Mapping
 
-**Implementation**: `src/app/model.frag:380-384`
+**Implementation**: `displayColor()` in `src/renderer/shading.glsl`
 
 The renderer uses simple clamping for tone mapping:
 
@@ -402,12 +412,12 @@ Simple clamping provides:
 
 ### Exposure Control
 
-**Implementation**: `src/app/model.frag:293`
+**Implementation**: `displayColor()` in `src/renderer/shading.glsl`
 
-Dynamic exposure adjustment via push constants:
+Dynamic exposure adjustment, in the same function as the clamp and the gamma correction:
 
 ```glsl
-color = color * pushConstants.exposure;
+return pow(clamp(color * exposure, 0.0, 1.0), vec3(1.0 / 2.2));
 ```
 
 **Usage**: Adjust in `src/app/Application.cpp:663`
@@ -456,7 +466,7 @@ color = pow(color, vec3(1.0/2.2));      // Step 6
 
 ### Roughness Clamping
 
-**Implementation**: `src/app/model.frag:270`
+**Implementation**: `main()` in `src/app/model.frag`, `getSurface()` in `src/renderer/surface.glsl`
 
 To prevent artifacts from infinitely sharp specular highlights:
 
@@ -473,7 +483,7 @@ Minimum value of 0.04 provides:
 
 ## Debug Visualization
 
-**Implementation**: `src/app/model.frag:301-326`
+**Implementation**: `main()` in `src/app/model.frag`
 
 The shader includes comprehensive debug modes for PBR development. Uncomment any line to visualize:
 
@@ -644,7 +654,8 @@ See [ibl_system.md](ibl_system.md) for complete IBL documentation.
 ### Files Modified/Created
 
 **Core Shader Files**:
-- `src/app/model.frag` - PBR fragment shader with Cook-Torrance BRDF
+- `src/app/model.frag` - PBR fragment shader
+- `src/renderer/shading.glsl` - Cook-Torrance BRDF and lights, shared with the ray-traced view
 - `src/app/model.vert` - Vertex shader with world-space outputs
 
 **Material System**:

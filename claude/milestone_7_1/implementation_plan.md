@@ -1,6 +1,6 @@
 # Milestone 7.1: Materials for Ray Tracing – Implementation Plan
 
-**Status**: Phases 1 and 2 complete. Phase 3 implemented, to be checked by the user
+**Status**: Complete
 
 ## Goal
 

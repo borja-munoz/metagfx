@@ -45,7 +45,7 @@ m_BRDF_LUT = utils::LoadDDS2DTexture(device, "assets/envmaps/brdf_lut.dds");
 
 ## Shader Implementation
 
-The IBL calculation is performed in the fragment shader (`src/app/model.frag`):
+`environmentLight()` in `src/renderer/shading.glsl` calculates it, for the fragment shader (`src/app/model.frag`) and the [ray-traced view](ray_tracing.md):
 
 ### Diffuse IBL
 

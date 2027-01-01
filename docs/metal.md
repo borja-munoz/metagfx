@@ -140,6 +140,8 @@ std::string msl = compiler.compile();
 uint32 metalBufferIndex = binding + 10;  // BUFFER_OFFSET
 ```
 
+Compute shaders have no vertex buffers, so their buffers keep their binding numbers. Metal allows 31 buffers and 16 samplers per shader. Textures keep their numbers too, and their samplers get the same ones, so bindings of textures must not go above 15.
+
 ### 3. Push Constants
 
 Metal doesn't have native push constants. They're emulated using `setVertexBytes` / `setFragmentBytes`:

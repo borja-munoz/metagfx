@@ -187,13 +187,14 @@ Ray queries on the CPU (Milestone 6.1):
 ---
 
 #### [GPU Ray Tracing](ray_tracing.md)
-**Topics**: Compute shaders, hardware ray tracing, ray-traced shadows, debug view
+**Topics**: Compute shaders, hardware ray tracing, materials at hits, ray-traced shadows, ray-traced view
 
-Ray tracing in shaders on every backend (Milestones 6.2 to 6.4):
-- One shader interface with two paths: compute shaders (all backends) and hardware (Metal)
+Ray tracing in shaders on every backend (Milestones 6.2 to 7.1):
+- One shader interface with two paths: compute shaders (all backends) and hardware (Metal and Vulkan)
 - Uploading the BVH and building acceleration structures
 - Ray-traced shadows with soft edges, and their comparison with shadow maps
-- Live debug view: normals, distance, meshes and instances
+- Materials and textures at hits, and the lighting functions shared with the rasterizer
+- Live ray-traced view: the scene's colors, or normals, distance, meshes, instances and materials
 - Accuracy compared with the CPU, performance, tests and limitations
 
 ---
@@ -375,7 +376,7 @@ cd bin
 ```
 
 ### Project Status
-**Current Milestone**: 6.4 (Vulkan Ray Queries) ✅ Complete
+**Current Milestone**: 7.1 (Materials for Ray Tracing) ✅ Complete
 **Implemented Features**:
 - ✅ **Vulkan backend** (Windows, Linux, macOS)
 - ✅ **Metal backend** (macOS, iOS-ready)
@@ -392,14 +393,14 @@ cd bin
 - ✅ PBR rendering with Cook-Torrance BRDF
 - ✅ Image-Based Lighting (IBL) with environment maps
 - ✅ Normal mapping with derivative-based TBN
-- ✅ ACES filmic tone mapping and exposure control
+- ✅ Exposure control
 - ✅ Texture system (albedo, normal, metallic-roughness, AO, emissive)
 - ✅ Light system (directional, point, spot, area lights - up to 16 lights)
 - ✅ Shadow mapping with PCF filtering, up to 4 directional and spot lights
 - ✅ **Planar mirrors** — flat mirrors in PBRT scenes and an optional floor mirror
 - ✅ **Loop subdivision** — PBRT `loopsubdiv` shape
 - ✅ **CPU ray queries** — two-level BVH with instances, click-to-pick
-- ✅ **GPU ray tracing** — compute shaders on every backend, hardware on Metal and Vulkan, live debug view
+- ✅ **GPU ray tracing** — compute shaders on every backend, hardware on Metal and Vulkan, live view with the scene's colors
 - ✅ **Ray-traced shadows** — soft edges, every light, on every backend
 - ✅ Skybox rendering with LOD control (cubemap, all 6 faces)
 - ✅ ImGui integration (Vulkan + Metal + WebGPU backends)

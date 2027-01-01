@@ -68,7 +68,7 @@ Ray queries fit MetaGFX: shadows are traced in `model.frag`, all materials share
 | Updating in place | In the RHI and tested, not used by the application | 6.2 |
 | Stopping at the first hit, for shadows | ✅ | 6.2 |
 | Compute path for everything else | ✅ | 6.2 |
-| Materials and textures at a hit | Planned | 7.1 |
+| Materials and textures at a hit | ✅ [On every backend](ray_tracing.md#materials-at-a-hit) | 7.1 |
 | Path tracing with ray queries | Planned | 7.3 |
 | Denoising | Planned, with Intel Open Image Denoise | 7.4 |
 
