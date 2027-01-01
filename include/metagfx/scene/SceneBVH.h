@@ -68,6 +68,8 @@ public:
     // mesh must be the one that was hit
     SurfacePoint GetSurface(const SceneRayHit& hit, const MeshView& mesh) const;
 
+    const std::vector<glm::mat4>& GetTransforms() const { return m_Transforms; }
+
     bool IsEmpty() const { return m_Nodes.empty(); }
     AABB GetBounds() const { return IsEmpty() ? AABB() : m_Nodes[0].Bounds(); }
 

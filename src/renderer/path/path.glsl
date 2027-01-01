@@ -4,8 +4,11 @@
 // Follows light backwards from the camera. See sampling.glsl for the rules of this folder, and include that
 // file and bsdf.glsl first. The includer also provides:
 //   struct Ray, struct Hit, bool traceClosest(Ray, out Hit), bool traceAny(Ray)   As in trace.glsl
-//   struct Surface, Surface getSurface(Ray, Hit)   As in surface.glsl, with geometricNormal on the side of the ray
+//   struct Surface, Surface getSurface(Ray, Hit)   As in surface.glsl, and:
+//       vec3 geometricNormal   Of the triangle, on the side of the ray
+//       float lightDensity     LightTriangle.density if this is one of them, otherwise 0
 //   uint lightTriangleCount(), LightTriangle lightTriangle(uint index)
+//   vec3 lightRadiance(uint index, vec2 weights)   At a point of the triangle, by the weights of its last two corners
 // ============================================================================
 
 // Infinities would upset the GPU
@@ -18,8 +21,20 @@ vec3 leaveSurface(vec3 position, vec3 normal, float distance) {
     return position + offset * normal;
 }
 
+// Light can be found in two ways: by choosing a point of a light, or by chance, in a direction that the surface reflects
+// well. Each is good where the other is noisy, so both count, weighted by how likely each was to find it
+// (multiple importance sampling with Veach's power heuristic). The other strategies are for tests.
+const uint PATH_BOTH = 0u;
+const uint PATH_ONLY_LIGHTS = 1u;
+const uint PATH_ONLY_SURFACES = 2u;
+
+float strategyWeight(float density, float otherDensity) {
+    const float ratio = otherDensity / density;  // Squaring the densities could overflow
+    return 1.0f / (1.0f + ratio * ratio);
+}
+
 // Light that reaches the surface straight from a random point of the lights, and is reflected
-vec3 sampleLights(Surface surface, vec3 origin, INOUT(uint) state) {
+vec3 sampleLights(Surface surface, vec3 toViewer, vec3 origin, uint strategy, INOUT(uint) state) {
     const uint count = lightTriangleCount();
     if (count == 0u) return vec3(0.0f);
 
@@ -46,7 +61,8 @@ vec3 sampleLights(Surface surface, vec3 origin, INOUT(uint) state) {
     if (light.twoSided) facing = abs(facing);
     if (facing <= 0.0f) return vec3(0.0f);
 
-    const vec3 reflected = evaluateSurface(surface, toLight);
+    float surfaceDensity;
+    const vec3 reflected = evaluateSurface(surface, toViewer, toLight, surfaceDensity);
     if (reflected.x <= 0.0f && reflected.y <= 0.0f && reflected.z <= 0.0f) return vec3(0.0f);
 
     // Stop in front of the light, which would block the ray otherwise
@@ -56,31 +72,45 @@ vec3 sampleLights(Surface surface, vec3 origin, INOUT(uint) state) {
     ray.direction = leaveSurface(point, side, 0.0f) - origin;
     ray.tMax = 1.0f;
     if (traceAny(ray)) return vec3(0.0f);
-    return reflected * light.radiance * (facing / (squaredDistance * light.density));
+    const float density = light.density * squaredDistance / facing;  // Per solid angle
+    const float weight = strategy == PATH_BOTH ? strategyWeight(density, surfaceDensity) : 1.0f;
+    return reflected * lightRadiance(low, weights) * (weight / density);
 }
 
 // The light that arrives at the start of the ray, for one random path. The average of many is the result.
 // Its direction needs unit length.
-vec3 tracePath(Ray cameraRay, uint maxBounces, INOUT(uint) state) {
+vec3 tracePath(Ray cameraRay, uint maxBounces, uint strategy, INOUT(uint) state) {
     vec3 light = vec3(0.0f);
     vec3 throughput = vec3(1.0f);  // How much of what is found next reaches the camera
+    float density = 0.0f;  // Of the direction of the ray, if a surface has chosen it
     Ray ray = cameraRay;
     for (uint bounce = 0u; bounce <= maxBounces; bounce++) {
         Hit hit;
         if (!traceClosest(ray, hit)) break;
-        const Surface surface = getSurface(ray, hit);
+        Surface surface = getSurface(ray, hit);
 
-        // Later on, sampleLights() has already counted it
-        if (bounce == 0u) light += throughput * surface.emission;
+        // sampleLights() may have found it too, on the surface before
+        float weight = 1.0f;
+        if (bounce > 0u && surface.lightDensity > 0.0f) {
+            const float facing = abs(dot(surface.geometricNormal, ray.direction));
+            if (strategy == PATH_BOTH) weight = strategyWeight(density * facing, surface.lightDensity * hit.t * hit.t);
+            else if (strategy == PATH_ONLY_LIGHTS) weight = 0.0f;
+        }
+        light += throughput * surface.emission * weight;
         if (bounce == maxBounces) break;
 
+        // A normal map, or the vertices, can turn the normal away from the viewer, which no real surface does
+        const vec3 toViewer = -ray.direction;
+        const float cosToViewer = dot(surface.normal, toViewer);
+        if (cosToViewer < 0.01f) surface.normal = normalize(surface.normal + (0.01f - cosToViewer) * toViewer);
+
         const vec3 origin = leaveSurface(surface.position, surface.geometricNormal, hit.t);
-        light += throughput * sampleLights(surface, origin, state);
+        if (strategy != PATH_ONLY_SURFACES) light += throughput * sampleLights(surface, toViewer, origin, strategy, state);
 
         vec3 direction;
-        vec3 weight;
-        if (!sampleSurface(surface, state, direction, weight)) break;
-        throughput = throughput * weight;
+        vec3 reflected;
+        if (!sampleSurface(surface, toViewer, state, direction, reflected, density)) break;
+        throughput = throughput * reflected;
 
         // Paths that carry little light end at random. The others make up for them (Russian roulette).
         if (bounce >= 3u) {

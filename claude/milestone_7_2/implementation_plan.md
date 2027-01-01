@@ -1,6 +1,6 @@
 # Milestone 7.2: CPU Path Tracer – Implementation Plan
 
-**Status**: Phases 1 and 2 complete. Phase 3 in progress
+**Status**: Phases 1 to 3 complete. Phase 4 in progress
 
 ## Goal
 
@@ -130,6 +130,8 @@ Area lights of PBRT scenes shine only on their front side in the path tracer. Th
 **Tests**: no material reflects more than it receives, exchanging both directions gives the same result, and light sampling, material sampling and MIS give the same average.
 
 **Exit criteria**: the tests pass, and the helmet and the metal spheres look right to the user.
+
+**Result**: all tests pass, and the Cornell box still matches its reference. The CPU materials (`HitSurface`) go through the same checks as `surface.glsl`. Rough metal loses light, because light that bounces more than once between microfacets is left out: a fully rough white metal reflects 31% from the front (the exact value without those bounces is 1 − ln 2). Point, spot and directional lights come in Phase 4, so the models were checked with temporary lamps.
 
 ## Phase 4 – Sky, Sun and the Classroom
 

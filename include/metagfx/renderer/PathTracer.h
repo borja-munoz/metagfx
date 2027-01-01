@@ -21,6 +21,8 @@ struct PathTracerSettings {
     uint32 width = 0, height = 0;
     uint32 samples = 64;  // Per pixel
     uint32 maxBounces = 64;  // 0 = only what glows, 1 = direct light
+    // How light is found. All give the same average, so tests can compare them.
+    enum class Strategy { Both, OnlyLights, OnlySurfaces } strategy = Strategy::Both;
     uint32 threads = 0;  // 0 = all cores. The image is the same with any number.
 };
 

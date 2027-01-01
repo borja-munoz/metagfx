@@ -70,8 +70,8 @@ struct LightTriangle {
     vec3 edgeU;  // From the corner to the other two
     vec3 edgeV;
     vec3 normal;  // On the side that shines
-    vec3 radiance;
+    vec3 radiance;  // On average, if there is a texture
     float cumulative;  // Probability to choose this triangle or one before it. The last one has 1.
-    float density;  // Probability to choose a point on it, per surface
+    float density;  // Probability to choose a point on it, per area
     bool twoSided;
 };

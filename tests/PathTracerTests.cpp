@@ -128,3 +128,48 @@ TEST(PathTracer_Threads) {
     CHECK(Render(objects, camera, settings) == one);
     CHECK(Average(one).x > 0.0f);
 }
+
+// Inside an evenly glowing sphere, a surface looks as bright as the share of light that it reflects
+TEST(PathTracer_WhiteObject) {
+    Material glow = Matte(glm::vec3(0.0f), glm::vec3(1.0f));
+    Geometry room = Sphere(12, 24);
+    for (Vertex& vertex : room.vertices) vertex.position *= 10.0f;
+    Camera camera(3.0f, 1.0f, 0.001f, 1000.0f);
+    camera.SetPosition(glm::vec3(0.0f, 2.0f, 4.0f));
+    camera.LookAt(glm::vec3(0.0f));
+    for (const float metallic : { 0.0f, 1.0f }) {
+        Material white(glm::vec3(1.0f), 0.1f, metallic);
+        for (const auto strategy : { PathTracerSettings::Strategy::Both, PathTracerSettings::Strategy::OnlySurfaces }) {
+            const auto image = Render({ { Square(1.0f, 0.0f, 1.0f), white }, { room, glow } }, camera,
+                                      { .width = 32, .height = 32, .samples = 64, .strategy = strategy });
+            CHECK(Near(Average(image), glm::vec3(0.99f), 0.02f));
+        }
+    }
+}
+
+// A glowing texture over a glossy floor, and some objects in between
+TEST(PathTracer_Strategies) {
+    Random random;
+    auto image = CreateRef<Image>();
+    image->width = image->height = 4;
+    image->srgb = true;
+    for (uint32 i = 0; i < 64; ++i) image->pixels.push_back(static_cast<uint8>(i % 12 < 4 ? 0 : 255 - i));
+    Material lamp = Matte(glm::vec3(0.2f), glm::vec3(4.0f, 3.0f, 2.0f));
+    lamp.SetMap(MaterialTextureFlags::HasEmissiveMap, { nullptr, image });
+    Geometry light = Square(0.6f, 1.0f, -1.0f);
+    for (Vertex& vertex : light.vertices) vertex.texCoord = glm::vec2(vertex.position) * 0.8f + 0.3f;
+
+    for (const float metallic : { 0.0f, 1.0f }) {
+        const Material floor(glm::vec3(0.7f, 0.5f, 0.3f), 0.5f, metallic);
+        const std::vector<Object> objects = { { Square(2.0f, 0.0f, 1.0f), floor }, { light, lamp },
+                                              { TriangleSoup(random, 20, 0.3f), Matte(glm::vec3(0.6f)) } };
+        const Camera camera = LookingAlong(glm::vec3(2.0f, 0.5f, 0.8f), glm::vec3(0.0f));
+        PathTracerSettings settings{ .width = 48, .height = 48, .samples = 256 };
+        const glm::vec3 expected = Average(Render(objects, camera, settings));
+        CHECK(expected.x > 0.05f);
+        settings.strategy = PathTracerSettings::Strategy::OnlyLights;
+        CHECK(Near(Average(Render(objects, camera, settings)), expected, 0.01f));
+        settings.strategy = PathTracerSettings::Strategy::OnlySurfaces;
+        CHECK(Near(Average(Render(objects, camera, settings)), expected, 0.02f));
+    }
+}

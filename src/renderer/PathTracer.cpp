@@ -3,6 +3,7 @@
 // ============================================================================
 #include "metagfx/renderer/PathTracer.h"
 #include "metagfx/core/Logger.h"
+#include "metagfx/renderer/HitSurface.h"
 #include "metagfx/scene/Camera.h"
 #include "metagfx/scene/Material.h"
 #include "metagfx/scene/Mesh.h"
@@ -33,17 +34,29 @@ struct Kernel {
         vec3 normal;
         vec3 geometricNormal;
         vec3 albedo;
+        float roughness;
+        float metallic;
+        float specular;
         vec3 emission;
+        float lightDensity;
     };
 
 #include "path/sampling.glsl"
 #include "path/bsdf.glsl"
 #include "path/path.glsl"
 
+    // Where a light comes from
+    struct LightSource {
+        uint mesh;
+        uint triangle;
+    };
+
     const SceneBVH& bvh;
     const std::vector<SceneBVH::MeshView>& meshes;
     const std::vector<const Material*>& materials;
     const std::vector<LightTriangle>& lights;
+    const std::vector<LightSource>& sources;  // Of each light
+    const std::vector<float>& lightDensities;  // Of each mesh
 
     static metagfx::Ray ToSceneRay(const Ray& ray) { return { ray.origin, ray.direction, ray.tMin, ray.tMax }; }
     bool traceClosest(const Ray& ray, Hit& hit) const { return bvh.Intersect(ToSceneRay(ray), hit); }
@@ -52,18 +65,30 @@ struct Kernel {
     uint lightTriangleCount() const { return static_cast<uint>(lights.size()); }
     const LightTriangle& lightTriangle(uint index) const { return lights[index]; }
 
-    Surface getSurface(const Ray& ray, const Hit& hit) const {
-        const SurfacePoint point = bvh.GetSurface(hit, meshes[hit.mesh]);
-        const Material& material = *materials[hit.mesh];
+    vec3 lightRadiance(uint index, const vec2& weights) const {
+        const auto [mesh, triangle] = sources[index];
+        const Image* image = materials[mesh]->GetMap(MaterialTextureFlags::HasEmissiveMap).image.get();
+        if (!image) return lights[index].radiance;
+        const uint32* corner = &meshes[mesh].indices[3 * static_cast<size_t>(triangle)];
+        const std::vector<Vertex>& vertices = meshes[mesh].vertices;
+        const vec2 texCoord = (1.0f - weights.x - weights.y) * vertices[corner[0]].texCoord + weights.x * vertices[corner[1]].texCoord +
+                              weights.y * vertices[corner[2]].texCoord;
+        return materials[mesh]->GetEmissiveFactor() * SampleImage(*image, texCoord);
+    }
 
+    Surface getSurface(const Ray& ray, const Hit& hit) const {
+        const Material& material = *materials[hit.mesh];
+        const HitSurface found = GetHitSurface(bvh, hit, meshes[hit.mesh], material, ray.direction);
         Surface surface;
-        surface.position = point.position;
-        surface.geometricNormal = dot(point.geometricNormal, ray.direction) > 0.0f ? -point.geometricNormal
-                                                                                   : point.geometricNormal;
-        surface.normal = dot(surface.geometricNormal, point.normal) >= 0.0f ? point.normal : -point.normal;
-        surface.albedo = material.GetAlbedo();
-        const bool shines = material.GlowsOnBothSides() || dot(point.normal, surface.geometricNormal) > 0.0f;
-        surface.emission = shines ? material.GetEmissiveFactor() : vec3(0.0f);
+        surface.position = found.position;
+        surface.normal = found.normal;
+        surface.geometricNormal = found.geometricNormal;
+        surface.albedo = found.albedo;
+        surface.roughness = found.roughness;
+        surface.metallic = found.metallic;
+        surface.specular = found.specular;
+        surface.emission = found.front || material.GlowsOnBothSides() ? found.emission : vec3(0.0f);
+        surface.lightDensity = lightDensities[hit.mesh];
         return surface;
     }
 };
@@ -76,19 +101,43 @@ struct PathTracer::Scene {
     const SceneBVH& bvh;
     std::vector<SceneBVH::MeshView> meshes;
     std::vector<const Material*> materials;
-    std::vector<Kernel::LightTriangle> lights;
     Material defaultMaterial;
+
+    std::vector<Kernel::LightTriangle> lights;
+    std::vector<Kernel::LightSource> sources;
+    std::vector<float> lightDensities;
+
+    void FindLights(const std::vector<glm::mat4>& transforms);
 };
 
 namespace {
 
 constexpr uint32 TILE_SIZE = 16;
 
+// The average over the whole image, if the glow has a texture. Where a triangle is in it does not matter: this only
+// decides how often it is chosen.
+glm::vec3 AverageRadiance(const Material& material) {
+    const Image* image = material.GetMap(MaterialTextureFlags::HasEmissiveMap).image.get();
+    if (!image || material.GetEmissiveFactor() == glm::vec3(0.0f)) return material.GetEmissiveFactor();
+    glm::dvec3 sum(0.0);
+    for (uint32 y = 0; y < image->height; ++y) {
+        for (uint32 x = 0; x < image->width; ++x) {
+            sum += SampleImage(*image, (glm::vec2(x, y) + 0.5f) / glm::vec2(image->width, image->height));
+        }
+    }
+    return material.GetEmissiveFactor() * glm::vec3(sum / (static_cast<double>(image->width) * image->height));
+}
+
+} // namespace
+
 // Every triangle that glows, in every copy of the model
-std::vector<Kernel::LightTriangle> FindLights(const std::vector<SceneBVH::MeshView>& meshes,
-                                              const std::vector<const Material*>& materials,
-                                              const std::vector<glm::mat4>& transforms) {
-    std::vector<Kernel::LightTriangle> lights;
+void PathTracer::Scene::FindLights(const std::vector<glm::mat4>& transforms) {
+    std::vector<glm::vec3> radiances;
+    for (const Material* material : materials) {
+        radiances.push_back(AverageRadiance(*material));
+        lightDensities.push_back(glm::dot(radiances.back(), glm::vec3(0.2126f, 0.7152f, 0.0722f)));  // Divided by the total below
+    }
+
     double total = 0.0;
     std::vector<double> sums;
     for (const glm::mat4& transform : transforms) {
@@ -97,10 +146,7 @@ std::vector<Kernel::LightTriangle> FindLights(const std::vector<SceneBVH::MeshVi
         const glm::mat3 normalMatrix = glm::transpose(glm::inverse(linear));
 
         for (size_t mesh = 0; mesh < meshes.size(); ++mesh) {
-            const glm::vec3& radiance = materials[mesh]->GetEmissiveFactor();
-            const float brightness = glm::dot(radiance, glm::vec3(0.2126f, 0.7152f, 0.0722f));
-            if (brightness <= 0.0f) continue;
-
+            if (lightDensities[mesh] <= 0.0f) continue;
             const auto& [vertices, indices, blocksLight] = meshes[mesh];
             for (size_t i = 0; i + 2 < indices.size(); i += 3) {
                 if (std::max({ indices[i], indices[i + 1], indices[i + 2] }) >= vertices.size()) continue;
@@ -116,31 +162,29 @@ std::vector<Kernel::LightTriangle> FindLights(const std::vector<SceneBVH::MeshVi
                 light.normal = glm::normalize(normalMatrix * glm::cross(b.position - a.position, c.position - a.position));
                 if (glm::dot(normalMatrix * (a.normal + b.normal + c.normal), light.normal) < 0.0f) light.normal = -light.normal;
                 light.twoSided = materials[mesh]->GlowsOnBothSides();
-                light.radiance = radiance;
-                light.density = brightness;  // Divided by the total below
+                light.radiance = radiances[mesh];
                 lights.push_back(light);
-                total += static_cast<double>(brightness) * area;
+                sources.push_back({ static_cast<uint32>(mesh), static_cast<uint32>(i / 3) });
+                total += static_cast<double>(lightDensities[mesh]) * area;
                 sums.push_back(total);
             }
         }
     }
+    for (float& density : lightDensities) density = total > 0.0 ? static_cast<float>(density / total) : 0.0f;
     for (size_t i = 0; i < lights.size(); ++i) {
-        lights[i].density = static_cast<float>(lights[i].density / total);
+        lights[i].density = lightDensities[sources[i].mesh];
         lights[i].cumulative = static_cast<float>(sums[i] / total);
     }
-    return lights;
 }
-
-} // namespace
 
 PathTracer::PathTracer(const SceneBVH& bvh, const std::vector<SceneBVH::MeshView>& meshes,
                        const std::vector<const Material*>& materials, const std::vector<glm::mat4>& transforms)
-    : m_Scene(new Scene{ bvh, meshes, materials, {}, {} }) {
+    : m_Scene(new Scene{ .bvh = bvh, .meshes = meshes, .materials = materials }) {
     m_Scene->materials.resize(meshes.size(), nullptr);
     for (const Material*& material : m_Scene->materials) {
         if (!material) material = &m_Scene->defaultMaterial;
     }
-    m_Scene->lights = FindLights(m_Scene->meshes, m_Scene->materials, transforms);
+    m_Scene->FindLights(transforms);
 }
 
 PathTracer::~PathTracer() = default;
@@ -155,7 +199,8 @@ std::vector<glm::vec3> PathTracer::Render(const Camera& camera, const PathTracer
     std::atomic<uint32> next{ 0 }, finished{ 0 };
     std::atomic<uint64> invalid{ 0 };
     const auto work = [&](bool report) {
-        Kernel kernel{ .bvh = m_Scene->bvh, .meshes = m_Scene->meshes, .materials = m_Scene->materials, .lights = m_Scene->lights };
+        Kernel kernel{ .bvh = m_Scene->bvh, .meshes = m_Scene->meshes, .materials = m_Scene->materials, .lights = m_Scene->lights,
+                       .sources = m_Scene->sources, .lightDensities = m_Scene->lightDensities };
         for (uint32 tile = next++; tile < tiles; tile = next++) {
             const uint32 left = tile % columns * TILE_SIZE, top = tile / columns * TILE_SIZE;
             for (uint32 y = top; y < std::min(top + TILE_SIZE, height); ++y) {
@@ -167,7 +212,7 @@ std::vector<glm::vec3> PathTracer::Render(const Camera& camera, const PathTracer
                         const Ray ray = camera.GetRay({ (static_cast<float>(x) + offsetX) / static_cast<float>(width),
                                                         (static_cast<float>(y) + offsetY) / static_cast<float>(height) });
                         const glm::vec3 color = kernel.tracePath({ ray.origin, 0.0f, ray.direction, kernel.PATH_FAR },
-                                                                 settings.maxBounces, state);
+                                                                 settings.maxBounces, static_cast<uint32>(settings.strategy), state);
                         if (std::isfinite(color.x + color.y + color.z)) sum += color;
                         else ++invalid;
                     }
