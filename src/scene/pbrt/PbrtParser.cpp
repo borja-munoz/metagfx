@@ -715,8 +715,8 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
             Material mat(albedo, roughness, metallic);
             mat.SetTransmissive(m1.IsTransmissive() && m2.IsTransmissive());
             // Prefer the textured material's albedo map
-            if (m1.HasAlbedoMap())      mat.SetAlbedoMap(m1.GetAlbedoMap());
-            else if (m2.HasAlbedoMap()) mat.SetAlbedoMap(m2.GetAlbedoMap());
+            if (m1.HasAlbedoMap())      mat.SetAlbedoMap(m1.GetMap(MaterialTextureFlags::HasAlbedoMap));
+            else if (m2.HasAlbedoMap()) mat.SetAlbedoMap(m2.GetMap(MaterialTextureFlags::HasAlbedoMap));
             return mat;
         } else if (it1 != m_NamedMaterials.end()) {
             return it1->second;
@@ -862,11 +862,7 @@ void PbrtParser::HandleTexture(PbrtLexer& lex) {
 
     // "float" channel → UNORM (linear scalar data: roughness, metallic, AO, bump)
     // "spectrum"/"rgb" channel → SRGB (colour data with gamma correction)
-    rhi::Format fmt = (texChannel == "float")
-                          ? rhi::Format::R8G8B8A8_UNORM
-                          : rhi::Format::R8G8B8A8_SRGB;
-
-    auto tex = utils::CreateTextureFromImage(m_Device, img, fmt);
+    const MaterialTexture tex = CreateMaterialTexture(m_Device, img, texChannel != "float");
     utils::FreeImage(img);
 
     if (tex) {
@@ -982,9 +978,7 @@ void PbrtParser::BuildTriangleMesh(const ParamMap& params) {
         }
 
         if (uvFloats && uvFloats->size() >= (i + 1) * 2) {
-            v.texCoord = glm::vec2(
-                (*uvFloats)[i * 2 + 0],
-                (*uvFloats)[i * 2 + 1]);
+            v.texCoord = ToTexCoord((*uvFloats)[i * 2 + 0], (*uvFloats)[i * 2 + 1]);
         } else {
             v.texCoord = glm::vec2(0.0f);
         }
@@ -1106,7 +1100,7 @@ void PbrtParser::BuildLoopSubdiv(const ParamMap& params) {
         v.position = glm::vec3(M * glm::vec4(pos, 1.0f));
         v.normal   = glm::vec3(0.0f, 1.0f, 0.0f);  // replaced by LoopSubdivision
         v.texCoord = (uvFloats && uvFloats->size() >= (i+1)*2)
-                     ? glm::vec2((*uvFloats)[i*2+0], (*uvFloats)[i*2+1])
+                     ? ToTexCoord((*uvFloats)[i*2+0], (*uvFloats)[i*2+1])
                      : glm::vec2(0.0f);
         vertices.push_back(v);
     }
@@ -1179,8 +1173,7 @@ void PbrtParser::BuildPlyMesh(const ParamMap& params) {
         }
 
         if (aim->HasTextureCoords(0)) {
-            v.texCoord = glm::vec2(aim->mTextureCoords[0][i].x,
-                                   aim->mTextureCoords[0][i].y);
+            v.texCoord = ToTexCoord(aim->mTextureCoords[0][i].x, aim->mTextureCoords[0][i].y);
         } else {
             v.texCoord = glm::vec2(0.0f);
         }

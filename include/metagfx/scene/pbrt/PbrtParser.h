@@ -127,7 +127,7 @@ private:
 
     // Named materials/textures are global (not scoped to attribute blocks)
     std::map<std::string, Material>           m_NamedMaterials;
-    std::map<std::string, Ref<rhi::Texture>>  m_NamedTextures;  // all GPU textures (color + float)
+    std::map<std::string, MaterialTexture>    m_NamedTextures;  // Color and float
 
     // Object instancing state
     std::map<std::string, std::vector<PbrtMesh>> m_NamedObjects;
@@ -138,6 +138,9 @@ private:
     GraphicsState              m_State;
     std::vector<GraphicsState> m_StateStack;
     PbrtParseResult            m_Result;
+
+    // PBRT counts v from the bottom of an image, and the GPU from the top
+    static glm::vec2 ToTexCoord(float u, float v) { return { u, 1.0f - v }; }
 
     // ── Parse helpers ─────────────────────────────────────────────────────────
 

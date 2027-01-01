@@ -16,6 +16,8 @@
 #include <glm/gtc/constants.hpp>
 #include <filesystem>
 #include <limits>
+#include <map>
+#include <utility>
 
 namespace metagfx {
 
@@ -40,70 +42,65 @@ Model& Model::operator=(Model&& other) noexcept {
     return *this;
 }
 
-// Helper function to load texture (handles both embedded and external textures)
-static Ref<rhi::Texture> LoadTextureFromAssimp(rhi::GraphicsDevice* device,
-                                                const aiScene* scene,
-                                                const std::string& texPath,
-                                                const std::string& modelDir,
-                                                bool useSRGB = false) {
-    // Determine format: SRGB for albedo/diffuse, UNORM for data textures (normal, metallic, roughness, AO)
-    rhi::Format format = useSRGB ? rhi::Format::R8G8B8A8_SRGB : rhi::Format::R8G8B8A8_UNORM;
+// What the functions below need to know about the file
+struct ModelSource {
+    rhi::GraphicsDevice* device;
+    const aiScene* scene;
+    std::string directory;
+    std::map<std::pair<std::string, bool>, MaterialTexture> textures;  // By path and color space
+};
 
+static MaterialTexture LoadTextureFromFile(const ModelSource& source, const std::string& texPath, bool srgb) {
     // Check if this is an embedded texture (path starts with '*')
     if (texPath[0] == '*') {
         // Embedded texture: extract index
         int textureIndex = std::atoi(texPath.c_str() + 1);
-
-        if (textureIndex >= 0 && static_cast<unsigned int>(textureIndex) < scene->mNumTextures) {
-            const aiTexture* embeddedTex = scene->mTextures[textureIndex];
-
-            // Check if texture is compressed (mHeight == 0) or uncompressed
-            if (embeddedTex->mHeight == 0) {
-                // Compressed texture (PNG, JPG, etc.)
-                utils::ImageData imageData = utils::LoadImageFromMemory(
-                    reinterpret_cast<const uint8_t*>(embeddedTex->pcData),
-                    embeddedTex->mWidth  // mWidth stores the data size for compressed textures
-                );
-
-                return utils::CreateTextureFromImage(device, imageData, format);
-            } else {
-                // Uncompressed texture (raw RGBA data)
-                utils::ImageData imageData{
-                    reinterpret_cast<uint8_t*>(embeddedTex->pcData),
-                    embeddedTex->mWidth,
-                    embeddedTex->mHeight,
-                    4  // RGBA
-                };
-
-                return utils::CreateTextureFromImage(device, imageData, format);
-            }
-        } else {
+        if (textureIndex < 0 || static_cast<unsigned int>(textureIndex) >= source.scene->mNumTextures) {
             METAGFX_WARN << "Invalid embedded texture index: " << textureIndex;
-            return nullptr;
-        }
-    } else {
-        // External texture file
-        std::filesystem::path fullPath = std::filesystem::path(modelDir) / texPath;
-
-        // For external files, we need to create texture with correct format
-        utils::ImageData imageData = utils::LoadImage(fullPath.string(), 4);
-        if (!imageData.pixels) {
-            METAGFX_ERROR << "Failed to load texture from: " << fullPath;
-            return nullptr;
+            return {};
         }
 
-        auto texture = utils::CreateTextureFromImage(device, imageData, format);
+        const aiTexture* embeddedTex = source.scene->mTextures[textureIndex];
+        if (embeddedTex->mHeight != 0) {
+            // Uncompressed texture (raw RGBA data)
+            return CreateMaterialTexture(source.device, { reinterpret_cast<uint8_t*>(embeddedTex->pcData),
+                                                          embeddedTex->mWidth, embeddedTex->mHeight, 4 }, srgb);
+        }
+        // Compressed texture (PNG, JPG, etc.)
+        utils::ImageData imageData = utils::LoadImageFromMemory(
+            reinterpret_cast<const uint8_t*>(embeddedTex->pcData),
+            embeddedTex->mWidth,  // mWidth stores the data size for compressed textures
+            4
+        );
+        MaterialTexture texture = CreateMaterialTexture(source.device, imageData, srgb);
         utils::FreeImage(imageData);
-
         return texture;
     }
+
+    // External texture file
+    std::filesystem::path fullPath = std::filesystem::path(source.directory) / texPath;
+    utils::ImageData imageData = utils::LoadImage(fullPath.string(), 4);
+    if (!imageData.pixels) {
+        METAGFX_ERROR << "Failed to load texture from: " << fullPath;
+        return {};
+    }
+    MaterialTexture texture = CreateMaterialTexture(source.device, imageData, srgb);
+    utils::FreeImage(imageData);
+    return texture;
+}
+
+// SRGB for albedo/diffuse and emissive, UNORM for data textures (normal, metallic, roughness, AO).
+// Meshes and maps that use the same image share it.
+static MaterialTexture LoadTextureFromAssimp(ModelSource& source, const std::string& texPath, bool useSRGB = false) {
+    if (texPath.empty()) return {};
+    const auto key = std::make_pair(texPath, useSRGB);
+    const auto it = source.textures.find(key);
+    if (it != source.textures.end()) return it->second;
+    return source.textures[key] = LoadTextureFromFile(source, texPath, useSRGB);
 }
 
 // Helper function to extract material from Assimp
-static std::unique_ptr<Material> ProcessMaterial(rhi::GraphicsDevice* device,
-                                                  const aiScene* scene,
-                                                  const aiMaterial* aiMat,
-                                                  const std::string& modelDir) {
+static std::unique_ptr<Material> ProcessMaterial(ModelSource& source, const aiMaterial* aiMat) {
     if (!aiMat) {
         return std::make_unique<Material>();  // Return default material
     }
@@ -138,7 +135,7 @@ static std::unique_ptr<Material> ProcessMaterial(rhi::GraphicsDevice* device,
         aiString texPath;
         if (aiMat->GetTexture(aiTextureType_DIFFUSE, 0, &texPath) == AI_SUCCESS) {
             try {
-                auto texture = LoadTextureFromAssimp(device, scene, texPath.C_Str(), modelDir, true);  // Use SRGB for albedo
+                auto texture = LoadTextureFromAssimp(source, texPath.C_Str(), true);  // Use SRGB for albedo
                 if (texture) {
                     material->SetAlbedoMap(texture);
                     METAGFX_INFO << "Loaded albedo texture: " << texPath.C_Str();
@@ -154,7 +151,7 @@ static std::unique_ptr<Material> ProcessMaterial(rhi::GraphicsDevice* device,
         aiString texPath;
         if (aiMat->GetTexture(aiTextureType_NORMALS, 0, &texPath) == AI_SUCCESS) {
             try {
-                auto texture = LoadTextureFromAssimp(device, scene, texPath.C_Str(), modelDir);
+                auto texture = LoadTextureFromAssimp(source, texPath.C_Str());
                 if (texture) {
                     material->SetNormalMap(texture);
                     METAGFX_INFO << "Loaded normal map: " << texPath.C_Str();
@@ -173,7 +170,7 @@ static std::unique_ptr<Material> ProcessMaterial(rhi::GraphicsDevice* device,
         aiString texPath;
         if (aiMat->GetTexture(aiTextureType_METALNESS, 0, &texPath) == AI_SUCCESS) {
             try {
-                auto texture = LoadTextureFromAssimp(device, scene, texPath.C_Str(), modelDir);
+                auto texture = LoadTextureFromAssimp(source, texPath.C_Str());
                 if (texture) {
                     // Treat as combined metallic-roughness texture for glTF
                     material->SetMetallicRoughnessMap(texture);
@@ -191,7 +188,7 @@ static std::unique_ptr<Material> ProcessMaterial(rhi::GraphicsDevice* device,
         aiString texPath;
         if (aiMat->GetTexture(aiTextureType_DIFFUSE_ROUGHNESS, 0, &texPath) == AI_SUCCESS) {
             try {
-                auto texture = LoadTextureFromAssimp(device, scene, texPath.C_Str(), modelDir);
+                auto texture = LoadTextureFromAssimp(source, texPath.C_Str());
                 if (texture) {
                     material->SetRoughnessMap(texture);
                     METAGFX_INFO << "Loaded roughness map: " << texPath.C_Str();
@@ -207,7 +204,7 @@ static std::unique_ptr<Material> ProcessMaterial(rhi::GraphicsDevice* device,
         aiString texPath;
         if (aiMat->GetTexture(aiTextureType_AMBIENT_OCCLUSION, 0, &texPath) == AI_SUCCESS) {
             try {
-                auto texture = LoadTextureFromAssimp(device, scene, texPath.C_Str(), modelDir);
+                auto texture = LoadTextureFromAssimp(source, texPath.C_Str());
                 if (texture) {
                     material->SetAOMap(texture);
                     METAGFX_INFO << "Loaded AO map: " << texPath.C_Str();
@@ -239,7 +236,7 @@ static std::unique_ptr<Material> ProcessMaterial(rhi::GraphicsDevice* device,
         aiString texPath;
         if (aiMat->GetTexture(aiTextureType_EMISSIVE, 0, &texPath) == AI_SUCCESS) {
             try {
-                auto texture = LoadTextureFromAssimp(device, scene, texPath.C_Str(), modelDir, true);  // Use SRGB for emissive
+                auto texture = LoadTextureFromAssimp(source, texPath.C_Str(), true);  // Use SRGB for emissive
                 if (texture) {
                     material->SetEmissiveMap(texture);
                     METAGFX_INFO << "Loaded emissive texture: " << texPath.C_Str();
@@ -263,7 +260,7 @@ static std::unique_ptr<Material> ProcessMaterial(rhi::GraphicsDevice* device,
                 pathStr[0] == '*') {  // Embedded textures in glTF are often metallic-roughness
 
                 try {
-                    auto texture = LoadTextureFromAssimp(device, scene, pathStr, modelDir);
+                    auto texture = LoadTextureFromAssimp(source, pathStr);
                     if (texture) {
                         material->SetMetallicRoughnessMap(texture);
                         METAGFX_INFO << "Loaded combined metallic-roughness map: " << pathStr;
@@ -279,8 +276,8 @@ static std::unique_ptr<Material> ProcessMaterial(rhi::GraphicsDevice* device,
 }
 
 // Helper function to process an Assimp mesh
-static std::unique_ptr<Mesh> ProcessMesh(rhi::GraphicsDevice* device, aiMesh* aiMesh, const aiScene* scene,
-                                         const std::string& modelDir) {
+static std::unique_ptr<Mesh> ProcessMesh(ModelSource& source, aiMesh* aiMesh) {
+    const aiScene* scene = source.scene;
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
 
@@ -347,7 +344,7 @@ static std::unique_ptr<Mesh> ProcessMesh(rhi::GraphicsDevice* device, aiMesh* ai
 
     // Create and initialize mesh
     auto mesh = std::make_unique<Mesh>();
-    if (!mesh->Initialize(device, vertices, indices)) {
+    if (!mesh->Initialize(source.device, vertices, indices)) {
         METAGFX_ERROR << "Failed to initialize mesh";
         return nullptr;
     }
@@ -355,7 +352,7 @@ static std::unique_ptr<Mesh> ProcessMesh(rhi::GraphicsDevice* device, aiMesh* ai
     // Extract and attach material
     if (scene && aiMesh->mMaterialIndex >= 0 && aiMesh->mMaterialIndex < scene->mNumMaterials) {
         aiMaterial* aiMat = scene->mMaterials[aiMesh->mMaterialIndex];
-        auto material = ProcessMaterial(device, scene, aiMat, modelDir);
+        auto material = ProcessMaterial(source, aiMat);
         mesh->SetMaterial(std::move(material));
     } else {
         // Fallback to default material
@@ -366,12 +363,11 @@ static std::unique_ptr<Mesh> ProcessMesh(rhi::GraphicsDevice* device, aiMesh* ai
 }
 
 // Helper function to process an Assimp node recursively
-static void ProcessNode(rhi::GraphicsDevice* device, aiNode* node, const aiScene* scene,
-                       std::vector<std::unique_ptr<Mesh>>& meshes, const std::string& modelDir) {
+static void ProcessNode(ModelSource& source, aiNode* node, std::vector<std::unique_ptr<Mesh>>& meshes) {
     // Process all meshes in this node
     for (uint32_t i = 0; i < node->mNumMeshes; ++i) {
-        aiMesh* aiMesh = scene->mMeshes[node->mMeshes[i]];
-        auto mesh = ProcessMesh(device, aiMesh, scene, modelDir);
+        aiMesh* aiMesh = source.scene->mMeshes[node->mMeshes[i]];
+        auto mesh = ProcessMesh(source, aiMesh);
         if (mesh) {
             meshes.push_back(std::move(mesh));
         }
@@ -379,7 +375,7 @@ static void ProcessNode(rhi::GraphicsDevice* device, aiNode* node, const aiScene
 
     // Process children nodes recursively
     for (uint32_t i = 0; i < node->mNumChildren; ++i) {
-        ProcessNode(device, node->mChildren[i], scene, meshes, modelDir);
+        ProcessNode(source, node->mChildren[i], meshes);
     }
 }
 
@@ -425,7 +421,8 @@ bool Model::LoadFromFile(rhi::GraphicsDevice* device, const std::string& filepat
     }
 
     // Process the scene
-    ProcessNode(device, scene->mRootNode, scene, m_Meshes, modelDir);
+    ModelSource source{ device, scene, modelDir, {} };
+    ProcessNode(source, scene->mRootNode, m_Meshes);
 
     if (m_Meshes.empty()) {
         METAGFX_ERROR << "No meshes loaded from: " << filepath;

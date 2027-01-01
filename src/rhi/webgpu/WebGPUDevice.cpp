@@ -297,6 +297,7 @@ void WebGPUDevice::QueryDeviceCapabilities() {
         m_Context.maxUniformBufferBindingSize = static_cast<uint32>(limits.maxUniformBufferBindingSize);
         m_Context.minUniformBufferOffsetAlignment = limits.minUniformBufferOffsetAlignment;
         m_DeviceInfo.maxStorageBufferSize = std::min(limits.maxStorageBufferBindingSize, limits.maxBufferSize);
+        m_DeviceInfo.maxTextureSize = limits.maxTextureDimension2D;
     }
 
     // Query features (these would need to be checked individually in Dawn)

@@ -1,0 +1,42 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+// Looks at a unit square from each side with one ray per cell, for SurfaceTests.cpp. Compile it twice, as trace.glsl says.
+
+#include "../src/renderer/trace.glsl"
+#define SURFACE_BINDING 4
+#include "../src/renderer/surface.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const uint GRID = 64u;
+
+struct Result {
+    vec4 albedoRoughness;
+    vec4 emissionMetallic;
+    vec4 normalOcclusion;
+    vec4 positionHit;
+};
+
+layout(std430, binding = 11) writeonly buffer Results { Result results[]; };
+
+void main() {
+    const uvec3 id = gl_GlobalInvocationID;  // z = the instance, and the side
+    const float front = (id.z & 1u) == 0u ? 1.0 : -1.0;
+    Ray ray;
+    ray.origin = vec3((vec2(id.xy) + 0.5) / float(GRID) + vec2(float(id.z / 2u) * 10.0, 0.0), front);
+    ray.tMin = 0.0;
+    ray.direction = vec3(0.0, 0.0, -front);
+    ray.tMax = 10.0;
+
+    Result result = Result(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+    Hit hit;
+    if (traceClosest(ray, hit)) {
+        const Surface surface = getSurface(ray, hit);
+        result.albedoRoughness = vec4(surface.albedo, surface.roughness);
+        result.emissionMetallic = vec4(surface.emission, surface.metallic);
+        result.normalOcclusion = vec4(surface.normal, surface.occlusion);
+        result.positionHit = vec4(surface.position, 1.0);
+    }
+    results[(id.z * GRID + id.y) * GRID + id.x] = result;
+}

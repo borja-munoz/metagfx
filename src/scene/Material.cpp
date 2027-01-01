@@ -4,6 +4,7 @@
 #include "metagfx/scene/Material.h"
 #include "metagfx/core/Logger.h"
 #include <algorithm>
+#include <bit>
 
 namespace metagfx {
 
@@ -41,81 +42,15 @@ void Material::SetEmissiveFactor(const glm::vec3& emissive) {
     m_Properties.emissiveFactor = glm::max(emissive, glm::vec3(0.0f));
 }
 
-void Material::SetAlbedoMap(Ref<rhi::Texture> texture) {
-    m_AlbedoMap = texture;
-
-    if (texture) {
-        m_TextureFlags |= static_cast<uint32>(MaterialTextureFlags::HasAlbedoMap);
-    } else {
-        m_TextureFlags &= ~static_cast<uint32>(MaterialTextureFlags::HasAlbedoMap);
-    }
+void Material::SetMap(MaterialTextureFlags which, const MaterialTexture& texture) {
+    const uint32 flag = static_cast<uint32>(which);
+    m_Maps[std::countr_zero(flag)] = texture;
+    m_TextureFlags = texture ? m_TextureFlags | flag : m_TextureFlags & ~flag;
     m_Properties.textureFlags = m_TextureFlags;
 }
 
-void Material::SetNormalMap(Ref<rhi::Texture> texture) {
-    m_NormalMap = texture;
-
-    if (texture) {
-        m_TextureFlags |= static_cast<uint32>(MaterialTextureFlags::HasNormalMap);
-    } else {
-        m_TextureFlags &= ~static_cast<uint32>(MaterialTextureFlags::HasNormalMap);
-    }
-    m_Properties.textureFlags = m_TextureFlags;
-}
-
-void Material::SetMetallicMap(Ref<rhi::Texture> texture) {
-    m_MetallicMap = texture;
-
-    if (texture) {
-        m_TextureFlags |= static_cast<uint32>(MaterialTextureFlags::HasMetallicMap);
-    } else {
-        m_TextureFlags &= ~static_cast<uint32>(MaterialTextureFlags::HasMetallicMap);
-    }
-    m_Properties.textureFlags = m_TextureFlags;
-}
-
-void Material::SetRoughnessMap(Ref<rhi::Texture> texture) {
-    m_RoughnessMap = texture;
-
-    if (texture) {
-        m_TextureFlags |= static_cast<uint32>(MaterialTextureFlags::HasRoughnessMap);
-    } else {
-        m_TextureFlags &= ~static_cast<uint32>(MaterialTextureFlags::HasRoughnessMap);
-    }
-    m_Properties.textureFlags = m_TextureFlags;
-}
-
-void Material::SetMetallicRoughnessMap(Ref<rhi::Texture> texture) {
-    m_MetallicRoughnessMap = texture;
-
-    if (texture) {
-        m_TextureFlags |= static_cast<uint32>(MaterialTextureFlags::HasMetallicRoughnessMap);
-    } else {
-        m_TextureFlags &= ~static_cast<uint32>(MaterialTextureFlags::HasMetallicRoughnessMap);
-    }
-    m_Properties.textureFlags = m_TextureFlags;
-}
-
-void Material::SetAOMap(Ref<rhi::Texture> texture) {
-    m_AOMap = texture;
-
-    if (texture) {
-        m_TextureFlags |= static_cast<uint32>(MaterialTextureFlags::HasAOMap);
-    } else {
-        m_TextureFlags &= ~static_cast<uint32>(MaterialTextureFlags::HasAOMap);
-    }
-    m_Properties.textureFlags = m_TextureFlags;
-}
-
-void Material::SetEmissiveMap(Ref<rhi::Texture> texture) {
-    m_EmissiveMap = texture;
-
-    if (texture) {
-        m_TextureFlags |= static_cast<uint32>(MaterialTextureFlags::HasEmissiveMap);
-    } else {
-        m_TextureFlags &= ~static_cast<uint32>(MaterialTextureFlags::HasEmissiveMap);
-    }
-    m_Properties.textureFlags = m_TextureFlags;
+const MaterialTexture& Material::GetMap(MaterialTextureFlags which) const {
+    return m_Maps[std::countr_zero(static_cast<uint32>(which))];
 }
 
 } // namespace metagfx

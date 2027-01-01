@@ -68,6 +68,16 @@ void Application::SaveScreenshot() {
         return;
     }
 
+    if (m_Config.view && !m_ShowRayTracedView) {
+        METAGFX_ERROR << "Screenshot: the view could not be ray traced";
+        return;
+    }
+    if (m_Config.view && m_Config.rayTracing != rhi::RayTracingSupport::None &&
+        m_RayTracingScene->GetPath() != m_Config.rayTracing) {
+        METAGFX_ERROR << "Screenshot: the view was traced on the other path";
+        return;
+    }
+
     const rhi::Format format = m_ScreenshotTexture->GetFormat();
     const bool isBGR = format == rhi::Format::B8G8R8A8_UNORM || format == rhi::Format::B8G8R8A8_SRGB;
     SDL_Surface* image = nullptr;

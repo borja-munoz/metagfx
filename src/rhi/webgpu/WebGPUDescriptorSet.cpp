@@ -67,6 +67,8 @@ WebGPUDescriptorSet::WebGPUDescriptorSet(WebGPUContext& context, const Descripto
                         // Check if it's a cubemap
                         if (webgpuTex->GetType() == TextureType::TextureCube) {
                             texEntry.texture.viewDimension = wgpu::TextureViewDimension::Cube;
+                        } else if (webgpuTex->GetType() == TextureType::Texture2DArray) {
+                            texEntry.texture.viewDimension = wgpu::TextureViewDimension::e2DArray;
                         } else {
                             texEntry.texture.viewDimension = wgpu::TextureViewDimension::e2D;
                         }

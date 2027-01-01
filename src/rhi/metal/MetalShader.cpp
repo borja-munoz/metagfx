@@ -39,7 +39,8 @@ MetalShader::MetalShader(MetalContext& context, const ShaderDesc& desc)
     // IMPORTANT: In Metal, vertex buffers and uniform buffers share the same buffer index namespace!
     // We need to offset uniform/storage buffers to avoid conflicting with vertex buffer at index 0.
     // Use an offset of 10 for descriptor buffers to leave room for vertex buffers (0-9).
-    const uint32_t BUFFER_OFFSET = 10;  // Offset for uniform/storage buffers to avoid vertex buffer conflicts
+    // Compute shaders have no vertex buffers, and may need all 31 numbers.
+    const uint32_t BUFFER_OFFSET = desc.stage == ShaderStage::Compute ? 0 : 10;
 
     auto addResourceBindings = [&](const spirv_cross::SmallVector<spirv_cross::Resource>& resources,
                                    spirv_cross::SPIRType::BaseType expectedType,

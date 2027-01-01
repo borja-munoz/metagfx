@@ -64,6 +64,26 @@ private:
 - **Parameter Validation**: Roughness and metallic are clamped to [0, 1] range; emissive clamped to non-negative
 - **Immutable Defaults**: Default material provides sensible fallback values (emissive defaults to 0.0)
 
+#### Textures and Their Pixels
+
+Each map is a `MaterialTexture`: the texture on the GPU, and its decoded pixels in memory (`Image`), which [ray tracing](ray_tracing.md#textures) needs to pack all textures of a model together.
+
+```cpp
+utils::ImageData data = utils::LoadImage("brick.png");
+MaterialTexture texture = CreateMaterialTexture(device, data, true);  // true for sRGB: colors, but not data such as normals
+utils::FreeImage(data);
+
+material->SetAlbedoMap(texture);  // The same as SetMap(MaterialTextureFlags::HasAlbedoMap, texture)
+material->GetAlbedoMap();  // Only the GPU texture
+material->GetMap(MaterialTextureFlags::HasAlbedoMap).image;  // The pixels
+```
+
+Meshes of a model that use the same file share one `MaterialTexture`, so it is loaded once.
+
+#### Normal Map Direction
+
+Red points to the right in the image, where u grows. Green points up, where v gets smaller, as glTF defines it. The rasterizer (`getNormalFromMap()` in `model.frag`) and rays (`getSurface()` in `surface.glsl`) follow the same rule, also on mirrored texture coordinates.
+
 ### 2. Mesh-Material Ownership
 
 Each `Mesh` owns its `Material` via `std::unique_ptr`:
@@ -227,6 +247,8 @@ LoadTextureMap(aiMat, aiTextureType_EMISSIVE, material->SetEmissiveMap);
 // glTF combined metallic-roughness texture
 LoadTextureMap(aiMat, aiTextureType_UNKNOWN, material->SetMetallicRoughnessMap);
 ```
+
+`LoadTextureMap` is shorthand here. The code calls `LoadTextureFromAssimp()`, which loads each file once per model.
 
 **Extraction Strategy**:
 
@@ -560,8 +582,9 @@ mat->SetRoughness(0.2f);                       // Make shinier
 
 ## File Manifest
 
-### New Files (2)
+### New Files
 
+- `include/metagfx/scene/MaterialTexture.h`, `src/scene/MaterialTexture.cpp` - A texture with its pixels
 - `include/metagfx/scene/Material.h` - Material class interface
 - `src/scene/Material.cpp` - Material class implementation
 
@@ -723,7 +746,7 @@ METAGFX_INFO << "Material update: " << duration.count() << "μs";
 
 ### Internal Documentation
 
-- [Model Loading System](model_loading.md) - Mesh and Model architecture
+- [Model Loading System](asset_loading.md) - Mesh and Model architecture
 - [RHI Design](rhi.md) - Buffer and descriptor set abstractions
 - [Vulkan Implementation](vulkan.md) - Vulkan backend specifics
 - [Camera System](camera_transformation_system.md) - Camera and projection matrices

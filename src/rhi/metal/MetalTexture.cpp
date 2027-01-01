@@ -43,6 +43,9 @@ MetalTexture::MetalTexture(MetalContext& context, const TextureDesc& desc)
         case TextureType::TextureCube:
             textureDesc->setTextureType(MTL::TextureTypeCube);
             break;
+        case TextureType::Texture2DArray:
+            textureDesc->setTextureType(MTL::TextureType2DArray);
+            break;
         default:
             textureDesc->setTextureType(MTL::TextureType2D);
             break;

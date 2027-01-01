@@ -158,12 +158,12 @@ void MetalDescriptorSet::ApplyToEncoder(MTL::RenderCommandEncoder* encoder, uint
     }
 }
 
+// Without vertex buffers, the numbers are those of the shader
 void MetalDescriptorSet::ApplyToEncoder(MTL::ComputeCommandEncoder* encoder) const {
     for (const auto& binding : m_Bindings) {
         if (!(static_cast<int>(binding.stageFlags) & static_cast<int>(ShaderStage::Compute))) continue;
         if (binding.buffer) {
-            encoder->setBuffer(static_cast<MetalBuffer*>(binding.buffer.get())->GetHandle(), 0,
-                               binding.binding + BUFFER_OFFSET);
+            encoder->setBuffer(static_cast<MetalBuffer*>(binding.buffer.get())->GetHandle(), 0, binding.binding);
         }
         if (binding.texture) {
             encoder->setTexture(static_cast<MetalTexture*>(binding.texture.get())->GetHandle(), binding.binding);
@@ -173,7 +173,7 @@ void MetalDescriptorSet::ApplyToEncoder(MTL::ComputeCommandEncoder* encoder) con
         }
         if (binding.accelerationStructure) {
             static_cast<MetalAccelerationStructure*>(binding.accelerationStructure.get())
-                ->Bind(encoder, binding.binding + BUFFER_OFFSET);
+                ->Bind(encoder, binding.binding);
         }
     }
 }

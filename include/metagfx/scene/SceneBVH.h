@@ -25,7 +25,8 @@ struct BVHInstance {
     glm::mat4 worldToObject;
     uint32 mesh;
     uint32 instance;  // Index into the transforms
-    uint32 padding[2] = {};
+    uint32 rootNode = 0;    // For the GPU, where all meshes share one list of nodes
+    uint32 shadowRoot = 0;  // For the GPU, the same in all of them: SceneBVH::GetShadowRoot()
 };
 static_assert(sizeof(BVHInstance) == 80);
 
@@ -44,6 +45,7 @@ public:
     struct MeshView {
         const std::vector<Vertex>& vertices;
         const std::vector<uint32>& indices;
+        bool blocksLight = true;  // Shadow rays pass through the others, such as glass
     };
 
     // Each transform places a copy of the whole model
@@ -60,6 +62,9 @@ public:
     // Whether anything is hit. Faster than Intersect(), since it stops at the first hit.
     bool Occluded(const Ray& ray) const;
 
+    // The same for shadow rays, which only see the meshes that block light
+    bool Shadowed(const Ray& ray) const;
+
     // mesh must be the one that was hit
     SurfacePoint GetSurface(const SceneRayHit& hit, const MeshView& mesh) const;
 
@@ -70,18 +75,25 @@ public:
     const std::vector<BVHNode>& GetNodes() const { return m_Nodes; }  // Leaves refer to instances
     const std::vector<BVHInstance>& GetInstances() const { return m_Instances; }
 
+    // Shadow rays start at this node, which has only meshes that block light below it
+    static constexpr uint32 NO_NODE = UINT32_MAX;
+    uint32 GetShadowRoot() const { return m_ShadowRoot; }
+
     // Totals over all meshes and the instance level. depth is that of the instance level plus the deepest mesh,
     // and sahCost is not filled in.
     BVHStats GetStats() const;
 
 private:
-    template <bool AnyHit>
+    enum class Query { Closest, Any, Shadow };
+    template <Query Type>
     bool Traverse(const Ray& ray, SceneRayHit& hit) const;
 
     std::vector<BVH> m_Meshes;
+    std::vector<bool> m_BlocksLight;  // Of each mesh
     std::vector<glm::mat4> m_Transforms;
     std::vector<BVHNode> m_Nodes;
     std::vector<BVHInstance> m_Instances;  // In leaf order
+    uint32 m_ShadowRoot = NO_NODE;
 };
 
 } // namespace metagfx

@@ -214,7 +214,8 @@ enum class Format {
 enum class TextureType {
     Texture2D,
     TextureCube,
-    Texture3D
+    Texture3D,
+    Texture2DArray  // arrayLayers images of the same size, even if there is only one
 };
 
 enum class TextureUsage {
@@ -253,6 +254,7 @@ struct DeviceInfo {
     uint64 deviceMemory;
     RayTracingSupport rayTracing = RayTracingSupport::None;
     uint64 maxStorageBufferSize = 128 * 1024 * 1024;  // That a shader can use. Every API allows this much.
+    uint32 maxTextureSize = 4096;  // Width and height of 2D textures. Every API allows this much.
 };
 
 struct BufferDesc {

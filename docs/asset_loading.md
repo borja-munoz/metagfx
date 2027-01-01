@@ -86,6 +86,9 @@ Disk (PNG / JPEG / TGA / BMP)
 
 **Location**: `include/metagfx/utils/TextureUtils.h`, `src/utils/TextureUtils.cpp`
 
+Textures of materials go through `CreateMaterialTexture()`, which also keeps the decoded pixels in memory
+for ray tracing. See [Material System](material_system.md#textures-and-their-pixels).
+
 ### stb_image
 
 stb_image (`external/stb/stb_image.h`) loads PNG, JPEG, TGA, and BMP files.  Output is
@@ -140,7 +143,7 @@ The checkerboard pattern makes missing textures immediately visible during devel
 
 - Assimp applies `aiProcess_FlipUVs`, converting from OpenGL (bottom-left origin) to
   Vulkan/Metal/WebGPU (top-left origin).
-- PBRT scenes use top-left origin natively; no flip is applied.
+- PBRT also counts v from the bottom. The parser converts it with `ToTexCoord()`, for `uv` parameters and PLY files.
 
 ---
 
@@ -220,10 +223,11 @@ aiGetMaterialFloat(mat, AI_MATKEY_METALLIC_FACTOR, &metallic);
 // Albedo texture
 aiString texPath;
 if (mat->GetTexture(aiTextureType_DIFFUSE, 0, &texPath) == AI_SUCCESS)
-    material.SetAlbedoMap(LoadTexture(texPath.C_Str(), modelDir));
+    material.SetAlbedoMap(LoadTextureFromAssimp(source, texPath.C_Str(), true /*sRGB*/));
 ```
 
-Texture paths are resolved relative to the model file's directory.
+Texture paths are resolved relative to the model file's directory. `source` is the model being loaded
+(`ModelSource`), with the textures loaded so far, so meshes that use the same file share it.
 
 ---
 

@@ -231,14 +231,14 @@ Materials now support optional albedo textures.
 class Material {
 public:
     // Texture methods
-    void SetAlbedoMap(Ref<rhi::Texture> texture);
+    void SetAlbedoMap(const MaterialTexture& texture);  // With its pixels, see Material System
     Ref<rhi::Texture> GetAlbedoMap() const;
     bool HasAlbedoMap() const;
     uint32 GetTextureFlags() const;
 
 private:
     MaterialProperties m_Properties;  // Scalar albedo, roughness, metallic
-    Ref<rhi::Texture> m_AlbedoMap;
+    std::array<MaterialTexture, 7> m_Maps;  // One per kind of map
     uint32 m_TextureFlags = 0;
 };
 ```
@@ -298,7 +298,9 @@ void VulkanDescriptorSet::UpdateTexture(
 #include "metagfx/utils/TextureUtils.h"
 
 // Load texture from file
-Ref<rhi::Texture> texture = utils::LoadTexture(device, "assets/textures/wood.png");
+utils::ImageData image = utils::LoadImage("assets/textures/wood.png");
+MaterialTexture texture = CreateMaterialTexture(device, image, true);  // sRGB, as all colors
+utils::FreeImage(image);
 
 // Use texture in material
 material->SetAlbedoMap(texture);
@@ -343,15 +345,10 @@ if (aiMat->GetTextureCount(aiTextureType_DIFFUSE) > 0) {
         // Resolve path relative to model directory
         std::filesystem::path fullPath = std::filesystem::path(modelDir) / texPath.C_Str();
 
-        try {
-            auto texture = utils::LoadTexture(device, fullPath.string());
-            if (texture) {
-                material->SetAlbedoMap(texture);
-                METAGFX_INFO << "Loaded albedo texture: " << fullPath.string();
-            }
-        } catch (const std::exception& e) {
-            METAGFX_WARN << "Failed to load texture: " << fullPath.string();
-        }
+        // Simplified. LoadTextureFromAssimp() also reads embedded textures, and loads each file only once
+        utils::ImageData image = utils::LoadImage(fullPath.string());
+        if (auto texture = CreateMaterialTexture(device, image, true)) material->SetAlbedoMap(texture);
+        utils::FreeImage(image);
     }
 }
 ```
@@ -425,7 +422,9 @@ material->SetRoughness(0.5f);
 material->SetMetallic(0.0f);
 
 // Load and set albedo texture
-Ref<rhi::Texture> albedoMap = utils::LoadTexture(device, "assets/textures/brick.png");
+utils::ImageData image = utils::LoadImage("assets/textures/brick.png");
+MaterialTexture albedoMap = CreateMaterialTexture(device, image, true);  // sRGB, as all colors
+utils::FreeImage(image);
 material->SetAlbedoMap(albedoMap);
 
 // Check texture presence
@@ -648,7 +647,9 @@ void main() {
 
 ```cpp
 // Load emissive texture
-Ref<rhi::Texture> emissiveMap = utils::LoadTexture(device, "assets/glow.png");
+utils::ImageData image = utils::LoadImage("assets/glow.png");
+MaterialTexture emissiveMap = CreateMaterialTexture(device, image, true);  // sRGB, as all colors
+utils::FreeImage(image);
 
 // Create material with HDR emissive
 auto material = std::make_unique<Material>();
@@ -702,7 +703,9 @@ This ensures all materials have valid emissive bindings, even when not using emi
 
 ```cpp
 // Load texture
-Ref<rhi::Texture> brickTexture = utils::LoadTexture(device, "assets/brick.png");
+utils::ImageData image = utils::LoadImage("assets/brick.png");
+MaterialTexture brickTexture = CreateMaterialTexture(device, image, true);  // sRGB, as all colors
+utils::FreeImage(image);
 
 // Create material
 auto material = std::make_unique<Material>();
@@ -795,11 +798,9 @@ constexpr int checkerSize = 8;    // 8x8 pixel checkers → 16x16 grid
 
 ### Issue: Texture appears upside-down
 
-**Cause**: Different UV coordinate conventions (OpenGL Y-up vs Vulkan Y-down).
+**Cause**: Some formats count v from the bottom of the image. In MetaGFX, v = 0 is the top row on every backend.
 
-**Solution**:
-- Flip texture during load: `stbi_set_flip_vertically_on_load(1);` in `TextureUtils.cpp`
-- Or flip V coordinate in shader: `vec2 uv = vec2(fragTexCoord.x, 1.0 - fragTexCoord.y);`
+**Solution**: convert the texture coordinates when the scene is loaded, as Assimp (`aiProcess_FlipUVs`) and the PBRT parser (`ToTexCoord()`) do. Do not flip images or change the shaders, which would affect all formats.
 
 ### Issue: Descriptor set binding errors
 
@@ -865,8 +866,7 @@ layout(push_constant) uniform PushConstants {
 ### Additional Features
 
 - ✅ **Cube Maps**: Environment maps for skyboxes and reflections (implemented for IBL)
-- **Texture Atlases**: Pack multiple textures into single atlas
-- **Texture Arrays**: Array textures for terrain splatting, decals
+- ✅ **Texture Atlases and Arrays**: All textures of a model on the pages of two arrays, for [rays](ray_tracing.md#textures)
 - **Render Targets**: Render-to-texture for post-processing, shadows
 
 ### Advanced Sampling
@@ -881,6 +881,6 @@ layout(push_constant) uniform PushConstants {
 **References**:
 - [Vulkan Texture Tutorial](https://vulkan-tutorial.com/Texture_mapping)
 - [RHI Architecture](rhi.md)
-- [Material System](../claude/milestone_2_2/implementation_notes.md)
-- [Model Loading](model_loading.md)
+- [Material System](material_system.md)
+- [Model Loading](asset_loading.md)
 - [IBL System](ibl_system.md) - Image-Based Lighting with cubemaps and mipmaps

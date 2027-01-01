@@ -127,6 +127,6 @@ UI changes to the instancing grid call `m_InstanceBufferDirty = true` rather tha
 ## Related Documentation
 
 - [Camera System — Frustum Culling](camera_transformation_system.md#4-frustum-culling)
-- [Model Loading — LOD](model_loading.md#level-of-detail-lod)
-- [Model Loading — Instancing](model_loading.md#instanced-rendering)
+- [Model Loading — LOD](asset_loading.md#level-of-detail-lod)
+- [Model Loading — Instancing](asset_loading.md#instanced-rendering)
 - [Resource Management](resource_management.md)

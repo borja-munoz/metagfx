@@ -116,6 +116,8 @@ VulkanTexture::VulkanTexture(VulkanContext& context, const TextureDesc& desc)
         viewInfo.viewType = VK_IMAGE_VIEW_TYPE_CUBE;
     } else if (desc.type == TextureType::Texture3D) {
         viewInfo.viewType = VK_IMAGE_VIEW_TYPE_3D;
+    } else if (desc.type == TextureType::Texture2DArray) {
+        viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
     } else {
         viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
     }
@@ -300,7 +302,7 @@ void VulkanTexture::UploadData(const void* data, uint64 size) {
 
     vkCmdPipelineBarrier(commandBuffer,
                         VK_PIPELINE_STAGE_TRANSFER_BIT,
-                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                         0, 0, nullptr, 0, nullptr, 1, &barrier);
 
     vkEndCommandBuffer(commandBuffer);

@@ -4,14 +4,11 @@
 #pragma once
 
 #include "metagfx/core/Types.h"
+#include "metagfx/scene/MaterialTexture.h"
+#include <array>
 #include <glm/glm.hpp>
 
 namespace metagfx {
-
-// Forward declarations
-namespace rhi {
-    class Texture;
-}
 
 // Material texture flags (bit flags for shader)
 enum class MaterialTextureFlags : uint32 {
@@ -57,33 +54,36 @@ public:
     float GetMetallic() const { return m_Properties.metallic; }
     const glm::vec3& GetEmissiveFactor() const { return m_Properties.emissiveFactor; }
 
-    // Texture management
-    void SetAlbedoMap(Ref<rhi::Texture> texture);
-    Ref<rhi::Texture> GetAlbedoMap() const { return m_AlbedoMap; }
+    // Texture management. which is a single flag. Without that map, the result is empty.
+    void SetMap(MaterialTextureFlags which, const MaterialTexture& texture);
+    const MaterialTexture& GetMap(MaterialTextureFlags which) const;
+
+    void SetAlbedoMap(const MaterialTexture& texture) { SetMap(MaterialTextureFlags::HasAlbedoMap, texture); }
+    Ref<rhi::Texture> GetAlbedoMap() const { return GetMap(MaterialTextureFlags::HasAlbedoMap).gpu; }
     bool HasAlbedoMap() const { return (m_TextureFlags & static_cast<uint32>(MaterialTextureFlags::HasAlbedoMap)) != 0; }
 
-    void SetNormalMap(Ref<rhi::Texture> texture);
-    Ref<rhi::Texture> GetNormalMap() const { return m_NormalMap; }
+    void SetNormalMap(const MaterialTexture& texture) { SetMap(MaterialTextureFlags::HasNormalMap, texture); }
+    Ref<rhi::Texture> GetNormalMap() const { return GetMap(MaterialTextureFlags::HasNormalMap).gpu; }
     bool HasNormalMap() const { return (m_TextureFlags & static_cast<uint32>(MaterialTextureFlags::HasNormalMap)) != 0; }
 
-    void SetMetallicMap(Ref<rhi::Texture> texture);
-    Ref<rhi::Texture> GetMetallicMap() const { return m_MetallicMap; }
+    void SetMetallicMap(const MaterialTexture& texture) { SetMap(MaterialTextureFlags::HasMetallicMap, texture); }
+    Ref<rhi::Texture> GetMetallicMap() const { return GetMap(MaterialTextureFlags::HasMetallicMap).gpu; }
     bool HasMetallicMap() const { return (m_TextureFlags & static_cast<uint32>(MaterialTextureFlags::HasMetallicMap)) != 0; }
 
-    void SetRoughnessMap(Ref<rhi::Texture> texture);
-    Ref<rhi::Texture> GetRoughnessMap() const { return m_RoughnessMap; }
+    void SetRoughnessMap(const MaterialTexture& texture) { SetMap(MaterialTextureFlags::HasRoughnessMap, texture); }
+    Ref<rhi::Texture> GetRoughnessMap() const { return GetMap(MaterialTextureFlags::HasRoughnessMap).gpu; }
     bool HasRoughnessMap() const { return (m_TextureFlags & static_cast<uint32>(MaterialTextureFlags::HasRoughnessMap)) != 0; }
 
-    void SetMetallicRoughnessMap(Ref<rhi::Texture> texture);
-    Ref<rhi::Texture> GetMetallicRoughnessMap() const { return m_MetallicRoughnessMap; }
+    void SetMetallicRoughnessMap(const MaterialTexture& texture) { SetMap(MaterialTextureFlags::HasMetallicRoughnessMap, texture); }
+    Ref<rhi::Texture> GetMetallicRoughnessMap() const { return GetMap(MaterialTextureFlags::HasMetallicRoughnessMap).gpu; }
     bool HasMetallicRoughnessMap() const { return (m_TextureFlags & static_cast<uint32>(MaterialTextureFlags::HasMetallicRoughnessMap)) != 0; }
 
-    void SetAOMap(Ref<rhi::Texture> texture);
-    Ref<rhi::Texture> GetAOMap() const { return m_AOMap; }
+    void SetAOMap(const MaterialTexture& texture) { SetMap(MaterialTextureFlags::HasAOMap, texture); }
+    Ref<rhi::Texture> GetAOMap() const { return GetMap(MaterialTextureFlags::HasAOMap).gpu; }
     bool HasAOMap() const { return (m_TextureFlags & static_cast<uint32>(MaterialTextureFlags::HasAOMap)) != 0; }
 
-    void SetEmissiveMap(Ref<rhi::Texture> texture);
-    Ref<rhi::Texture> GetEmissiveMap() const { return m_EmissiveMap; }
+    void SetEmissiveMap(const MaterialTexture& texture) { SetMap(MaterialTextureFlags::HasEmissiveMap, texture); }
+    Ref<rhi::Texture> GetEmissiveMap() const { return GetMap(MaterialTextureFlags::HasEmissiveMap).gpu; }
     bool HasEmissiveMap() const { return (m_TextureFlags & static_cast<uint32>(MaterialTextureFlags::HasEmissiveMap)) != 0; }
 
     uint32 GetTextureFlags() const { return m_TextureFlags; }
@@ -106,15 +106,7 @@ public:
 private:
     MaterialProperties m_Properties;
 
-    // PBR texture maps
-    Ref<rhi::Texture> m_AlbedoMap;
-    Ref<rhi::Texture> m_NormalMap;
-    Ref<rhi::Texture> m_MetallicMap;
-    Ref<rhi::Texture> m_RoughnessMap;
-    Ref<rhi::Texture> m_MetallicRoughnessMap;  // Combined texture (glTF standard)
-    Ref<rhi::Texture> m_AOMap;
-    Ref<rhi::Texture> m_EmissiveMap;
-
+    std::array<MaterialTexture, 7> m_Maps;  // In the order of the flags
     uint32 m_TextureFlags = 0;
     bool m_IsMirror = false;
     bool m_IsTransmissive = false;

@@ -19,8 +19,9 @@ struct BVHPrimitive {
     uint32 index;  // For the caller
 };
 
-// Sorts the primitives into leaf order and returns the nodes, root first
-std::vector<BVHNode> BuildHierarchy(std::vector<BVHPrimitive>& primitives, uint32 maxLeafSize);
+// Sorts the primitives into leaf order and returns the nodes, root first. If there are primitives on both
+// sides of separate, the first ones get node 1 and all below it for themselves.
+std::vector<BVHNode> BuildHierarchy(std::vector<BVHPrimitive>& primitives, uint32 maxLeafSize, uint32 separate = 0);
 
 struct HierarchyShape {
     uint32 leaves = 0;
@@ -30,18 +31,18 @@ struct HierarchyShape {
 HierarchyShape MeasureHierarchy(const std::vector<BVHNode>& nodes);
 
 // Visits the leaves a ray passes through, roughly from near to far. testLeaf(first, count)
-// lowers closest when it finds a hit, and returns true to stop the search.
+// lowers closest when it finds a hit, and returns true to stop the search. Only looks at root and below.
 template <typename TestLeaf>
 void TraverseHierarchy(const std::vector<BVHNode>& nodes, const RayIntersector& intersector,
-                       const float& closest, TestLeaf&& testLeaf) {
+                       const float& closest, TestLeaf&& testLeaf, uint32 root = 0) {
     float tEnter;
-    if (nodes.empty() || !intersector.IntersectBox(nodes[0].Bounds(), closest, tEnter)) return;
+    if (root >= nodes.size() || !intersector.IntersectBox(nodes[root].Bounds(), closest, tEnter)) return;
 
     // One waiting sibling per level at most
     struct Entry { uint32 node; float tEnter; };
     Entry stack[BVH::MAX_DEPTH];
     uint32 stackSize = 0;
-    uint32 current = 0;
+    uint32 current = root;
 
     while (true) {
         const BVHNode& node = nodes[current];

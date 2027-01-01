@@ -124,6 +124,19 @@ device->GetSwapChain()->Present();
 
 `CreateGraphicsDevice(api, nullptr)` creates a device that cannot present: `GetSwapChain()` returns null. The GPU tests use it. `GetValidationErrorCount()` returns the errors reported so far by the Vulkan validation layers or by Dawn.
 
+## Texture Arrays
+
+`TextureType::Texture2DArray` is a list of 2D images of the same size and format in one texture, which shaders read as `sampler2DArray`:
+
+```cpp
+TextureDesc desc;
+desc.type = TextureType::Texture2DArray;
+desc.width = desc.height = 1024;
+desc.arrayLayers = 4;  // Up to 256 on every API. 1 is an array too
+```
+
+`UploadData()` takes all layers, one after the other. `DeviceInfo::maxTextureSize` is the largest width and height of a 2D texture. `tests/TextureArrayTests.cpp` has an example. [Ray tracing](ray_tracing.md#textures) uses arrays to reach all textures of a model.
+
 ## Compute
 
 ```cpp

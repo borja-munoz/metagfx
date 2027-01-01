@@ -1,0 +1,17 @@
+#version 450
+
+// Reads a texture array, at the centers of its texels and halfway between two of them (TextureArrayTests.cpp)
+
+layout(local_size_x = 1) in;
+
+layout(binding = 0) uniform sampler2DArray images;  // WebGPU puts its sampler at binding 1
+layout(std430, binding = 2) writeonly buffer Results { vec4 results[]; };
+
+void main() {
+    const ivec3 size = textureSize(images, 0);
+    const uvec3 texel = gl_GlobalInvocationID;
+    const uint index = 2u * ((texel.z * uint(size.y) + texel.y) * uint(size.x) + texel.x);
+    const vec2 center = (vec2(texel.xy) + 0.5) / vec2(size.xy);
+    results[index] = textureLod(images, vec3(center, float(texel.z)), 0.0);
+    results[index + 1u] = textureLod(images, vec3(center + vec2(0.5 / float(size.x), 0.0), float(texel.z)), 0.0);
+}

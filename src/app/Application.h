@@ -12,6 +12,7 @@
 #include "metagfx/scene/Model.h"
 #include "metagfx/scene/Scene.h"
 #include "metagfx/renderer/RayTracingScene.h"
+#include "metagfx/renderer/RayTracingMaterials.h"
 #include "metagfx/renderer/RayTracingView.h"
 #include "metagfx/scene/SceneBVH.h"
 #include "metagfx/scene/PlanarMirror.h"
@@ -54,6 +55,7 @@ struct ApplicationConfig {
     enum class Shadows { Maps, Traced, Both } shadows = Shadows::Maps;
     int shadowRays = 4;  // Per light with a size, 0 = hard shadows
     rhi::RayTracingSupport rayTracing = rhi::RayTracingSupport::None;  // Path to use, None = the best one of the device
+    std::optional<RayTracingViewMode> view;  // Ray-traced view to show instead of the usual image
     std::string screenshot;  // PNG to save before exiting, empty for the usual interactive mode
 };
 
@@ -222,6 +224,7 @@ private:
     int GetShadowRaysPerPixel() const;
     void CreateShadowBuffers();
     void ReleaseShadowResources();
+    ShadowBounds GetShadowBounds() const;  // Around all instances
     void RenderShadowPass(Ref<rhi::CommandBuffer> cmd);
     DirectionalLight* GetMainDirectionalLight() const;
     struct TracedPipelines {
@@ -245,18 +248,14 @@ private:
         uint32 textureFlags = 0;
         bool mirror = false;
     };
-    enum class TracedMeshes {
-        All,
-        LightBlockers,  // Without glass and area lights
-    };
-    std::vector<SceneBVH::MeshView> GetMeshViews(TracedMeshes traced = TracedMeshes::All) const;
+    std::vector<SceneBVH::MeshView> GetMeshViews() const;
     bool EnsureSceneBVH();
     bool HasHardwareRayTracing() const;
-    std::unique_ptr<RayTracingScene> CreateHardwareScene(TracedMeshes traced) const;
+    std::unique_ptr<RayTracingScene> CreateHardwareScene() const;
     RayTracingScene* EnsureRayTracingScene();
-    RayTracingScene* EnsureShadowScene();
     void ReleaseRayTracingScene();
     bool PrepareRayTracedView();
+    RayTracingViewSettings MakeRayTracingViewSettings() const;
     void UpdateSceneBVHInstances();
     void ReleaseSceneBVH();
     void PickSurface(const glm::vec2& screen);
@@ -339,9 +338,6 @@ private:
     float m_SplitPosition = 0.5f;  // Relative to the width of the window
     int m_ShadowRays = 4;  // Per light with a size, 0 = hard shadows
 
-    // Without the meshes that do not block light. Null if there are none, or no others: m_RayTracingScene is used then.
-    std::unique_ptr<RayTracingScene> m_ShadowScene;
-    std::unique_ptr<SceneBVH> m_ShadowBVH;  // Only on the compute path
     bool m_ShowGroundPlane = true;  // Show/hide ground plane
     struct ViewSettings {
         bool groundPlane, skybox;
@@ -375,9 +371,11 @@ private:
     float m_RayTracingBuildMs = 0.0f;
     std::string m_RayTracingStatus;
     bool m_RayTracingPathChanged = false;
-    std::unique_ptr<RayTracingView> m_RayTracingView;  // Belongs to m_RayTracingScene
+    // Both belong to m_RayTracingScene, and exist once the view was shown
+    std::unique_ptr<RayTracingMaterials> m_RayTracingMaterials;
+    std::unique_ptr<RayTracingView> m_RayTracingView;
     bool m_ShowRayTracedView = false;
-    RayTracingViewMode m_RayTracingViewMode = RayTracingViewMode::Normals;
+    RayTracingViewMode m_RayTracingViewMode = RayTracingViewMode::Colors;
     bool m_CompareRayTracing = false;  // At the start of the next frame, since it waits for the GPU
 
     // Model management

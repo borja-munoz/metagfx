@@ -409,6 +409,8 @@ See `claude/milestone_6_4/implementation_plan.md` for the detailed plan.
 
 **Deliverable**: Ray-traced view that matches the colors of the rasterizer
 
+See `claude/milestone_7_1/implementation_plan.md` for the detailed plan.
+
 **Optional afterwards**: alpha-tested surfaces for rays (leaves and fences are solid today), ray-traced reflections and ambient occlusion
 
 ---
@@ -430,7 +432,8 @@ See `claude/milestone_6_4/implementation_plan.md` for the detailed plan.
 **Goal**: Interactive path tracing
 
 - Same algorithm in compute shaders, on both ray tracing paths
-- HDR accumulation that restarts when the camera or the scene changes
+- HDR accumulation that restarts when the camera or the scene changes: it sharpens while the camera is still
+- High-quality stills: any number of samples, one per pixel and frame, saved as an image, also from the command line
 - Tone mapping in a separate pass
 - Checked against the CPU version
 
@@ -446,6 +449,21 @@ See `claude/milestone_6_4/implementation_plan.md` for the detailed plan.
 - Denoising with normals and albedo (Intel Open Image Denoise)
 
 **Deliverable**: Less noise with the same number of samples
+
+---
+
+### Milestone 7.5: Real-Time Ray Tracing
+**Goal**: Smooth ray-traced images at 60 fps while the camera moves
+
+Ray-traced shadows in the bathroom take 29 ms per frame with 1 ray per light and 92 ms with 4 (Apple M3, 1280x720, hardware path).
+
+- Reuse of earlier frames, for shadows first and then for the path tracer. Only the camera moves, so the depth and the previous camera tell where each point was
+- Accumulation from 7.3 takes over when the camera stops
+- Filter guided by depth and normals
+- One or two shadow rays per pixel for all lights together, towards lights chosen at random. ReSTIR optional
+- Lower resolution with upscaling, on every backend, only if the rest is not enough
+
+**Deliverable**: The bathroom with smooth ray-traced shadows in 16 ms per frame on an Apple M3
 
 ---
 
@@ -700,11 +718,13 @@ This means:
 - **Deliverable**: Hybrid rasterization + RT (30-60 FPS)
 - **Current Status**: Complete
 
-### Phase 7: Path Tracing Mode (Milestones 7.1-7.4)
+### Phase 7: Path Tracing Mode (Milestones 7.1-7.5)
 - Materials for ray tracing
 - CPU path tracer as the reference, then **GPU path tracing**
 - Better sampling and denoising
+- Real-time ray tracing at 60 fps
 - **Deliverable**: Full path tracer (1-30 FPS progressive)
+- **Current Status**: Milestone 7.1 complete
 
 ### Phase 8: Direct3D 12 Backend (Milestones 8.1-8.2)
 - D3D12 rasterization backend
@@ -716,4 +736,4 @@ This means:
 - Production pipeline (asset management, offline rendering, editor)
 - Final optimization and documentation
 
-**Current Focus**: Milestone 7.1 - Materials for Ray Tracing
+**Current Focus**: Milestone 7.2 - CPU Path Tracer

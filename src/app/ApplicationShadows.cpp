@@ -69,12 +69,7 @@ void Application::ReleaseShadowResources() {
     m_ShadowMap.reset();
 }
 
-void Application::RenderShadowPass(Ref<rhi::CommandBuffer> cmd) {
-    using namespace rhi;
-
-    const bool hasModel = m_Model && m_Model->IsValid();
-
-    // Grow the model's bounds to cover every instance
+ShadowBounds Application::GetShadowBounds() const {
     ShadowBounds bounds = m_ShadowBounds;
     glm::vec3 minOffset(FLT_MAX), maxOffset(-FLT_MAX);
     for (const auto& transform : m_InstanceTransforms) {
@@ -88,6 +83,14 @@ void Application::RenderShadowPass(Ref<rhi::CommandBuffer> cmd) {
         bounds.radius += spread;
         bounds.depthRadius += spread;
     }
+    return bounds;
+}
+
+void Application::RenderShadowPass(Ref<rhi::CommandBuffer> cmd) {
+    using namespace rhi;
+
+    const bool hasModel = m_Model && m_Model->IsValid();
+    const ShadowBounds bounds = GetShadowBounds();
 
     static const std::vector<std::unique_ptr<Light>> noLights;
     m_ShadowMap->Update(hasModel && m_EnableShadows && (!UsesTracedShadows() || m_SplitShadows) ? m_Scene->GetLights() : noLights, bounds);
@@ -180,7 +183,7 @@ const Ref<rhi::Pipeline>& Application::GetModelPipeline() const {
 void Application::UpdateShadowMethod() {
     const RayTracingScene* scene = nullptr;
     if (m_TraceShadows && m_EnableShadows && m_Model && m_Model->IsValid()) {
-        scene = EnsureShadowScene();
+        scene = EnsureRayTracingScene();
         if (!scene) {
             m_TraceShadows = false;  // Trying again every frame would be slow
             m_TraceShadowsStatus = "The GPU cannot trace this model";

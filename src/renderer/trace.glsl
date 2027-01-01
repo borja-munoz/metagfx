@@ -4,6 +4,7 @@
 // Traces rays through a RayTracingScene in a compute or fragment shader:
 //   bool traceClosest(Ray ray, out Hit hit)
 //   bool traceAny(Ray ray)
+//   bool traceShadow(Ray ray)  Passes through the meshes that do not block light
 //
 // Uses four bindings, from TRACE_BINDING on (0 if it is not defined). Compile each shader twice, once per path:
 //   glslangValidator -V name.comp -o name.comp.spv

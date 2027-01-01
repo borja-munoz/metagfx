@@ -12,6 +12,7 @@
 #include "metagfx/rhi/CommandBuffer.h"
 #include "metagfx/scene/SceneBVH.h"
 
+#include <algorithm>
 #include <glm/gtc/matrix_transform.hpp>
 
 using namespace metagfx;
@@ -44,7 +45,8 @@ void CheckSame(const Ref<rhi::GraphicsDevice>& device, const RayTracingScene& sc
     CHECK(result.otherDistance <= allowed);
     CHECK(result.side <= allowed);
     CHECK(result.anyHit <= allowed);
-    if (result.hitOrMiss + result.otherDistance + result.side + result.anyHit > 0) {
+    CHECK(result.shadow <= allowed);
+    if (result.hitOrMiss + result.otherDistance + result.side + result.anyHit + result.shadow > 0) {
         std::cout << result.ToString() << "\n";
     }
 }
@@ -77,12 +79,16 @@ struct Scenes {
     std::unique_ptr<ComputeRayTracingScene> compute;
     std::unique_ptr<HardwareRayTracingScene> hardware;
 
-    Scenes(const Ref<rhi::GraphicsDevice>& device, const std::vector<const Geometry*>& geometries) : device(device) {
+    // Shadow rays pass through the meshes from firstTransparent on
+    Scenes(const Ref<rhi::GraphicsDevice>& device, const std::vector<const Geometry*>& geometries,
+           size_t firstTransparent = SIZE_MAX) : device(device) {
         std::vector<SceneBVH::MeshView> views;
         std::vector<HardwareRayTracingScene::MeshBuffers> buffers;
         for (const Geometry* geometry : geometries) {
-            views.push_back({ geometry->vertices, geometry->indices });
+            const bool blocksLight = views.size() < firstTransparent;
+            views.push_back({ geometry->vertices, geometry->indices, blocksLight });
             buffers.push_back(MakeBuffers(*device, *geometry));
+            buffers.back().blocksLight = blocksLight;
         }
         bvh.Build(views);
         compute = ComputeRayTracingScene::Create(device, bvh);
@@ -151,6 +157,33 @@ GPU_TEST(RayTracing) {
     std::vector<Ray> rays = MakeRays(random, 20000, 3.0f);
     for (Ray& ray : rays) ray.origin += center;
     scenes.Check(rays, 5);
+}
+
+// Glass and lamps are hit like any other mesh, but do not stop shadow rays
+GPU_TEST(RayTracingShadow) {
+    Random random;
+    const Geometry soup = TriangleSoup(random, 1000, 0.2f), sphere = Sphere(24, 48), inner = TriangleSoup(random, 1000, 0.1f);
+    const std::vector<Ray> rays = MakeRays(random, 50000, 2.0f);
+    Scenes scenes(device, { &soup, &sphere, &inner }, 1);
+    const auto countShadowed = [&] {
+        return std::count_if(rays.begin(), rays.end(), [&](const Ray& ray) { return scenes.bvh.Shadowed(ray); });
+    };
+    const auto countOccluded = [&] {
+        return std::count_if(rays.begin(), rays.end(), [&](const Ray& ray) { return scenes.bvh.Occluded(ray); });
+    };
+    CHECK(countShadowed() > 1000 && countShadowed() < countOccluded() - 1000);
+    scenes.Check(rays, 5);
+
+    std::vector<glm::mat4> transforms;
+    for (int i = 0; i < 9; ++i) transforms.push_back(glm::translate(glm::mat4(1.0f), random.Vec3(-2.0f, 2.0f)));
+    scenes.SetTransforms(transforms);
+    CHECK(countShadowed() < countOccluded() - 1000);
+    scenes.Check(rays, 5);
+
+    // Nothing blocks light
+    const Scenes glass(device, { &soup, &sphere }, 0);
+    CHECK(std::none_of(rays.begin(), rays.end(), [&](const Ray& ray) { return glass.bvh.Shadowed(ray); }));
+    glass.Check(rays, 5);
 }
 
 // No ray may leave a closed mesh between its triangles

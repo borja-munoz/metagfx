@@ -3,8 +3,8 @@
 ```bash
 cmake .. -DMETAGFX_BUILD_TESTS=ON
 cmake --build . --target metagfx_tests metagfx_gpu_tests
-./bin/metagfx_tests       # CPU: intersections and BVH
-./bin/metagfx_gpu_tests   # GPU: compute shaders and ray tracing, on every backend of the build
+./bin/metagfx_tests       # CPU: intersections, BVH and texture packing
+./bin/metagfx_gpu_tests   # GPU: compute shaders, texture arrays, ray tracing and materials at hits, on every backend of the build
 ```
 
 The GPU tests create the device without a window, so they need no display. They fail if the backend reports a validation error, even when the results are right.
@@ -34,21 +34,23 @@ cmake --build . --target metagfx metagfx_compare_images
 ../tests/image_tests.sh bin vulkan   # Or metal, webgpu
 ```
 
-The application renders three scenes to files, which are compared with the approved images in `tests/images`:
+The application renders these images to files, which are compared with the approved images in `tests/images`:
 
-| Image | Covers |
-|---|---|
-| `cornell_box_traced` | Area light, soft ray-traced shadows |
-| `subdivision_maps` | Shadow maps |
-| `subdivision_both` | Both methods in one image, hard edges |
+| Image | Approved image | Covers |
+|---|---|---|
+| `cornell_box_traced` | The same | Area light, soft ray-traced shadows |
+| `cornell_box_colors` | `cornell_box_traced` | The ray-traced view has to match the rasterizer |
+| `helmet_colors` | The same | The ray-traced view with every kind of texture |
+| `subdivision_maps` | The same | Shadow maps |
+| `subdivision_both` | The same | Both methods in one image, hard edges |
 
 A test fails if more than 0.2% of the pixels differ by more than 8 of 255 in any channel, or if there are validation errors. The images were made with Metal. The other backends and Lavapipe give the same ones, except for a pixel or two.
 
 If a change of the image is intended, look at the new one in the output folder (`image_tests`) and copy it to `tests/images`. On GitHub, the output of a failed run can be downloaded from its page.
 
-These options of the application also work on their own: `--scene`, `--backend`, `--size`, `--shadows maps|traced|both`, `--rays`, `--ray-tracing compute|hardware` and `--screenshot`.
+These options of the application also work on their own: `--scene`, `--backend`, `--size`, `--shadows maps|traced|both`, `--rays`, `--ray-tracing compute|hardware`, `--view` and `--screenshot`. [GPU Ray Tracing](ray_tracing.md#in-the-application) lists the modes of `--view`.
 
-The traced images use the compute path, which every backend has. To test the hardware path too, against the same approved images:
+The ray-traced images use the compute path, which every backend has. To test the hardware path too, against the same approved images:
 
 ```bash
 RAY_TRACING="compute hardware" ../tests/image_tests.sh bin metal
@@ -75,7 +77,7 @@ Lavapipe crashes when it builds acceleration structures if its vectors are not 2
 
 [`tests/colab_gpu_tests.ipynb`](../tests/colab_gpu_tests.ipynb) runs the GPU tests on Google Colab, whose free T4 has ray tracing cores. Open it in Colab, choose the T4 and run all cells. It looks for a Vulkan driver with ray queries, builds the project from GitHub and prints a summary.
 
-On 2027-01-01, all 6 GPU tests passed on a Tesla T4 (driver 580.82.07, Ubuntu 24.04), on both ray tracing paths. The driver offers ray queries without installing anything. The notebook fails if the device does not offer the hardware path.
+On 2027-01-01, all 6 GPU tests of Milestone 6.4 passed on a Tesla T4 (driver 580.82.07, Ubuntu 24.04), on both ray tracing paths. The driver offers ray queries without installing anything. The notebook fails if the device does not offer the hardware path.
 
 It does not measure speed, and does not run the image tests, which need a window. Colab does not allow automated use, so it cannot be part of the GitHub runs.
 

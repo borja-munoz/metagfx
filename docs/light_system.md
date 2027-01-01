@@ -833,5 +833,5 @@ The Light System provides a flexible, efficient foundation for dynamic lighting 
 For implementation details, see:
 - [Light.h](../include/metagfx/scene/Light.h) - Light class hierarchy
 - [Scene.h](../include/metagfx/scene/Scene.h) - Scene integration
-- [model.frag](../src/app/model.frag) - Shader implementation
+- [shading.glsl](../src/renderer/shading.glsl) - Lighting functions, shared by [model.frag](../src/app/model.frag) and the ray-traced view
 - [Application.cpp](../src/app/Application.cpp) - Usage examples

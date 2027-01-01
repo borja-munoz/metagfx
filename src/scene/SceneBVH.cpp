@@ -40,8 +40,10 @@ AABB InstanceBounds(const AABB& box, const glm::mat4& transform) {
 void SceneBVH::Build(const std::vector<MeshView>& meshes, const std::vector<glm::mat4>& transforms) {
     m_Meshes.clear();
     m_Meshes.resize(meshes.size());
+    m_BlocksLight.clear();
     uint32 leftOut = 0;
     for (size_t i = 0; i < meshes.size(); ++i) {
+        m_BlocksLight.push_back(meshes[i].blocksLight);
         leftOut += m_Meshes[i].Build(meshes[i].vertices, meshes[i].indices);
     }
     if (leftOut > 0) {
@@ -75,13 +77,20 @@ void SceneBVH::SetTransforms(const std::vector<glm::mat4>& transforms) {
         METAGFX_WARN << "SceneBVH: left out " << leftOut << " instance(s) whose transform cannot be inverted";
     }
 
+    // Those that block light first, and apart from the others, so that shadow rays never get near those
+    const auto others = std::stable_partition(primitives.begin(), primitives.end(), [&](const BVHPrimitive& primitive) {
+        return m_BlocksLight[instances[primitive.index].mesh];
+    });
+    const uint32 blockers = static_cast<uint32>(others - primitives.begin());
+    m_ShadowRoot = blockers == 0 ? NO_NODE : blockers == primitives.size() ? 0 : 1;
+
     // One instance per leaf: entering a mesh costs far more than testing its box
-    m_Nodes = BuildHierarchy(primitives, 1);
+    m_Nodes = BuildHierarchy(primitives, 1, blockers);
     m_Instances.reserve(primitives.size());
     for (const BVHPrimitive& primitive : primitives) m_Instances.push_back(instances[primitive.index]);
 }
 
-template <bool AnyHit>
+template <SceneBVH::Query Type>
 bool SceneBVH::Traverse(const Ray& ray, SceneRayHit& hit) const {
     float closest = ray.tMax;
     bool found = false;
@@ -93,7 +102,7 @@ bool SceneBVH::Traverse(const Ray& ray, SceneRayHit& hit) const {
             // The direction is not normalized, so distances stay comparable between instances
             Ray local = ray.Transformed(instance.worldToObject);
             local.tMax = closest;
-            if constexpr (AnyHit) {
+            if constexpr (Type != Query::Closest) {
                 found = mesh.Occluded(local);
                 if (found) return true;
             } else {
@@ -106,17 +115,22 @@ bool SceneBVH::Traverse(const Ray& ray, SceneRayHit& hit) const {
             }
         }
         return false;
-    });
+    }, Type == Query::Shadow ? m_ShadowRoot : 0);
     return found;
 }
 
 bool SceneBVH::Intersect(const Ray& ray, SceneRayHit& hit) const {
-    return Traverse<false>(ray, hit);
+    return Traverse<Query::Closest>(ray, hit);
 }
 
 bool SceneBVH::Occluded(const Ray& ray) const {
     SceneRayHit unused;
-    return Traverse<true>(ray, unused);
+    return Traverse<Query::Any>(ray, unused);
+}
+
+bool SceneBVH::Shadowed(const Ray& ray) const {
+    SceneRayHit unused;
+    return Traverse<Query::Shadow>(ray, unused);
 }
 
 SurfacePoint SceneBVH::GetSurface(const SceneRayHit& hit, const MeshView& mesh) const {

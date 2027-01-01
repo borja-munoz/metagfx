@@ -45,6 +45,7 @@ VulkanDevice::VulkanDevice(SDL_Window* window) : m_Window(window) {
     m_DeviceInfo.apiVersion = m_Context.deviceProperties.apiVersion;
     m_DeviceInfo.rayTracing = m_Context.rayTracing.available ? RayTracingSupport::Hardware : RayTracingSupport::Compute;
     m_DeviceInfo.maxStorageBufferSize = m_Context.deviceProperties.limits.maxStorageBufferRange;
+    m_DeviceInfo.maxTextureSize = m_Context.deviceProperties.limits.maxImageDimension2D;
 
     METAGFX_INFO << "Vulkan device initialized: " << m_DeviceInfo.deviceName;
     METAGFX_INFO << "Ray tracing: " << (m_Context.rayTracing.available ? "hardware" : "compute shaders");

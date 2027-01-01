@@ -35,8 +35,8 @@ float MillisecondsSince(std::chrono::steady_clock::time_point start) {
 
 } // namespace
 
-// Full detail (LOD 0), in the order of the model's meshes. Those that are not drawn or not wanted are left empty.
-std::vector<SceneBVH::MeshView> Application::GetMeshViews(TracedMeshes traced) const {
+// Full detail (LOD 0), in the order of the model's meshes. Those that are not drawn are left empty.
+std::vector<SceneBVH::MeshView> Application::GetMeshViews() const {
     static const std::vector<Vertex> NO_VERTICES;
     static const std::vector<uint32> NO_INDICES;
 
@@ -44,9 +44,8 @@ std::vector<SceneBVH::MeshView> Application::GetMeshViews(TracedMeshes traced) c
     if (!m_Model) return views;
     views.reserve(m_Model->GetMeshes().size());
     for (const auto& mesh : m_Model->GetMeshes()) {
-        if (mesh && mesh->IsValid() && mesh->GetMaterial() &&
-            (traced == TracedMeshes::All || mesh->GetMaterial()->BlocksLight())) {
-            views.push_back({ mesh->GetVertices(), mesh->GetIndices() });
+        if (mesh && mesh->IsValid() && mesh->GetMaterial()) {
+            views.push_back({ mesh->GetVertices(), mesh->GetIndices(), mesh->GetMaterial()->BlocksLight() });
         } else {
             views.push_back({ NO_VERTICES, NO_INDICES });
         }
@@ -73,14 +72,14 @@ bool Application::HasHardwareRayTracing() const {
     return m_Device->GetDeviceInfo().rayTracing == rhi::RayTracingSupport::Hardware;
 }
 
-std::unique_ptr<RayTracingScene> Application::CreateHardwareScene(TracedMeshes traced) const {
+std::unique_ptr<RayTracingScene> Application::CreateHardwareScene() const {
     std::vector<HardwareRayTracingScene::MeshBuffers> meshes;
     for (const auto& mesh : m_Model->GetMeshes()) {
         HardwareRayTracingScene::MeshBuffers buffers;
-        if (mesh && mesh->IsValid() && mesh->GetMaterial() &&
-            (traced == TracedMeshes::All || mesh->GetMaterial()->BlocksLight())) {
+        if (mesh && mesh->IsValid() && mesh->GetMaterial()) {
             buffers = { mesh->GetVertexBuffer(), static_cast<uint32>(mesh->GetVertices().size()),
-                        mesh->GetIndexBuffer(), static_cast<uint32>(mesh->GetIndices().size()) };
+                        mesh->GetIndexBuffer(), static_cast<uint32>(mesh->GetIndices().size()),
+                        mesh->GetMaterial()->BlocksLight() };
         }
         meshes.push_back(buffers);
     }
@@ -94,7 +93,7 @@ RayTracingScene* Application::EnsureRayTracingScene() {
 
     if (m_UseHardwareRayTracing && HasHardwareRayTracing()) {
         const auto start = std::chrono::steady_clock::now();
-        m_RayTracingScene = CreateHardwareScene(TracedMeshes::All);
+        m_RayTracingScene = CreateHardwareScene();
         m_RayTracingBuildMs = MillisecondsSince(start);
     } else if (EnsureSceneBVH()) {
         const auto start = std::chrono::steady_clock::now();
@@ -104,37 +103,19 @@ RayTracingScene* Application::EnsureRayTracingScene() {
     return m_RayTracingScene.get();
 }
 
-// The same for shadow rays, which glass and the meshes of lights do not stop
-RayTracingScene* Application::EnsureShadowScene() {
-    if (m_ShadowScene) return m_ShadowScene.get();
-    if (!m_Model || !m_Model->IsValid()) return nullptr;
-
-    size_t blockers = 0, others = 0;
-    for (const auto& mesh : m_Model->GetMeshes()) {
-        if (mesh && mesh->IsValid() && mesh->GetMaterial()) ++(mesh->GetMaterial()->BlocksLight() ? blockers : others);
-    }
-    // A scene cannot be empty, so a model of only glass still casts shadows
-    if (others == 0 || blockers == 0) return EnsureRayTracingScene();
-
-    const auto start = std::chrono::steady_clock::now();
-    if (m_UseHardwareRayTracing && HasHardwareRayTracing()) {
-        m_ShadowScene = CreateHardwareScene(TracedMeshes::LightBlockers);
-    } else {
-        if (!m_ShadowBVH) {
-            m_ShadowBVH = std::make_unique<SceneBVH>();
-            m_ShadowBVH->Build(GetMeshViews(TracedMeshes::LightBlockers), m_InstanceTransforms);
-        }
-        m_ShadowScene = ComputeRayTracingScene::Create(m_Device, *m_ShadowBVH);
-    }
-    if (m_ShadowScene) METAGFX_INFO << "Scene for shadow rays built in " << MillisecondsSince(start) << " ms";
-    return m_ShadowScene.get();
-}
-
 // Before recording a frame. Returns false to draw the usual image instead.
 bool Application::PrepareRayTracedView() {
     const RayTracingScene* scene = EnsureRayTracingScene();
     if (scene && !m_RayTracingView) {
-        m_RayTracingView = RayTracingView::Create(m_Device, *scene, GetMeshViews(), m_InstanceTransforms);
+        std::vector<const Material*> materials;
+        for (const auto& mesh : m_Model->GetMeshes()) materials.push_back(mesh ? mesh->GetMaterial() : nullptr);
+        m_RayTracingMaterials = RayTracingMaterials::Create(m_Device, GetMeshViews(), materials, m_InstanceTransforms);
+        // Without a skybox, something has to take its place
+        const RayTracingLighting lighting{ m_Scene->GetLightBuffer(), m_IrradianceMap, m_PrefilteredMap,
+                                           m_EnvironmentMap ? m_EnvironmentMap : m_IrradianceMap, m_BRDF_LUT, m_CubemapSampler };
+        if (m_RayTracingMaterials) {
+            m_RayTracingView = RayTracingView::Create(m_Device, *scene, *m_RayTracingMaterials, lighting);
+        }
         m_Device->SetActiveDescriptorSetLayout(m_DescriptorSet[0]);  // Changed to create the pipelines
     }
     const auto swapChain = m_Device->GetSwapChain();
@@ -146,11 +127,29 @@ bool Application::PrepareRayTracedView() {
     return false;
 }
 
+// The same as for the rasterizer
+RayTracingViewSettings Application::MakeRayTracingViewSettings() const {
+    const ModelPushConstants model = MakeModelPushConstants();
+    RayTracingViewSettings settings;
+    settings.mode = m_RayTracingViewMode;
+    settings.distanceScale = glm::distance(m_Camera->GetPosition(), m_Camera->GetOrbitTarget());
+    settings.exposure = model.exposure;
+    settings.ambientLight = glm::vec3(model.ambientLight);
+    settings.enableIBL = model.enableIBL != 0;
+    settings.iblIntensity = model.iblIntensity;
+    settings.shadowedLights = m_EnableShadows ? model.tracedLights : 0;
+    settings.shadowRays = model.shadowRays;
+    settings.shadowBias = m_ShadowBias * GetShadowBounds().radius;
+    settings.showSkybox = m_ShowSkybox && m_EnvironmentMap;
+    settings.skyboxLOD = m_SkyboxLOD;
+    return settings;
+}
+
 void Application::ReleaseRayTracingScene() {
-    if (m_RayTracingScene || m_RayTracingView || m_ShadowScene) m_Device->WaitIdle();  // Frames in flight may use them
+    if (m_RayTracingScene || m_RayTracingView) m_Device->WaitIdle();  // Frames in flight may use them
     m_RayTracingView.reset();
+    m_RayTracingMaterials.reset();
     m_RayTracingScene.reset();
-    m_ShadowScene.reset();
     m_TraceBindingsChanged = UsesTracedShadows();  // Those still in use keep their buffers until then
     m_RayTracingStatus.clear();
 }
@@ -163,20 +162,20 @@ void Application::UpdateSceneBVHInstances() {
         m_SceneBVH->SetTransforms(m_InstanceTransforms);
         m_SceneBVHStats = m_SceneBVH->GetStats();
     }
-    if (m_ShadowBVH) m_ShadowBVH->SetTransforms(m_InstanceTransforms);
 
-    const auto update = [this](RayTracingScene* scene, const SceneBVH* bvh) {
-        if (auto* hardware = dynamic_cast<HardwareRayTracingScene*>(scene)) {
-            return hardware->SetTransforms(m_InstanceTransforms);
-        }
-        auto* compute = dynamic_cast<ComputeRayTracingScene*>(scene);
-        return !compute || compute->SetInstances(*bvh);
-    };
-    if (!update(m_RayTracingScene.get(), m_SceneBVH.get()) || !update(m_ShadowScene.get(), m_ShadowBVH.get())) {
-        ReleaseRayTracingScene();
+    bool updated = true;
+    if (auto* hardware = dynamic_cast<HardwareRayTracingScene*>(m_RayTracingScene.get())) {
+        updated = hardware->SetTransforms(m_InstanceTransforms);
+    } else if (auto* compute = dynamic_cast<ComputeRayTracingScene*>(m_RayTracingScene.get())) {
+        updated = compute->SetInstances(*m_SceneBVH);
     }
-    if (m_RayTracingView && !m_RayTracingView->SetTransforms(*m_RayTracingScene, m_InstanceTransforms)) {
-        ReleaseRayTracingScene();
+    if (!updated) ReleaseRayTracingScene();
+    if (m_RayTracingView) {
+        if (m_RayTracingMaterials->SetTransforms(m_InstanceTransforms)) {
+            m_RayTracingView->SetScene(*m_RayTracingScene, *m_RayTracingMaterials);
+        } else {
+            ReleaseRayTracingScene();
+        }
     }
     m_TraceBindingsChanged = UsesTracedShadows();
 }
@@ -184,7 +183,6 @@ void Application::UpdateSceneBVHInstances() {
 void Application::ReleaseSceneBVH() {
     ReleaseRayTracingScene();
     m_SceneBVH.reset();
-    m_ShadowBVH.reset();
     m_SceneBVHStats = {};
     m_PickedSurface.reset();
     m_NormalsImageStatus.clear();
@@ -325,7 +323,7 @@ void Application::DrawRayQueryControls() {
                           "Only the model is traced, at full detail.");
     }
     if (m_ShowRayTracedView) {
-        const char* modes[] = { "Normals", "Distance", "Meshes", "Instances" };
+        const char* modes[] = { "Colors", "Normals", "Distance", "Meshes", "Instances", "Albedo", "Roughness", "Metallic" };
         int mode = static_cast<int>(m_RayTracingViewMode);
         if (ImGui::Combo("Show", &mode, modes, IM_ARRAYSIZE(modes))) {
             m_RayTracingViewMode = static_cast<RayTracingViewMode>(mode);
@@ -345,12 +343,9 @@ void Application::DrawRayQueryControls() {
     if (m_RayTracingScene) {
         ImGui::Text("GPU memory:    %.1f MB", static_cast<double>(m_RayTracingScene->GetMemory()) / 1e6);
         if (m_RayTracingView) {
-            ImGui::Text("  and the view: %.1f MB", static_cast<double>(m_RayTracingView->GetMemory()) / 1e6);
+            ImGui::Text("  and the view: %.1f MB", static_cast<double>(m_RayTracingView->GetMemory() + m_RayTracingMaterials->GetMemory()) / 1e6);
         }
         ImGui::Text("GPU build:     %.0f ms", m_RayTracingBuildMs);
-    }
-    if (m_ShadowScene) {
-        ImGui::Text("GPU shadows:   %.1f MB", static_cast<double>(m_ShadowScene->GetMemory()) / 1e6);
     }
     if (!m_SceneBVH) {
         ImGui::TextDisabled("BVH: built on first use");
