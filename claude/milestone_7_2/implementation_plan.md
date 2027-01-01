@@ -1,6 +1,6 @@
 # Milestone 7.2: CPU Path Tracer – Implementation Plan
 
-**Status**: Phases 1 to 5 complete. Phase 6 in progress
+**Status**: Complete
 
 ## Goal
 

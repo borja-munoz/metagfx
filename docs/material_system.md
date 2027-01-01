@@ -32,9 +32,11 @@ struct MaterialProperties {
     glm::vec3 albedo;         // 12 bytes (offset 0)  - Base color
     float roughness;          // 4 bytes  (offset 12) - Surface roughness [0, 1]
     float metallic;           // 4 bytes  (offset 16) - Metallic factor [0, 1]
-    float padding1[2];        // 8 bytes  (offset 20) - Padding for alignment
-    glm::vec3 emissiveFactor; // 12 bytes (offset 28) - Emissive color multiplier
-    float padding2;           // 4 bytes  (offset 40) - Align to 48 bytes
+    uint32 textureFlags;      // 4 bytes  (offset 20) - MaterialTextureFlags bitmask
+    float specular = 1.0f;    // 4 bytes  (offset 24) - Strength of the reflection of non-metals, 0 = matte
+    float padding1;           // 4 bytes  (offset 28) - Padding for alignment
+    glm::vec3 emissiveFactor; // 12 bytes (offset 32) - Emissive color multiplier
+    float padding2;           // 4 bytes  (offset 44) - Align to 48 bytes
 };
 
 // CPU-side class
@@ -47,6 +49,7 @@ public:
     void SetAlbedo(const glm::vec3& albedo);
     void SetRoughness(float roughness);
     void SetMetallic(float metallic);
+    void SetSpecular(float specular);
     void SetEmissiveFactor(const glm::vec3& emissive);
 
     const MaterialProperties& GetProperties() const;

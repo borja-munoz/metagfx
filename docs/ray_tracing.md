@@ -11,6 +11,8 @@ Compute shaders can trace rays through the loaded model on every backend. A shad
 
 On Vulkan, the application has only used hardware with Lavapipe, a driver that runs on the CPU. The GPU tests also pass on [an NVIDIA T4](testing.md#vulkan-on-a-real-gpu). MoltenVK does not offer ray queries, so Vulkan on a Mac uses the compute path.
 
+The [CPU path tracer](path_tracing.md) does not use the GPU. Its version for shaders is planned for Milestone 7.3.
+
 The normal image can use it for [shadows](#ray-traced-shadows). The [ray-traced view](#in-the-application) replaces the whole image, with the scene's colors or with debug information.
 
 | File | Contents |

@@ -3,7 +3,7 @@
 ```bash
 cmake .. -DMETAGFX_BUILD_TESTS=ON
 cmake --build . --target metagfx_tests metagfx_gpu_tests
-./bin/metagfx_tests       # CPU: intersections, BVH and texture packing
+./bin/metagfx_tests       # CPU: intersections, BVH, texture packing and the path tracer
 ./bin/metagfx_gpu_tests   # GPU: compute shaders, texture arrays, ray tracing and materials at hits, on every backend of the build
 ```
 
@@ -22,6 +22,7 @@ No single machine runs every backend, and GitHub's free runners have no GPU for 
 
 - **Lavapipe** is a Vulkan driver that runs on the CPU. With the validation layers, it finds mistakes that MoltenVK hides. It also supports Vulkan ray queries, so both ray tracing paths are tested.
 - **WARP** is the same for Direct3D 12, from Microsoft.
+- **The CPU path tracer** is tested against results that are known, and against a render from another program. It does not need a GPU, so every system runs its tests.
 - **The CPU BVH is the reference** for rays: GPU tests compare every backend and path with it. It is tested against checking every triangle.
 - **One set of approved images** is used for all backends, so they are also compared with each other.
 
@@ -43,12 +44,15 @@ The application renders these images to files, which are compared with the appro
 | `helmet_colors` | The same | The ray-traced view with every kind of texture |
 | `subdivision_maps` | The same | Shadow maps |
 | `subdivision_both` | The same | Both methods in one image, hard edges |
+| `cornell_box_path_traced` | `cornell_box_reference.pfm` | The [CPU path tracer](path_tracing.md), against a render from Tungsten |
 
 A test fails if more than 0.2% of the pixels differ by more than 8 of 255 in any channel, or if there are validation errors. The images were made with Metal. The other backends and Lavapipe give the same ones, except for a pixel or two.
 
+The path-traced image is noisy, so it is compared by averages: the whole image has to be within 1% of the reference, and 95% of its 4×4 blocks within 12%. It does not depend on the backend.
+
 If a change of the image is intended, look at the new one in the output folder (`image_tests`) and copy it to `tests/images`. On GitHub, the output of a failed run can be downloaded from its page.
 
-These options of the application also work on their own: `--scene`, `--backend`, `--size`, `--shadows maps|traced|both`, `--rays`, `--ray-tracing compute|hardware`, `--view` and `--screenshot`. [GPU Ray Tracing](ray_tracing.md#in-the-application) lists the modes of `--view`.
+These options of the application also work on their own: `--scene`, `--backend`, `--size`, `--shadows maps|traced|both`, `--rays`, `--ray-tracing compute|hardware`, `--view`, `--screenshot`, `--path-trace` and `--exact-glass`. [GPU Ray Tracing](ray_tracing.md#in-the-application) lists the modes of `--view`.
 
 The ray-traced images use the compute path, which every backend has. To test the hardware path too, against the same approved images:
 

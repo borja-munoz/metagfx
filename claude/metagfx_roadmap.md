@@ -726,7 +726,7 @@ This means:
 - Better sampling and denoising
 - Real-time ray tracing at 60 fps
 - **Deliverable**: Full path tracer (1-30 FPS progressive)
-- **Current Status**: Milestone 7.1 complete
+- **Current Status**: Milestones 7.1 and 7.2 complete
 
 ### Phase 8: Direct3D 12 Backend (Milestones 8.1-8.2)
 - D3D12 rasterization backend
@@ -738,4 +738,4 @@ This means:
 - Production pipeline (asset management, offline rendering, editor)
 - Final optimization and documentation
 
-**Current Focus**: Milestone 7.2 - CPU Path Tracer
+**Current Focus**: Milestone 7.3 - GPU Path Tracer
