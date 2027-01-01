@@ -2,7 +2,7 @@
 // src/renderer/path/path.glsl
 //
 // Follows light backwards from the camera. See sampling.glsl for the rules of this folder, and include that
-// file and bsdf.glsl first. The includer also provides:
+// file, bsdf.glsl and lights.glsl first. The includer also provides:
 //   struct Ray, struct Hit, bool traceClosest(Ray, out Hit), bool traceAny(Ray)   As in trace.glsl
 //   struct Surface, Surface getSurface(Ray, Hit)   As in surface.glsl, and:
 //       vec3 geometricNormal   Of the triangle, on the side of the ray
@@ -33,8 +33,8 @@ float strategyWeight(float density, float otherDensity) {
     return 1.0f / (1.0f + ratio * ratio);
 }
 
-// Light that reaches the surface straight from a random point of the lights, and is reflected
-vec3 sampleLights(Surface surface, vec3 toViewer, vec3 origin, uint strategy, INOUT(uint) state) {
+// Light that reaches the surface straight from a random point of the glowing triangles, and is reflected
+vec3 sampleTriangles(Surface surface, vec3 toViewer, vec3 origin, uint strategy, INOUT(uint) state) {
     const uint count = lightTriangleCount();
     if (count == 0u) return vec3(0.0f);
 
@@ -77,6 +77,55 @@ vec3 sampleLights(Surface surface, vec3 toViewer, vec3 origin, uint strategy, IN
     return reflected * lightRadiance(low, weights) * (weight / density);
 }
 
+// The same from a random direction of the sky
+vec3 sampleSkyLight(Surface surface, vec3 toViewer, vec3 origin, uint strategy, INOUT(uint) state) {
+    if (skySize() == 0u) return vec3(0.0f);
+    vec3 toLight;
+    float density;
+    const vec3 radiance = sampleSky(state, toLight, density);
+    float surfaceDensity;
+    const vec3 reflected = radiance * evaluateSurface(surface, toViewer, toLight, surfaceDensity);
+    if (density <= 0.0f || (reflected.x <= 0.0f && reflected.y <= 0.0f && reflected.z <= 0.0f)) return vec3(0.0f);
+
+    Ray ray;
+    ray.origin = origin;
+    ray.tMin = 0.0f;
+    ray.direction = toLight;
+    ray.tMax = PATH_FAR;
+    if (traceAny(ray)) return vec3(0.0f);
+    const float weight = strategy == PATH_BOTH ? strategyWeight(density, surfaceDensity) : 1.0f;
+    return reflected * (weight / density);
+}
+
+// The same from one of the directional, point and spot lights. The more a light would add here without shadows, the
+// more often it is chosen. Rays never hit these lights, so there is no other way to find them.
+vec3 sampleSmallLights(Surface surface, vec3 toViewer, vec3 origin, INOUT(uint) state) {
+    vec3 chosen = vec3(0.0f);
+    float chosenWeight = 0.0f;
+    float total = 0.0f;
+    Ray ray;
+    ray.origin = origin;
+    ray.tMin = 0.0f;
+    for (uint i = 0u; i < smallLightCount(); i++) {
+        vec3 toLight;
+        float distance;
+        const vec3 radiance = sampleSmallLight(smallLight(i), smallLightShape(i), origin, state, toLight, distance);
+        float surfaceDensity;
+        const vec3 reflected = radiance * evaluateSurface(surface, toViewer, toLight, surfaceDensity);
+        const float weight = max(reflected.x, max(reflected.y, reflected.z));
+        if (weight <= 0.0f) continue;
+        total += weight;
+        if (randomFloat(state) * total < weight) {
+            chosen = reflected;
+            chosenWeight = weight;
+            ray.direction = toLight;
+            ray.tMax = distance;
+        }
+    }
+    if (chosenWeight <= 0.0f || traceAny(ray)) return vec3(0.0f);
+    return chosen * (total / chosenWeight);
+}
+
 // The light that arrives at the start of the ray, for one random path. The average of many is the result.
 // Its direction needs unit length.
 vec3 tracePath(Ray cameraRay, uint maxBounces, uint strategy, INOUT(uint) state) {
@@ -86,10 +135,20 @@ vec3 tracePath(Ray cameraRay, uint maxBounces, uint strategy, INOUT(uint) state)
     Ray ray = cameraRay;
     for (uint bounce = 0u; bounce <= maxBounces; bounce++) {
         Hit hit;
-        if (!traceClosest(ray, hit)) break;
+        if (!traceClosest(ray, hit)) {
+            float skyDensity;
+            const vec3 radiance = skyRadiance(ray.direction, skyDensity);
+            float weight = 1.0f;
+            if (bounce > 0u && skyDensity > 0.0f) {
+                if (strategy == PATH_BOTH) weight = strategyWeight(density, skyDensity);
+                else if (strategy == PATH_ONLY_LIGHTS) weight = 0.0f;
+            }
+            light += throughput * radiance * weight;
+            break;
+        }
         Surface surface = getSurface(ray, hit);
 
-        // sampleLights() may have found it too, on the surface before
+        // sampleTriangles() may have found it too, on the surface before
         float weight = 1.0f;
         if (bounce > 0u && surface.lightDensity > 0.0f) {
             const float facing = abs(dot(surface.geometricNormal, ray.direction));
@@ -105,7 +164,11 @@ vec3 tracePath(Ray cameraRay, uint maxBounces, uint strategy, INOUT(uint) state)
         if (cosToViewer < 0.01f) surface.normal = normalize(surface.normal + (0.01f - cosToViewer) * toViewer);
 
         const vec3 origin = leaveSurface(surface.position, surface.geometricNormal, hit.t);
-        if (strategy != PATH_ONLY_SURFACES) light += throughput * sampleLights(surface, toViewer, origin, strategy, state);
+        light += throughput * sampleSmallLights(surface, toViewer, origin, state);
+        if (strategy != PATH_ONLY_SURFACES) {
+            light += throughput * sampleTriangles(surface, toViewer, origin, strategy, state);
+            light += throughput * sampleSkyLight(surface, toViewer, origin, strategy, state);
+        }
 
         vec3 direction;
         vec3 reflected;

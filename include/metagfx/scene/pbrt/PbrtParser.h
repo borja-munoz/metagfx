@@ -133,6 +133,7 @@ private:
     // Named materials/textures are global (not scoped to attribute blocks)
     std::map<std::string, Material>           m_NamedMaterials;
     std::map<std::string, MaterialTexture>    m_NamedTextures;  // Color and float
+    std::map<std::string, MaterialTexture>    m_CoatedTextures;  // See GetCoatedTexture()
 
     // Object instancing state
     std::map<std::string, std::vector<PbrtMesh>> m_NamedObjects;
@@ -171,6 +172,7 @@ private:
     void EmitMesh(PbrtMesh mesh);
 
     Material BuildMaterial(const std::string& typeStr, const ParamMap& params);
+    MaterialTexture GetCoatedTexture(const std::string& name, const MaterialTexture& texture);
 
     /// Derive conductor albedo (F0) from "spectrum eta"/"spectrum k" params.
     /// Falls back to glm::vec3(0.9f) (generic bright metal) if unknown.

@@ -13,6 +13,7 @@
 #include "metagfx/scene/Camera.h"
 #include "metagfx/scene/Mesh.h"
 #include "metagfx/scene/Model.h"
+#include "metagfx/scene/Scene.h"
 #include "metagfx/utils/TextureUtils.h"
 #include <SDL3/SDL.h>
 
@@ -125,7 +126,14 @@ void Application::SavePathTracedImage() {
     }
     std::vector<const Material*> materials;
     for (const auto& mesh : m_Model->GetMeshes()) materials.push_back(mesh ? mesh->GetMaterial() : nullptr);
-    const PathTracer tracer(*m_SceneBVH, GetMeshViews(), materials, m_InstanceTransforms);
+    PathTracerLighting lighting;
+    for (const auto& light : m_Scene->GetLights()) {
+        if (m_HasDefaultLights && m_SkyLight) break;  // They stand in for a sky that the other views cannot use
+        lighting.lights.push_back(light->ToGPUData());
+        lighting.shapes.push_back(light->ToGPUShape());
+    }
+    lighting.sky = m_SkyLight;
+    const PathTracer tracer(*m_SceneBVH, GetMeshViews(), materials, m_InstanceTransforms, lighting);
 
     PathTracerSettings settings;
     settings.width = m_Config.width;

@@ -1,6 +1,6 @@
 # Milestone 7.2: CPU Path Tracer – Implementation Plan
 
-**Status**: Phases 1 to 3 complete. Phase 4 in progress
+**Status**: Phases 1 to 4 complete. Phase 5 in progress
 
 ## Goal
 
@@ -139,6 +139,14 @@ Area lights of PBRT scenes shine only on their front side in the path tracer. Th
 - **Directional, point and spot lights**, with their size
 
 **Exit criteria**: the average of the classroom is within 5% of the reference, and larger differences in single places are explained. PBRT's coated materials are more complex than ours, so an exact match is not expected.
+
+**Result**: sky, directional, point and spot lights work, and their tests pass. The classroom needed three findings:
+
+- **Coated colors**: PBRT gives the color under the coating, where part of the light is reflected back down and absorbed again. The wood was 40 to 90% too bright. The parser now converts colors and textures of `coateddiffuse`, which changes the normal image too.
+- **The `.pbrt` file is not the scene of the reference**: the original Tungsten scene has a sun with a radius of 5°, and metals darkened to 75% (chairs) and 47% (window frames). The conversion lost both, so the file as it is gives a brighter image with sharp sunlight.
+- With the sun and the metals of the original, the reference is 0.98 × our sun + 1.00 × our sky, and half of the image differs by less than 1.5%. Checked with a temporary copy of the scene and the application.
+
+PBRT scenes without lights kept those of the scene before. They now get the default ones, which the path tracer leaves out if there is a sky.
 
 ## Phase 5 – Glass and the Bathroom
 

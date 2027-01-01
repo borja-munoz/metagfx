@@ -718,13 +718,16 @@ static glm::vec3 SampleOctahedral(const HDRImageData& image, const glm::vec3& di
                     glm::mix(get(x0, y1), get(x1, y1), f.x), f.y);
 }
 
-static glm::vec3 SampleEnvironment(const HDRImageData& image, const glm::mat3& worldToLight,
-                                   const glm::vec3& dir) {
+} // namespace
+
+glm::vec3 SampleEnvironment(const HDRImageData& image, const glm::mat3& worldToLight, const glm::vec3& dir) {
     if (image.width == image.height) {
         return SampleOctahedral(image, glm::normalize(worldToLight * dir));
     }
     return SampleEquirect(image.pixels, image.width, image.height, dir);
 }
+
+namespace {
 
 static void BuildTangentFrame(const glm::vec3& normal, glm::vec3& tangent, glm::vec3& bitangent) {
     const glm::vec3 up = std::abs(normal.y) < 0.999f ? glm::vec3(0.0f, 1.0f, 0.0f)

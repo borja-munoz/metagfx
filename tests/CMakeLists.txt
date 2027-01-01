@@ -16,9 +16,11 @@ add_executable(metagfx_tests
     # Compiled in directly, to avoid building the whole engine
     ${CMAKE_SOURCE_DIR}/src/renderer/HitSurface.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/PathTracer.cpp
+    ${CMAKE_SOURCE_DIR}/src/renderer/SkyLight.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/TexturePages.cpp
     ${CMAKE_SOURCE_DIR}/src/scene/BVH.cpp
     ${CMAKE_SOURCE_DIR}/src/scene/Camera.cpp
+    ${CMAKE_SOURCE_DIR}/src/scene/Light.cpp
     ${CMAKE_SOURCE_DIR}/src/scene/Material.cpp
     ${CMAKE_SOURCE_DIR}/src/scene/SceneBVH.cpp
 )

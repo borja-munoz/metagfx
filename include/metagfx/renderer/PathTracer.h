@@ -5,6 +5,7 @@
 #pragma once
 
 #include "metagfx/core/Types.h"
+#include "metagfx/scene/Light.h"
 #include "metagfx/scene/SceneBVH.h"
 
 #include <glm/glm.hpp>
@@ -16,6 +17,7 @@ namespace metagfx {
 
 class Camera;
 class Material;
+class SkyLight;
 
 struct PathTracerSettings {
     uint32 width = 0, height = 0;
@@ -26,12 +28,20 @@ struct PathTracerSettings {
     uint32 threads = 0;  // 0 = all cores. The image is the same with any number.
 };
 
+// Besides the meshes that glow
+struct PathTracerLighting {
+    std::vector<LightData> lights;  // Area lights are ignored, since they stand for meshes
+    std::vector<LightShape> shapes;  // One per light
+    Ref<const SkyLight> sky;
+};
+
 class PathTracer {
 public:
     // The meshes and transforms have to be those that the BVH was made from, and all have to outlive the path
     // tracer. materials has one per mesh, and null stands for the default material.
     PathTracer(const SceneBVH& bvh, const std::vector<SceneBVH::MeshView>& meshes,
-               const std::vector<const Material*>& materials, const std::vector<glm::mat4>& transforms);
+               const std::vector<const Material*>& materials, const std::vector<glm::mat4>& transforms,
+               const PathTracerLighting& lighting = {});
     ~PathTracer();
 
     // Linear colors, first row first. progress gets the finished part, from 0 to 1, on the calling thread.

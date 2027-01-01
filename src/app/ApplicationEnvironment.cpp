@@ -6,6 +6,7 @@
 // ============================================================================
 #include "Application.h"
 #include "metagfx/core/Logger.h"
+#include "metagfx/renderer/SkyLight.h"
 #include "metagfx/rhi/GraphicsDevice.h"
 #include "metagfx/rhi/Texture.h"
 #include "metagfx/scene/Camera.h"
@@ -15,12 +16,44 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <filesystem>
 
 namespace metagfx {
 
+namespace {
+
+Ref<const SkyLight> MakeSkyLight(const utils::HDRImageData& image, const glm::mat3& worldToLight) {
+    std::vector<glm::vec3> pixels;
+    if (image.width == image.height) {
+        for (size_t i = 0; i < static_cast<size_t>(image.width) * image.height; ++i) {
+            const float* pixel = image.pixels + i * image.channels;
+            pixels.emplace_back(pixel[0], pixel[1], pixel[2]);
+        }
+        return CreateRef<SkyLight>(image.width, pixels, worldToLight);
+    }
+    // Equirectangular: to the layout of the path tracer, with about as many pixels
+    constexpr uint32 STEPS = 4;
+    const uint32 size = static_cast<uint32>(std::ceil(std::sqrt(static_cast<double>(image.width) * image.height)));
+    for (uint32 y = 0; y < size; ++y) {
+        for (uint32 x = 0; x < size; ++x) {
+            glm::vec3 sum(0.0f);
+            for (uint32 i = 0; i < STEPS * STEPS; ++i) {
+                const glm::vec2 inside = (glm::vec2(i % STEPS, i / STEPS) + 0.5f) / static_cast<float>(STEPS);
+                const glm::vec2 position = (glm::vec2(x, y) + inside) / static_cast<float>(size);
+                sum += utils::SampleEnvironment(image, glm::mat3(1.0f), SkyLight::GetDirection(position));
+            }
+            pixels.push_back(sum / static_cast<float>(STEPS * STEPS));
+        }
+    }
+    return CreateRef<SkyLight>(size, pixels, glm::mat3(1.0f));
+}
+
+} // namespace
+
 void Application::RestoreDefaultEnvironment() {
     m_HasSkyAmbient = false;
+    m_SkyLight.reset();
     if (m_EnvironmentMap == m_DefaultEnvironment.skybox) return;
 
     m_Device->WaitIdle();  // The previous frame may still be using the scene's maps
@@ -100,6 +133,7 @@ void Application::LoadPbrtEnvironment(const PbrtLoadResult& scene) {
     auto prefiltered = utils::ComputePrefilteredCubemap(m_Device.get(), image, worldToLight, 128);
     m_SkyColor       = utils::AverageEnvironmentColor(image);
     m_HasSkyAmbient  = true;
+    m_SkyLight       = MakeSkyLight(image, worldToLight);
     utils::FreeHDRImage(image);
 
     if (!skybox || !irradiance || !prefiltered) {

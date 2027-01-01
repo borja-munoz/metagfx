@@ -120,6 +120,9 @@ Ref<rhi::Texture> ComputePrefilteredCubemap(
     uint32 faceSize = 128
 );
 
+// Color from a direction, bilinear
+glm::vec3 SampleEnvironment(const HDRImageData& image, const glm::mat3& worldToLight, const glm::vec3& direction);
+
 // Average color of an environment map over the whole sphere, for flat ambient lighting.
 // Very bright texels (a sun disk) are capped so they do not dominate the result.
 // Square maps are treated as PBRT v4's equal-area layout, others as equirectangular.

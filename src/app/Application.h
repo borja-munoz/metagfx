@@ -39,6 +39,7 @@ namespace rhi {
     class Sampler;
     class DescriptorSet;
 }
+class SkyLight;
 class Material;
 class DirectionalLight;
 struct PbrtLoadResult;
@@ -448,6 +449,8 @@ private:
     // GUI parameters
     float m_Exposure = 1.0f;
     bool m_EnableIBL = false;  // Disable IBL by default for shadow visualization
+    bool m_HasDefaultLights = true;  // The scene brings none of its own
+    Ref<const SkyLight> m_SkyLight;  // The PBRT scene's sky for the path tracer
     glm::vec3 m_SkyColor{ 0.0f };  // Average color of the PBRT scene's sky
     bool m_HasSkyAmbient = false;  // Use it as ambient light instead of the default 3%
     float m_SkyAmbientStrength = 0.5f;  // Walls block part of the sky indoors

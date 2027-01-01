@@ -4,6 +4,7 @@
 #include "metagfx/renderer/PathTracer.h"
 #include "metagfx/core/Logger.h"
 #include "metagfx/renderer/HitSurface.h"
+#include "metagfx/renderer/SkyLight.h"
 #include "metagfx/scene/Camera.h"
 #include "metagfx/scene/Material.h"
 #include "metagfx/scene/Mesh.h"
@@ -29,6 +30,11 @@ struct Kernel {
         float tMax;
     };
     using Hit = SceneRayHit;
+    using SkyTexel = metagfx::SkyTexel;
+    using LightData = metagfx::LightData;
+    using LightShape = metagfx::LightShape;
+    static constexpr int LIGHT_TYPE_DIRECTIONAL = static_cast<int>(LightType::Directional);
+    static constexpr int LIGHT_TYPE_SPOT = static_cast<int>(LightType::Spot);
     struct Surface {
         vec3 position;
         vec3 normal;
@@ -43,6 +49,7 @@ struct Kernel {
 
 #include "path/sampling.glsl"
 #include "path/bsdf.glsl"
+#include "path/lights.glsl"
 #include "path/path.glsl"
 
     // Where a light comes from
@@ -57,6 +64,7 @@ struct Kernel {
     const std::vector<LightTriangle>& lights;
     const std::vector<LightSource>& sources;  // Of each light
     const std::vector<float>& lightDensities;  // Of each mesh
+    const PathTracerLighting& lighting;
 
     static metagfx::Ray ToSceneRay(const Ray& ray) { return { ray.origin, ray.direction, ray.tMin, ray.tMax }; }
     bool traceClosest(const Ray& ray, Hit& hit) const { return bvh.Intersect(ToSceneRay(ray), hit); }
@@ -64,6 +72,15 @@ struct Kernel {
 
     uint lightTriangleCount() const { return static_cast<uint>(lights.size()); }
     const LightTriangle& lightTriangle(uint index) const { return lights[index]; }
+
+    uint skySize() const { return lighting.sky ? lighting.sky->GetSize() : 0; }
+    const SkyTexel& skyTexel(uint index) const { return lighting.sky->GetTexels()[index]; }
+    const mat3& skyFromWorld() const { return lighting.sky->GetWorldToLight(); }
+    const mat3& worldFromSky() const { return lighting.sky->GetLightToWorld(); }
+
+    uint smallLightCount() const { return static_cast<uint>(lighting.lights.size()); }
+    const LightData& smallLight(uint index) const { return lighting.lights[index]; }
+    const LightShape& smallLightShape(uint index) const { return lighting.shapes[index]; }
 
     vec3 lightRadiance(uint index, const vec2& weights) const {
         const auto [mesh, triangle] = sources[index];
@@ -101,6 +118,7 @@ struct PathTracer::Scene {
     const SceneBVH& bvh;
     std::vector<SceneBVH::MeshView> meshes;
     std::vector<const Material*> materials;
+    PathTracerLighting lighting;
     Material defaultMaterial;
 
     std::vector<Kernel::LightTriangle> lights;
@@ -178,8 +196,15 @@ void PathTracer::Scene::FindLights(const std::vector<glm::mat4>& transforms) {
 }
 
 PathTracer::PathTracer(const SceneBVH& bvh, const std::vector<SceneBVH::MeshView>& meshes,
-                       const std::vector<const Material*>& materials, const std::vector<glm::mat4>& transforms)
+                       const std::vector<const Material*>& materials, const std::vector<glm::mat4>& transforms,
+                       const PathTracerLighting& lighting)
     : m_Scene(new Scene{ .bvh = bvh, .meshes = meshes, .materials = materials }) {
+    m_Scene->lighting.sky = lighting.sky;
+    for (size_t i = 0; i < lighting.lights.size(); ++i) {
+        if (lighting.lights[i].positionAndType.w == static_cast<float>(LightType::Area)) continue;
+        m_Scene->lighting.lights.push_back(lighting.lights[i]);
+        m_Scene->lighting.shapes.push_back(i < lighting.shapes.size() ? lighting.shapes[i] : LightShape{});
+    }
     m_Scene->materials.resize(meshes.size(), nullptr);
     for (const Material*& material : m_Scene->materials) {
         if (!material) material = &m_Scene->defaultMaterial;
@@ -200,7 +225,7 @@ std::vector<glm::vec3> PathTracer::Render(const Camera& camera, const PathTracer
     std::atomic<uint64> invalid{ 0 };
     const auto work = [&](bool report) {
         Kernel kernel{ .bvh = m_Scene->bvh, .meshes = m_Scene->meshes, .materials = m_Scene->materials, .lights = m_Scene->lights,
-                       .sources = m_Scene->sources, .lightDensities = m_Scene->lightDensities };
+                       .sources = m_Scene->sources, .lightDensities = m_Scene->lightDensities, .lighting = m_Scene->lighting };
         for (uint32 tile = next++; tile < tiles; tile = next++) {
             const uint32 left = tile % columns * TILE_SIZE, top = tile / columns * TILE_SIZE;
             for (uint32 y = top; y < std::min(top + TILE_SIZE, height); ++y) {

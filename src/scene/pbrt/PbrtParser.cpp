@@ -15,6 +15,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <filesystem>
 #include <cmath>
@@ -40,6 +41,7 @@ PbrtParseResult PbrtParser::Parse(const std::string& filepath) {
     m_StateStack.clear();
     m_NamedMaterials.clear();
     m_NamedTextures.clear();
+    m_CoatedTextures.clear();
     m_NamedObjects.clear();
     m_InsideObject = false;
     m_CurrentObjectName.clear();
@@ -643,6 +645,36 @@ glm::vec3 PbrtParser::ConductorAlbedoFromParams(const ParamMap& params) {
 // Material building
 // ─────────────────────────────────────────────────────────────────────────────
 
+// PBRT gives the color under a clear coating. Part of the light that it reflects goes back down at the coating, and is
+// absorbed again, so it looks darker and stronger from outside. Materials here have the color from outside.
+// For an index of refraction of 1.5, where 59.6% of the light goes back down.
+static float CoatedColor(float color) {
+    constexpr float BACK_DOWN = 0.596f;
+    return color * (1.0f - BACK_DOWN) / (1.0f - color * BACK_DOWN);
+}
+
+MaterialTexture PbrtParser::GetCoatedTexture(const std::string& name, const MaterialTexture& texture) {
+    if (!texture.image) return texture;
+    MaterialTexture& coated = m_CoatedTextures[name];
+    if (coated) return coated;
+
+    // Each channel has 256 values, whatever the size of the image
+    std::array<uint8, 256> values{};
+    for (size_t i = 0; i < values.size(); ++i) {
+        float value = static_cast<float>(i) / 255.0f;
+        if (texture.image->srgb) value = value <= 0.04045f ? value / 12.92f : std::pow((value + 0.055f) / 1.055f, 2.4f);
+        value = CoatedColor(value);
+        if (texture.image->srgb) value = value <= 0.0031308f ? value * 12.92f : 1.055f * std::pow(value, 1.0f / 2.4f) - 0.055f;
+        values[i] = static_cast<uint8>(std::lround(255.0f * glm::clamp(value, 0.0f, 1.0f)));
+    }
+    std::vector<uint8> pixels = texture.image->pixels;
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        if (i % 4 != 3) pixels[i] = values[pixels[i]];
+    }
+    coated = CreateMaterialTexture(m_Device, { pixels.data(), texture.image->width, texture.image->height, 4 }, texture.image->srgb);
+    return coated;
+}
+
 Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& params) {
     glm::vec3 albedo    { 0.5f, 0.5f, 0.5f };
     float     roughness = 0.5f;
@@ -653,6 +685,9 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
     if (typeStr == "diffuse" || typeStr == "coateddiffuse") {
         // GetVec3 returns default when reflectance is a texture ref (string) — handled below
         albedo    = GetVec3(params, "reflectance", glm::vec3(0.5f));
+        if (typeStr == "coateddiffuse") {
+            albedo = glm::vec3(CoatedColor(albedo.r), CoatedColor(albedo.g), CoatedColor(albedo.b));
+        }
         roughness = (typeStr == "coateddiffuse") ? RoughnessFromParams(params) : 1.0f;
         specular  = (typeStr == "coateddiffuse") ? 1.0f : 0.0f;
         metallic  = 0.0f;
@@ -735,7 +770,7 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
     if (!reflTexName.empty()) {
         auto it = m_NamedTextures.find(reflTexName);
         if (it != m_NamedTextures.end()) {
-            mat.SetAlbedoMap(it->second);
+            mat.SetAlbedoMap(typeStr == "coateddiffuse" ? GetCoatedTexture(reflTexName, it->second) : it->second);
             METAGFX_DEBUG << "PbrtParser: material '" << typeStr
                           << "' albedo texture '" << reflTexName << "'";
         } else {
@@ -796,6 +831,7 @@ void PbrtParser::HandleTexture(PbrtLexer& lex) {
     if (lex.Peek().type == PbrtTokenType::String) texName    = lex.Next().value;
     if (lex.Peek().type == PbrtTokenType::String) texChannel = lex.Next().value;
     if (lex.Peek().type == PbrtTokenType::String) texClass   = lex.Next().value;
+    m_CoatedTextures.erase(texName);  // It may replace another one
 
     ParamMap params = ParseParams(lex);
 
