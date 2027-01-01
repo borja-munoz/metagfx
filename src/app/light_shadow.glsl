@@ -74,7 +74,7 @@ float traceLightShadow(uint index, vec3 position, vec3 shadingNormal, vec3 verte
             distance = max(distance - shadow.bias, 0.0);
         }
         if (soft && dot(direction, normal) <= 0.0) continue;  // This part of the light is behind the surface
-        if (!traceAny(Ray(origin, 0.0, direction, distance))) visible += 1.0;
+        if (!traceShadow(Ray(origin, 0.0, direction, distance))) visible += 1.0;
     }
     return visible / float(rays);
 }

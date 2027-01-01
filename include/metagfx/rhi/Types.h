@@ -214,7 +214,8 @@ enum class Format {
 enum class TextureType {
     Texture2D,
     TextureCube,
-    Texture3D
+    Texture3D,
+    Texture2DArray  // arrayLayers images of the same size, even if there is only one
 };
 
 enum class TextureUsage {

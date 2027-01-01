@@ -104,7 +104,7 @@ BVHPrimitive* SplitInHalf(BVHPrimitive* begin, BVHPrimitive* end, const AABB& ce
 
 } // namespace
 
-std::vector<BVHNode> BuildHierarchy(std::vector<BVHPrimitive>& primitives, uint32 maxLeafSize) {
+std::vector<BVHNode> BuildHierarchy(std::vector<BVHPrimitive>& primitives, uint32 maxLeafSize, uint32 separate) {
     std::vector<BVHNode> nodes;
     if (primitives.empty()) return nodes;
 
@@ -128,7 +128,9 @@ std::vector<BVHNode> BuildHierarchy(std::vector<BVHPrimitive>& primitives, uint3
         nodes[task.node].max = bounds.max;
 
         BVHPrimitive* middle = nullptr;
-        if (task.count > 1 && task.depth + LevelsWhenHalved(task.count, maxLeafSize) < BVH::MAX_DEPTH) {
+        if (task.node == 0 && separate > 0 && separate < task.count) {
+            middle = begin + separate;
+        } else if (task.count > 1 && task.depth + LevelsWhenHalved(task.count, maxLeafSize) < BVH::MAX_DEPTH) {
             const Split split = FindSplit(begin, end, bounds, centers);
             if (split.axis >= 0 &&
                 (task.count > maxLeafSize || split.cost < static_cast<float>(task.count))) {

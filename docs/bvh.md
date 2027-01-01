@@ -21,7 +21,8 @@ SceneRayHit hit;
 if (bvh.Intersect(ray, hit)) {
     SurfacePoint surface = bvh.GetSurface(hit, meshes[hit.mesh]);  // Position, normal, UV
 }
-bool shadowed = bvh.Occluded(shadowRay);  // Stops at the first hit
+bool blocked = bvh.Occluded(shadowRay);  // Stops at the first hit
+bool shadowed = bvh.Shadowed(shadowRay);  // The same, but passes through meshes without MeshView::blocksLight
 
 bvh.SetTransforms(moved);  // Rebuilds only the instance level
 ```
@@ -41,6 +42,8 @@ bvh.SetTransforms(moved);  // Rebuilds only the instance level
 Nodes are split with the surface area heuristic, using 16 bins per axis. Leaves hold at most 4 triangles, or 1 instance. The depth is limited to 32 per level, which bounds the traversal stack. Triangles that no ray can hit (no area, invalid positions or indices) are left out, with a warning.
 
 Two levels are slower to trace than a single BVH over everything, because the boxes of neighboring meshes overlap. In return, moving or adding copies does not rebuild the meshes. Rays are transformed into each instance's space without normalizing the direction, so `t` stays comparable between instances.
+
+In the instance level, meshes that block light and those that do not are in separate branches below the root. Shadow rays start at the first branch (`GetShadowRoot()`) and never see the other.
 
 Nodes (32 bytes), triangles (48 bytes) and instances (80 bytes) match the std430 layout, so compute shaders can traverse them. Only the indices change on upload, since all meshes share one buffer.
 

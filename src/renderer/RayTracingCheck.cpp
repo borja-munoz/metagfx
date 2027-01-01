@@ -61,10 +61,12 @@ static_assert(sizeof(GPUResult) == 32);
 
 struct Settings {
     uint32 rayCount;
-    uint32 anyHit;
+    uint32 type;
     uint32 stamp;
     uint32 padding = 0;
 };
+
+enum QueryType : uint32 { CLOSEST, ANY, SHADOW };  // As in trace_rays.comp
 
 using Clock = std::chrono::steady_clock;
 
@@ -111,11 +113,11 @@ public:
         m_Count = count;
     }
 
-    bool Trace(bool anyHit, std::vector<GPUResult>& results, float& ms,
+    bool Trace(QueryType type, std::vector<GPUResult>& results, float& ms,
                const std::function<void(CommandBuffer&)>& before) {
         if (!m_Pipeline) return false;
         static std::atomic<uint32> nextStamp{ 1 };
-        const Settings settings{ m_Count, anyHit ? 1u : 0u, nextStamp++ };
+        const Settings settings{ m_Count, type, nextStamp++ };
         m_Settings->CopyData(&settings, sizeof(settings));
 
         ms = 0.0f;
@@ -171,16 +173,16 @@ private:
 struct CPUResult {
     SceneRayHit hit;
     bool found = false;
+    bool shadowed = false;
 };
 
-void TraceOnCPU(const SceneBVH& bvh, const Ray* rays, std::vector<CPUResult>& results) {
+template <typename Function>
+void OnAllThreads(size_t count, const Function& function) {
     constexpr size_t CHUNK = 1024;
     std::atomic<size_t> next{ 0 };
     auto trace = [&]() {
-        for (size_t start = next.fetch_add(CHUNK); start < results.size(); start = next.fetch_add(CHUNK)) {
-            for (size_t i = start; i < std::min(start + CHUNK, results.size()); ++i) {
-                results[i].found = bvh.Intersect(rays[i], results[i].hit);
-            }
+        for (size_t start = next.fetch_add(CHUNK); start < count; start = next.fetch_add(CHUNK)) {
+            for (size_t i = start; i < std::min(start + CHUNK, count); ++i) function(i);
         }
     };
     std::vector<std::thread> threads;
@@ -198,22 +200,25 @@ bool CompareWithCPU(const Ref<GraphicsDevice>& device, const RayTracingScene& sc
     if (rays.empty()) return true;
 
     BatchTracer tracer(device, scene, static_cast<uint32>(std::min<size_t>(rays.size(), BATCH_SIZE)));
-    std::vector<GPUResult> closest, any;
+    std::vector<GPUResult> closest, any, shadow;
     for (size_t start = 0; start < rays.size(); start += BATCH_SIZE) {
         const uint32 count = static_cast<uint32>(std::min<size_t>(rays.size() - start, BATCH_SIZE));
-        float closestMs, anyMs;
+        float closestMs, anyMs, shadowMs;
         tracer.SetRays(&rays[start], count);
-        if (!tracer.Trace(false, closest, closestMs, before) || !tracer.Trace(true, any, anyMs, before)) {
+        if (!tracer.Trace(CLOSEST, closest, closestMs, before) || !tracer.Trace(ANY, any, anyMs, before) ||
+            !tracer.Trace(SHADOW, shadow, shadowMs, before)) {
             METAGFX_ERROR << "Ray tracing check: the GPU returned no results";
             return false;
         }
 
         std::vector<CPUResult> expected(count);
         const auto cpuStart = Clock::now();
-        TraceOnCPU(bvh, &rays[start], expected);
+        OnAllThreads(count, [&](size_t i) { expected[i].found = bvh.Intersect(rays[start + i], expected[i].hit); });
         result.cpuMs += MillisecondsSince(cpuStart);
+        OnAllThreads(count, [&](size_t i) { expected[i].shadowed = bvh.Shadowed(rays[start + i]); });
         result.closestMs += closestMs;
         result.anyMs += anyMs;
+        result.shadowMs += shadowMs;
         result.rays += count;
 
         for (uint32 i = 0; i < count; ++i) {
@@ -222,6 +227,7 @@ bool CompareWithCPU(const Ref<GraphicsDevice>& device, const RayTracingScene& sc
             const bool found = gpu.t >= 0.0f;
             result.hits += expected[i].found;
             result.anyHit += found != (any[i].t >= 0.0f);
+            result.shadow += expected[i].shadowed != (shadow[i].t >= 0.0f);
             if (found != expected[i].found) {
                 ++result.hitOrMiss;
             } else if (found) {
@@ -250,17 +256,20 @@ std::string RayTracingComparison::ToString() const {
              "%llu rays, %llu hits\n"
              "GPU closest hit: %.1f ms, %.0f million rays/s\n"
              "GPU any hit:     %.1f ms, %.0f million rays/s\n"
+             "GPU shadow:      %.1f ms, %.0f million rays/s\n"
              "CPU:             %.0f ms, %.1f million rays/s\n"
              "Differences\n"
              "  Hit or miss:       %llu\n"
              "  Distance:          %llu\n"
              "  Side:              %llu\n"
              "  Any hit:           %llu\n"
+             "  Shadow:            %llu\n"
              "  Equal distance:    %llu (harmless)",
              static_cast<unsigned long long>(rays), static_cast<unsigned long long>(hits),
-             closestMs, speed(closestMs), anyMs, speed(anyMs), cpuMs, speed(cpuMs),
+             closestMs, speed(closestMs), anyMs, speed(anyMs), shadowMs, speed(shadowMs), cpuMs, speed(cpuMs),
              static_cast<unsigned long long>(hitOrMiss), static_cast<unsigned long long>(otherDistance),
              static_cast<unsigned long long>(side), static_cast<unsigned long long>(anyHit),
+             static_cast<unsigned long long>(shadow),
              static_cast<unsigned long long>(sameDistance));
     return text;
 }

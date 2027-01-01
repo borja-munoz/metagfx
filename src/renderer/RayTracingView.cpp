@@ -76,7 +76,8 @@ bool IsUsable(const glm::vec3& normal) {
 std::vector<uint32> PackNormals(const std::vector<SceneBVH::MeshView>& meshes) {
     std::vector<uint32> result(meshes.size());
     for (size_t i = 0; i < meshes.size(); ++i) {
-        const auto& [vertices, indices] = meshes[i];
+        const std::vector<Vertex>& vertices = meshes[i].vertices;
+        const std::vector<uint32>& indices = meshes[i].indices;
         result[i] = static_cast<uint32>(result.size());
         for (size_t first = 0; first + 2 < indices.size(); first += 3) {
             const uint32* corners = &indices[first];

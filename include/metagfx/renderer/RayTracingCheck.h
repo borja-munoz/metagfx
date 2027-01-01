@@ -31,10 +31,13 @@ struct RayTracingComparison {
     uint64 side = 0;           // The same triangle, but its other side
     uint64 anyHit = 0;         // traceAny() disagrees with traceClosest()
 
+    uint64 shadow = 0;         // Only one of the two was blocked, as a shadow ray
+
     // Of all rays, waiting included
     float cpuMs = 0.0f;  // On all threads
     float closestMs = 0.0f;
     float anyMs = 0.0f;
+    float shadowMs = 0.0f;
 
     std::string ToString() const;
 };

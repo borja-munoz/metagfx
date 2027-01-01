@@ -27,6 +27,7 @@ add_executable(metagfx_gpu_tests
     ComputeTests.cpp
     GPUTest.h
     RayTracingTests.cpp
+    TextureArrayTests.cpp
     Test.h
     TestGeometry.h
     TestUtils.h

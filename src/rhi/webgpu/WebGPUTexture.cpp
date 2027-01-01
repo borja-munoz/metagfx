@@ -99,7 +99,7 @@ void WebGPUTexture::CreateTexture(const TextureDesc& desc) {
     textureDesc.dimension = dimension;
     textureDesc.size.width = m_Width;
     textureDesc.size.height = m_Height;
-    textureDesc.size.depthOrArrayLayers = (m_Type == TextureType::TextureCube) ? 6 : m_Depth;
+    textureDesc.size.depthOrArrayLayers = m_Type == TextureType::Texture3D ? m_Depth : m_ArrayLayers;
     textureDesc.format = format;
     textureDesc.mipLevelCount = m_MipLevels;
     textureDesc.sampleCount = 1;
@@ -123,6 +123,8 @@ void WebGPUTexture::CreateTextureView() {
         viewDimension = wgpu::TextureViewDimension::Cube;
     } else if (m_Type == TextureType::Texture3D) {
         viewDimension = wgpu::TextureViewDimension::e3D;
+    } else if (m_Type == TextureType::Texture2DArray) {
+        viewDimension = wgpu::TextureViewDimension::e2DArray;
     }
 
     // Create texture view descriptor
@@ -132,7 +134,7 @@ void WebGPUTexture::CreateTextureView() {
     viewDesc.baseMipLevel = 0;
     viewDesc.mipLevelCount = m_MipLevels;
     viewDesc.baseArrayLayer = 0;
-    viewDesc.arrayLayerCount = (m_Type == TextureType::TextureCube) ? 6 : 1;
+    viewDesc.arrayLayerCount = m_Type == TextureType::Texture3D ? 1 : m_ArrayLayers;
     viewDesc.aspect = wgpu::TextureAspect::All;
 
     // Create the texture view
@@ -182,7 +184,7 @@ void WebGPUTexture::UploadData(const void* data, uint64 size) {
     WGPUQueue queue = m_Context.queue.Get();
     const uint8* srcBase = static_cast<const uint8*>(data);
 
-    if (m_Type == TextureType::TextureCube) {
+    if (m_Type == TextureType::TextureCube || m_Type == TextureType::Texture2DArray) {
         // Same layout as the other backends, and as written by tools/ibl_precompute:
         //   Mip 0: face0, face1, ... face5
         //   Mip 1: face0, face1, ... face5
@@ -226,7 +228,7 @@ void WebGPUTexture::UploadData(const void* data, uint64 size) {
                 WGPUOrigin3D origin{};
                 origin.x = 0;
                 origin.y = 0;
-                origin.z = face;  // Cubemap face as array layer
+                origin.z = face;  // Cubemap face or array layer
 
                 WGPUTexelCopyTextureInfo destination{};
                 destination.texture = m_Texture.Get();

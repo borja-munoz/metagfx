@@ -1,6 +1,6 @@
 # Milestone 7.1: Materials for Ray Tracing – Implementation Plan
 
-**Status**: Approved. Phase 1 in progress
+**Status**: Phase 1 complete, except for the check with Vulkan validation on GitHub
 
 ## Goal
 
@@ -44,8 +44,17 @@ In the rasterizer, each draw binds the textures of one material. A ray can hit a
 Shadow rays have their own scene, without glass and lamps. On the compute path each scene takes 4 storage buffers and WebGPU guarantees 8 per shader, so a shader that traces camera and shadow rays would have none left.
 
 Shadow rays can skip those meshes in a shared scene instead:
-- **Hardware**: those meshes are marked as not opaque, and shadow rays use `gl_RayFlagsCullNoOpaqueEXT`. SPIRV-Cross translates it for Metal.
-- **Compute**: a flag in `BVHInstance`, which has an unused field.
+- **Hardware**: those meshes get a bottom level of their own, and the ray's mask leaves it out.
+- **Compute**: those meshes get a branch of their own below the root, and shadow rays start at the other one.
+
+The first attempt skipped the meshes one by one, with `gl_RayFlagsCullNoOpaqueEXT` and a flag per instance. Shadows in the bathroom were 50 to 60% slower on hardware and 16% on the compute path, because the rays still ran into those meshes.
+
+Bathroom, 960×540, 1 ray per light, Metal, mean time per frame over three runs:
+
+| Path | Two scenes (before) | One scene |
+|---|---|---|
+| Hardware | 19.8 ms | 20.5 ms |
+| Compute | 41.4 ms | 43.3 ms |
 
 This also saves memory when shadows and the view are used together.
 

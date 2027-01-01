@@ -196,6 +196,27 @@ TEST(SceneBVH_SetTransforms) {
 }
 
 // Large scale differences and coordinates far from the origin
+// The same as leaving out the meshes that do not block light
+TEST(SceneBVH_Shadowed) {
+    Random random;
+    const Geometry soup = TriangleSoup(random, 200, 0.3f), glass = TriangleSoup(random, 200, 0.3f), empty;
+    std::vector<glm::mat4> transforms;
+    for (int i = 0; i < 5; ++i) transforms.push_back(glm::translate(glm::mat4(1.0f), random.Vec3(-1.0f, 1.0f)));
+
+    SceneBVH scene, blockers;
+    scene.Build({ { glass.vertices, glass.indices, false }, { soup.vertices, soup.indices } }, transforms);
+    blockers.Build({ { empty.vertices, empty.indices }, { soup.vertices, soup.indices } }, transforms);
+
+    int shadowed = 0, occluded = 0;
+    for (int i = 0; i < 5000; ++i) {
+        const Ray ray = MakeRay(random.Vec3(-2.0f, 2.0f), random.Vec3(-1.0f, 1.0f));
+        CHECK(scene.Shadowed(ray) == blockers.Occluded(ray));
+        shadowed += scene.Shadowed(ray);
+        occluded += scene.Occluded(ray);
+    }
+    CHECK(shadowed > 100 && shadowed < occluded - 100);
+}
+
 TEST(SceneBVH_FarAndScaled) {
     Random random;
     const std::vector<Geometry> meshes{ Sphere(20, 30) };

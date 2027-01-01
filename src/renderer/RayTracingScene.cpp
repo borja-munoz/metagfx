@@ -12,6 +12,7 @@
 #include "metagfx/scene/SceneBVH.h"
 
 #include <cmath>
+#include <utility>
 
 namespace metagfx {
 
@@ -48,7 +49,10 @@ bool ComputeRayTracingScene::SetInstances(const SceneBVH& bvh) {
     if (bvh.IsEmpty() || bvh.GetMeshes().size() != m_RootNodes.size()) return false;
 
     std::vector<BVHInstance> instances = bvh.GetInstances();
-    for (BVHInstance& instance : instances) instance.padding[0] = m_RootNodes[instance.mesh];
+    for (BVHInstance& instance : instances) {
+        instance.rootNode = m_RootNodes[instance.mesh];
+        instance.shadowRoot = bvh.GetShadowRoot();
+    }
     return UploadStorageBuffers(*m_Device, {
         { bvh.GetNodes().data(), bvh.GetNodes().size() * sizeof(BVHNode), "BVH instance nodes", &m_InstanceNodes },
         { instances.data(), instances.size() * sizeof(BVHInstance), "BVH instances", &m_Instances },
@@ -106,30 +110,34 @@ std::unique_ptr<HardwareRayTracingScene> HardwareRayTracingScene::Create(Ref<Gra
     nothing.indexCount = 3;
 
     static_assert(offsetof(Vertex, position) == 0);
-    AccelerationStructureDesc desc;
-    desc.debugName = "Ray tracing model";
-    bool isEmpty = true;
-    for (const MeshBuffers& mesh : meshes) {
-        AccelerationStructureGeometry geometry = nothing;
-        if (mesh.indexCount >= 3) {
-            geometry.vertexBuffer = mesh.vertices;
-            geometry.vertexCount = mesh.vertexCount;
-            geometry.indexBuffer = mesh.indices;
-            geometry.indexCount = mesh.indexCount;
-            isEmpty = false;
-        }
-        desc.geometries.push_back(geometry);
-    }
-    if (isEmpty) return nullptr;
-
     std::unique_ptr<HardwareRayTracingScene> scene(new HardwareRayTracingScene(device));
-    scene->m_Model = device->CreateAccelerationStructure(desc);
-    if (!scene->m_Model) return nullptr;
-
     auto cmd = device->CreateCommandBuffer();
     cmd->Begin();
-    cmd->BuildAccelerationStructure(scene->m_Model);
+    bool isEmpty = true, failed = false;
+    for (const bool blocksLight : { true, false }) {
+        AccelerationStructureDesc desc;
+        desc.debugName = blocksLight ? "Ray tracing model" : "Ray tracing model, without shadows";
+        bool hasMeshes = false;
+        for (const MeshBuffers& mesh : meshes) {
+            AccelerationStructureGeometry geometry = nothing;
+            if (mesh.indexCount >= 3 && mesh.blocksLight == blocksLight) {
+                geometry.vertexBuffer = mesh.vertices;
+                geometry.vertexCount = mesh.vertexCount;
+                geometry.indexBuffer = mesh.indices;
+                geometry.indexCount = mesh.indexCount;
+                hasMeshes = true;
+            }
+            desc.geometries.push_back(geometry);
+        }
+        if (!hasMeshes) continue;
+        isEmpty = false;
+        Ref<AccelerationStructure>& model = blocksLight ? scene->m_LightBlockers : scene->m_Others;
+        model = device->CreateAccelerationStructure(desc);
+        if (model) cmd->BuildAccelerationStructure(model);
+        failed |= !model;
+    }
     cmd->End();
+    if (isEmpty || failed) return nullptr;
     device->SubmitAndWait(cmd);
     if (!scene->SetTransforms(transforms)) return nullptr;
     return scene;
@@ -141,9 +149,14 @@ bool HardwareRayTracingScene::SetTransforms(const std::vector<glm::mat4>& transf
         if (!CanBeInverted(transforms[i])) continue;
         AccelerationStructureInstance instance;
         instance.transform = transforms[i];
-        instance.bottomLevel = m_Model;
         instance.customIndex = i;
-        instances.push_back(instance);
+        // Shadow rays in trace_hardware.glsl only look for the first bit
+        for (const auto& [model, mask] : { std::pair(m_LightBlockers, uint8(1)), std::pair(m_Others, uint8(2)) }) {
+            if (!model) continue;
+            instance.bottomLevel = model;
+            instance.mask = mask;
+            instances.push_back(instance);
+        }
     }
     if (instances.empty()) return false;
 
@@ -168,7 +181,7 @@ std::vector<DescriptorBindingDesc> HardwareRayTracingScene::GetBindings(ShaderSt
 }
 
 uint64 HardwareRayTracingScene::GetMemory() const {
-    return m_Model->GetSize() + m_Instances->GetSize();
+    return (m_LightBlockers ? m_LightBlockers->GetSize() : 0) + (m_Others ? m_Others->GetSize() : 0) + m_Instances->GetSize();
 }
 
 } // namespace metagfx

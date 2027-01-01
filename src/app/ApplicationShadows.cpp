@@ -180,7 +180,7 @@ const Ref<rhi::Pipeline>& Application::GetModelPipeline() const {
 void Application::UpdateShadowMethod() {
     const RayTracingScene* scene = nullptr;
     if (m_TraceShadows && m_EnableShadows && m_Model && m_Model->IsValid()) {
-        scene = EnsureShadowScene();
+        scene = EnsureRayTracingScene();
         if (!scene) {
             m_TraceShadows = false;  // Trying again every frame would be slow
             m_TraceShadowsStatus = "The GPU cannot trace this model";

@@ -24,7 +24,7 @@ struct BVHInstance {
     uint mesh;
     uint instance;
     uint rootNode;
-    uint padding;
+    uint shadowRoot;  // Node where shadow rays start. The same in all instances.
 };
 
 layout(std430, binding = TRACE_BINDING + 0) readonly buffer MeshNodes { BVHNode meshNodes[]; };
@@ -63,7 +63,8 @@ float traceEdge(vec2 a, vec2 b) {
     return ordered ? area : -area;
 }
 
-bool traceBVH(Ray ray, bool anyHit, out Hit hit) {
+// Only looks at the instances below rootNode
+bool traceBVH(Ray ray, uint rootNode, bool anyHit, out Hit hit) {
     hit = Hit(ray.tMax, 0u, 0u, 0u, vec2(0.0), false);
     // They would hit every box, and going through a whole model for one pixel can hang the GPU
     if (!traceIsFinite(ray.origin) || !traceIsFinite(ray.direction)) return false;
@@ -85,7 +86,7 @@ bool traceBVH(Ray ray, bool anyHit, out Hit hit) {
     int meshStackStart = 0;  // Stack size on entering the mesh
     uint currentInstance = 0u;
 
-    BVHNode node = instanceNodes[0];
+    BVHNode node = instanceNodes[rootNode];
     float tEnter;
     if (!traceBox(node, origin, inverseDirection, ray.tMin, hit.t, tEnter)) return false;
 
@@ -170,11 +171,19 @@ bool traceBVH(Ray ray, bool anyHit, out Hit hit) {
 
 // hit is only valid if this returns true
 bool traceClosest(Ray ray, out Hit hit) {
-    return traceBVH(ray, false, hit);
+    return traceBVH(ray, 0u, false, hit);
 }
 
 // Whether anything is hit. Faster than traceClosest(), since it stops at the first hit.
 bool traceAny(Ray ray) {
     Hit unused;
-    return traceBVH(ray, true, unused);
+    return traceBVH(ray, 0u, true, unused);
+}
+
+// The same, without the meshes that do not block light
+bool traceShadow(Ray ray) {
+    const uint rootNode = instances[0].shadowRoot;
+    if (rootNode == 0xFFFFFFFFu) return false;
+    Hit unused;
+    return traceBVH(ray, rootNode, true, unused);
 }

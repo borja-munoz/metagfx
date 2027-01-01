@@ -62,7 +62,7 @@ private:
     std::vector<uint32> m_RootNodes;  // Of each mesh
 };
 
-// Hardware ray tracing. The bottom level holds the whole model, with one geometry per mesh.
+// Hardware ray tracing. The bottom level holds the whole model: the meshes that block light, and the others.
 class HardwareRayTracingScene : public RayTracingScene {
 public:
     // Vertices as in Mesh, and 32-bit indices. Both buffers need BufferUsage::AccelerationStructureInput.
@@ -71,6 +71,7 @@ public:
         uint32 vertexCount = 0;
         Ref<rhi::Buffer> indices;
         uint32 indexCount = 0;  // 0 leaves the mesh out
+        bool blocksLight = true;  // traceShadow() passes through the others
     };
 
     // Each transform places a copy of the whole model. Null if there is nothing to trace, or if the
@@ -91,7 +92,9 @@ private:
     explicit HardwareRayTracingScene(Ref<rhi::GraphicsDevice> device) : m_Device(std::move(device)) {}
 
     Ref<rhi::GraphicsDevice> m_Device;
-    Ref<rhi::AccelerationStructure> m_Model;
+    // Each with one geometry per mesh, so that the geometry index is the mesh. Null if it would be empty.
+    Ref<rhi::AccelerationStructure> m_LightBlockers;
+    Ref<rhi::AccelerationStructure> m_Others;
     Ref<rhi::AccelerationStructure> m_Instances;
 };
 

@@ -39,7 +39,8 @@ shadowRay.tMax = 100.0;  // Must be finite
 
 Hit hit;
 if (traceClosest(shadowRay, hit)) { /* hit.t, mesh, triangle, instance, barycentrics, frontFace */ }
-bool shadowed = traceAny(shadowRay);  // Stops at the first hit
+bool blocked = traceAny(shadowRay);  // Stops at the first hit
+bool shadowed = traceShadow(shadowRay);  // The same, but passes through glass and area lights
 ```
 
 - Bindings 0 to 3 belong to the scene. The shader's own start at 4. Define `TRACE_BINDING` before the include to start somewhere else, as `light_shadow.glsl` does.
@@ -91,6 +92,8 @@ Traversal is one loop with one stack for both levels. The stack has 64 entries, 
 
 The bottom level holds the whole model, with one geometry per mesh, and the top level holds the copies. A hit then gives the mesh and the copy directly. Meshes that are not drawn keep their place with a triangle that no ray can hit.
 
+Meshes that do not block light get a bottom level of their own, and each copy places both. Their instances have different masks, so shadow rays skip the second one entirely.
+
 SPIRV-Cross translates `GL_EXT_ray_query` to Metal. Do not name a variable `ray` in a function that uses ray queries: it clashes with the Metal type of that name.
 
 The [RHI document](rhi.md#ray-tracing) describes acceleration structures.
@@ -111,7 +114,7 @@ The [RHI document](rhi.md#ray-tracing) describes acceleration structures.
 
 ### What casts shadows
 
-Glass does not: PBRT `dielectric` materials, and imported ones that let light through or have an opacity below 1 (in glTF, only if the material asks for blending). `Material::BlocksLight()` decides. Neither do the meshes of PBRT area lights, since the light is inside them. If a model has any of these meshes, the shadow rays get a scene of their own without them. Its memory is shown under **Ray Queries**. A model with nothing but such meshes still casts shadows, because a scene cannot be empty.
+Glass does not: PBRT `dielectric` materials, and imported ones that let light through or have an opacity below 1 (in glTF, only if the material asks for blending). `Material::BlocksLight()` decides. Neither do the meshes of PBRT area lights, since the light is inside them. These meshes are in the same scene as the others, but in a separate branch: an instance mask leaves them out on hardware, and on the compute path shadow rays start at the node above the others. Skipping them one by one during traversal made hardware shadows 50 to 60% slower in the bathroom, where the rays kept running into their boxes.
 
 ### Soft edges
 
