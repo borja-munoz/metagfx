@@ -701,7 +701,7 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
                    roughness == 0.0f;
         metallic  = 1.0f;
 
-    } else if (typeStr == "dielectric") {
+    } else if (typeStr == "dielectric" || typeStr == "thindielectric") {
         albedo    = glm::vec3(1.0f);
         roughness = RoughnessFromParams(params);
         metallic  = 0.0f;
@@ -733,6 +733,7 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
             Material mat(albedo, roughness, metallic);
             mat.SetSpecular(glm::mix(m1.GetSpecular(), m2.GetSpecular(), amount));
             mat.SetTransmissive(m1.IsTransmissive() && m2.IsTransmissive());
+            mat.SetGlass(m1.GetIndexOfRefraction(), m1.IsThin());
             // Prefer the textured material's albedo map
             if (m1.HasAlbedoMap())      mat.SetAlbedoMap(m1.GetMap(MaterialTextureFlags::HasAlbedoMap));
             else if (m2.HasAlbedoMap()) mat.SetAlbedoMap(m2.GetMap(MaterialTextureFlags::HasAlbedoMap));
@@ -762,7 +763,9 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
     Material mat(albedo, roughness, metallic);
     mat.SetSpecular(specular);
     mat.SetMirror(isMirror);
-    mat.SetTransmissive(typeStr == "dielectric");
+    mat.SetTransmissive(typeStr == "dielectric" || typeStr == "thindielectric");
+    // Glasses that are given by name are close to 1.5
+    mat.SetGlass(std::max(GetFloat(params, "eta", 1.5f), 1.0f), typeStr == "thindielectric");
 
     // ── Texture map application ───────────────────────────────────────────────
     // Albedo: reflectance may be a texture reference (stored as string in params)

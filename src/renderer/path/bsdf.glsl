@@ -11,13 +11,20 @@
 // Average reflection of the coating, for light from all directions
 const float COATING_AVERAGE = 0.0918f;
 
-// Exact for unpolarized light, for an index of refraction of 1.5. 0.04 from the front.
-float coatingFresnel(float cosine) {
+// Reflected part of unpolarized light. eta is the index of refraction behind the surface, divided by the one in front.
+float glassFresnel(float cosine, float eta) {
     const float c = clamp(cosine, 0.0f, 1.0f);
-    const float inside = sqrt(1.0f - (1.0f - c * c) / 2.25f);
-    const float parallel = (1.5f * c - inside) / (1.5f * c + inside);
-    const float perpendicular = (c - 1.5f * inside) / (c + 1.5f * inside);
+    const float squared = 1.0f - (1.0f - c * c) / (eta * eta);
+    if (squared <= 0.0f) return 1.0f;  // Total reflection
+    const float behind = sqrt(squared);
+    const float parallel = (eta * c - behind) / (eta * c + behind);
+    const float perpendicular = (c - eta * behind) / (c + eta * behind);
     return 0.5f * (parallel * parallel + perpendicular * perpendicular);
+}
+
+// For an index of refraction of 1.5: 0.04 from the front
+float coatingFresnel(float cosine) {
+    return glassFresnel(cosine, 1.5f);
 }
 
 vec3 metalFresnel(vec3 color, float cosine) {
@@ -116,4 +123,60 @@ bool sampleSurface(Surface surface, vec3 toViewer, INOUT(uint) state, OUT(vec3) 
     const vec3 reflected = evaluateSurface(surface, toViewer, toLight, density);
     weight = density > 0.0f ? reflected / density : vec3(0.0f);
     return weight.x > 0.0f || weight.y > 0.0f || weight.z > 0.0f;
+}
+
+// ============================================================================
+// Glass and mirrors. Their light comes from one direction, or nearly, so only sampling finds it.
+// Needs in Surface:
+//   bool mirror     Perfectly smooth metal
+//   bool glass      And then:
+//   float eta       Index of refraction of the glass
+//   bool thin       A whole sheet, which does not bend light
+//   bool outside    The ray comes from outside of the glass
+// ============================================================================
+
+// Smoother glass is perfectly smooth
+const float SMOOTHEST = 0.04f;
+
+vec3 sampleMirror(Surface surface, vec3 toViewer, OUT(vec3) weight) {
+    const float cosine = dot(surface.normal, toViewer);
+    weight = metalFresnel(surface.albedo, cosine);
+    return normalize(2.0f * cosine * surface.normal - toViewer);
+}
+
+// Part of the light that a sheet reflects, with all the reflections inside
+float sheetReflection(float fresnel) {
+    return 2.0f * fresnel / (1.0f + fresnel);
+}
+
+// Reflected part, if glass did not bend light. Leaving a flat piece reflects as much as entering it.
+float straightReflection(Surface surface, vec3 toViewer) {
+    const float fresnel = glassFresnel(abs(dot(surface.normal, toViewer)), surface.eta);
+    return surface.thin ? sheetReflection(fresnel) : fresnel;
+}
+
+// Reflected or refracted, at random. scale is how much radiance changes by being spread over another angle behind
+// the surface, and is not in the weight.
+vec3 sampleGlass(Surface surface, vec3 toViewer, INOUT(uint) state, OUT(vec3) weight, OUT(float) scale) {
+    scale = 1.0f;
+    weight = vec3(1.0f);
+    const bool rough = surface.roughness > SMOOTHEST && !surface.thin;
+    const float alpha = surface.roughness * surface.roughness;
+    const vec3 halfway = rough ? sampleMicrofacet(alpha, surface.normal, toViewer, state) : surface.normal;
+    const float cosine = max(dot(halfway, toViewer), 0.0f);
+    const float eta = surface.outside || surface.thin ? surface.eta : 1.0f / surface.eta;
+    float fresnel = glassFresnel(cosine, eta);
+    if (surface.thin) fresnel = sheetReflection(fresnel);
+
+    vec3 direction = normalize(2.0f * cosine * halfway - toViewer);
+    if (randomFloat(state) >= fresnel) {
+        weight = surface.albedo;
+        if (surface.thin) return -toViewer;
+        const float behind = sqrt(max(1.0f - (1.0f - cosine * cosine) / (eta * eta), 0.0f));
+        direction = normalize((cosine / eta - behind) * halfway - toViewer / eta);
+        scale = 1.0f / (eta * eta);
+    }
+    // What other microfacets block on the way out
+    if (rough) weight = weight * microfacetShadowing(alpha, max(abs(dot(surface.normal, direction)), 1e-6f));
+    return direction;
 }

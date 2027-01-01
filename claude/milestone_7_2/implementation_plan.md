@@ -1,6 +1,6 @@
 # Milestone 7.2: CPU Path Tracer – Implementation Plan
 
-**Status**: Phases 1 to 4 complete. Phase 5 in progress
+**Status**: Phases 1 to 5 complete. Phase 6 in progress
 
 ## Goal
 
@@ -154,6 +154,12 @@ PBRT scenes without lights kept those of the scene before. They now get the defa
 - **Light through glass**: a ray towards a light cannot bend, so a lamp inside a glass globe is only found by chance, which is very noisy. This is the bathroom's case, and why its file asks for photon mapping. By default, such rays pass straight through glass and lose what it reflects, close to what shadows do today. `--exact-glass` turns this off, for comparisons
 
 **Exit criteria**: the user has checked the bathroom.
+
+**Result**: `dielectric`, `thindielectric` and glTF's transmission work, and perfect mirrors are exact. Glass bends light on the way to the camera, also in mirrors. After other surfaces it only dims the light, unless `--exact-glass` is given. In the bathroom, both give the same average brightness (0.6604 and 0.6605), and the default has far fewer bright dots.
+
+- glTF glass without a volume, and materials that only blend, are thin sheets that do not bend light
+- Rough glass is only lit by what paths find by chance, so directional, point and spot lights leave no highlight on it
+- The file asks for `iso 600`, which makes PBRT's image 6 times brighter. The application ignores it. That factor makes the window, the tub and much of the walls too bright
 
 ## Phase 6 – Documentation
 

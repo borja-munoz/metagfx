@@ -26,6 +26,11 @@ struct Materials {
         float roughness;
         float metallic;
         float specular;
+        bool mirror = false;
+        bool glass = false;
+        float eta = 1.5f;
+        bool thin = false;
+        bool outside = true;
     };
 
 #include "../src/renderer/path/sampling.glsl"
@@ -126,4 +131,42 @@ TEST(PathBSDF_Reciprocity) {
             CHECK(glm::all(glm::lessThanEqual(glm::abs(there - back), 1e-3f * glm::max(there, back) + 1e-6f)));
         }
     });
+}
+
+// Rough glass neither makes light nor loses much, and bends it as Snell's law says
+TEST(PathBSDF_Glass) {
+    shader::Materials m;
+    for (const float roughness : { 0.04f, 0.3f, 0.6f }) {
+        for (const bool outside : { true, false }) {
+            for (const float cosine : { 1.0f, 0.8f, 0.3f }) {
+                Surface surface{ NORMAL, NORMAL, glm::vec3(1.0f), roughness, 0.0f, 1.0f };
+                surface.glass = true;
+                surface.outside = outside;
+                const float sine = std::sqrt(1.0f - cosine * cosine);
+                const glm::vec3 side = m.fromNormalSpace(glm::vec3(1.0f, 0.0f, 0.0f), NORMAL);
+                const glm::vec3 toViewer = glm::normalize(cosine * NORMAL + sine * side);
+                constexpr int SAMPLES = 20000;
+                glm::uint state = 3;
+                double sum = 0.0, reflected = 0.0;
+                for (int i = 0; i < SAMPLES; ++i) {
+                    glm::vec3 weight;
+                    float scale;
+                    const glm::vec3 direction = m.sampleGlass(surface, toViewer, state, weight, scale);
+                    CHECK(std::abs(glm::length(direction) - 1.0f) < 1e-4f);
+                    sum += weight.x / double(SAMPLES);
+                    if (scale == 1.0f) reflected += 1.0 / SAMPLES;
+                    else if (roughness == 0.04f) {
+                        const float expected = -sine * (outside ? 1.0f / 1.5f : 1.5f);
+                        CHECK(std::abs(glm::dot(direction, side) - expected) < 1e-3f);
+                        CHECK(std::abs(scale - (outside ? 1.0f / 2.25f : 2.25f)) < 1e-4f);
+                    }
+                }
+                CHECK(sum < 1.0001);
+                CHECK(sum > (roughness == 0.04f ? 0.9999 : 0.75));  // Rough surfaces lose light between their microfacets
+                if (roughness == 0.04f) CHECK(std::abs(reflected - m.glassFresnel(cosine, outside ? 1.5f : 1.0f / 1.5f)) < 0.01);
+            }
+        }
+    }
+    CHECK(std::abs(m.glassFresnel(1.0f, 1.5f) - 0.04f) < 1e-5f);
+    CHECK(m.glassFresnel(0.3f, 1.0f / 1.5f) == 1.0f);
 }

@@ -63,7 +63,8 @@ const char* USAGE =
     "                                  roughness or metallic\n"
     "  --ray-tracing compute|hardware  Instead of hardware where the device has it\n"
     "  --screenshot <file.png>         Saves an image without the UI and exits\n"
-    "  --path-trace <samples>          Path-traced screenshot, on the CPU. Name it .pfm to save HDR colors\n";
+    "  --path-trace <samples>          Path-traced screenshot, on the CPU. Name it .pfm to save HDR colors\n"
+    "  --exact-glass                   Path tracer: glass also bends the light of lamps. Much noisier\n";
 
 // Returns false if there is something wrong with them
 bool ParseArguments(int argc, char* argv[], metagfx::ApplicationConfig& config) {
@@ -72,7 +73,11 @@ bool ParseArguments(int argc, char* argv[], metagfx::ApplicationConfig& config) 
 
     for (int i = 1; i < argc; ++i) {
         const std::string option = argv[i];
-        if (i + 1 == argc) return false;  // All of them need a value
+        if (option == "--exact-glass") {
+            config.exactGlass = true;
+            continue;
+        }
+        if (i + 1 == argc) return false;  // All others need a value
         const std::string value = argv[++i];
 
         if (option == "--backend") {

@@ -58,6 +58,7 @@ struct ApplicationConfig {
     rhi::RayTracingSupport rayTracing = rhi::RayTracingSupport::None;  // Path to use, None = the best one of the device
     std::optional<RayTracingViewMode> view;  // Ray-traced view to show instead of the usual image
     std::string screenshot;  // PNG to save before exiting, empty for the usual interactive mode
+    bool exactGlass = false;  // See PathTracerSettings
     uint32 pathTracedSamples = 0;  // Per pixel, for a path-traced screenshot. 0 = the usual image. Can also be a PFM.
 };
 

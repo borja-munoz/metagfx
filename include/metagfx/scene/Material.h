@@ -99,6 +99,12 @@ public:
     void SetTransmissive(bool transmissive) { m_IsTransmissive = transmissive; }
     bool IsTransmissive() const { return m_IsTransmissive; }
 
+    // Glass: the index of refraction, and whether the surface is a whole sheet, which does not bend light,
+    // instead of the border of a solid. Only for the path tracer.
+    void SetGlass(float indexOfRefraction, bool thin) { m_IndexOfRefraction = indexOfRefraction; m_IsThin = thin; }
+    float GetIndexOfRefraction() const { return m_IndexOfRefraction; }
+    bool IsThin() const { return m_IsThin; }
+
     // The mesh of a light in the scene. Not for surfaces that only glow.
     void SetAreaLight(bool areaLight, bool twoSided = true) { m_IsAreaLight = areaLight; m_GlowsOnBothSides = twoSided; }
     bool IsAreaLight() const { return m_IsAreaLight; }
@@ -116,6 +122,8 @@ private:
     uint32 m_TextureFlags = 0;
     bool m_IsMirror = false;
     bool m_IsTransmissive = false;
+    float m_IndexOfRefraction = 1.5f;
+    bool m_IsThin = false;
     bool m_IsAreaLight = false;
     bool m_GlowsOnBothSides = true;
 };

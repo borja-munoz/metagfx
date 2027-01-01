@@ -38,13 +38,20 @@ struct Object {
     Material material;
 };
 
+Material Glass(float roughness = 0.0f, bool thin = false) {
+    Material material(glm::vec3(1.0f), roughness, 0.0f);
+    material.SetTransmissive(true);
+    material.SetGlass(1.5f, thin);
+    return material;
+}
+
 std::vector<glm::vec3> Render(const std::vector<Object>& objects, const Camera& camera, PathTracerSettings settings,
                               const std::vector<glm::mat4>& transforms = { glm::mat4(1.0f) },
                               const PathTracerLighting& lighting = {}) {
     std::vector<SceneBVH::MeshView> meshes;
     std::vector<const Material*> materials;
     for (const Object& object : objects) {
-        meshes.push_back({ object.geometry.vertices, object.geometry.indices });
+        meshes.push_back({ object.geometry.vertices, object.geometry.indices, object.material.BlocksLight() });
         materials.push_back(&object.material);
     }
     SceneBVH bvh;
@@ -273,4 +280,86 @@ TEST(PathTracer_SmallLights) {
     bulb.SetSize(0.0f);
     cover.vertices[0].position.x = cover.vertices[3].position.x = -1.0f;
     CHECK(render({ &bulb }, { floor, { cover, Matte(glm::vec3(0.0f)) } }) == glm::vec3(0.0f));
+}
+
+// Clear glass and mirrors vanish under an even sky, since all light comes from somewhere in it
+TEST(PathTracer_GlassUnderEvenSky) {
+    const glm::vec3 color(1.0f, 2.0f, 3.0f);
+    const PathTracerLighting lighting{ .sky = CreateRef<SkyLight>(8, std::vector<glm::vec3>(64, color), glm::mat3(1.0f)) };
+    PathTracerSettings settings{ .width = 32, .height = 32, .samples = 256, .exactGlass = true };
+    const Camera camera = LookingAlong(glm::vec3(0.0f, 0.5f, 2.0f), glm::vec3(0.0f));
+    Geometry ball = Sphere(24, 48), inner = ball;
+    for (Vertex& vertex : inner.vertices) {
+        vertex.position *= 0.8f;
+        vertex.normal = -vertex.normal;  // Towards the air inside
+    }
+    Material mirror(glm::vec3(1.0f), 0.0f, 1.0f);
+    mirror.SetMirror(true);
+    const Object white{ Square(0.4f, 0.0f, 1.0f), Matte(glm::vec3(1.0f)) };
+    const auto render = [&](const std::vector<Object>& objects) {
+        return Average(Render(objects, camera, settings, { glm::mat4(1.0f) }, lighting));
+    };
+    CHECK(Near(render({ { ball, Glass() } }), color, 0.01f));
+    CHECK(Near(render({ { ball, Glass(0.0f, true) } }), color, 0.01f));
+    CHECK(Near(render({ { ball, mirror } }), color, 0.01f));
+    CHECK(Near(render({ { ball, Glass() }, { inner, Glass() }, white }), color, 0.03f));  // A hollow ball with something in it
+    settings.exactGlass = false;
+    CHECK(Near(render({ { ball, Glass() } }), color, 0.01f));  // Seen from the camera, this is the same
+}
+
+// Light that goes through a pane, as known from Fresnel's equations: each side reflects 4% at the front
+TEST(PathTracer_Pane) {
+    const glm::vec3 albedo(0.6f), radiance(5.0f, 2.0f, 1.0f);
+    const PathTracerSettings settings{ .width = 32, .height = 32, .samples = 64 };
+    const Object front{ Square(5.0f, 1.0f, 1.0f), Glass() }, back{ Square(5.0f, 0.9f, -1.0f), Glass() };
+    const Object sheet{ Square(5.0f, 0.95f, 1.0f), Glass(0.0f, true) };
+    Camera above(0.5f, 1.0f, 0.001f, 1000.0f);
+    above.SetPosition(glm::vec3(0.0f, 0.001f, 3.0f));
+    above.LookAt(glm::vec3(0.0f));
+
+    // Something that glows, seen through it. Light also bounces inside the glass.
+    PathTracerSettings exact = settings;
+    exact.exactGlass = true;
+    exact.samples = 1024;
+    const Object glow{ Square(5.0f, 0.0f, 1.0f), Matte(glm::vec3(0.0f), radiance) };
+    const float through = 1.0f - 2.0f * 0.04f / 1.04f;
+    CHECK(Near(Average(Render({ front, back, glow }, above, exact)), radiance * through, 0.01f));
+    CHECK(Near(Average(Render({ sheet, glow }, above, exact)), radiance * through, 0.01f));
+
+    // From air into glass, light gets closer together
+    CHECK(Near(Average(Render({ front, glow }, above, exact)), radiance * 0.96f / 2.25f, 0.01f));
+
+    // A lamp behind it, for a floor in front of the camera. Without bending, what comes through is 0.96 * 0.96.
+    Camera below(0.5f, 1.0f, 0.001f, 1000.0f);
+    below.SetPosition(glm::vec3(1.0f, 0.0f, 0.5f));
+    below.LookAt(glm::vec3(0.0f));
+    const Object floor{ Square(5.0f, 0.0f, 1.0f), Matte(albedo) };
+    PointLight bulb(glm::vec3(0.0f, 0.0f, 2.0f), 4.0f, glm::vec3(1.0f), 5.0f);
+    const PathTracerLighting lighting{ { bulb.ToGPUData() }, { bulb.ToGPUShape() }, nullptr };
+    PathTracerSettings direct = settings;
+    direct.maxBounces = 1;
+    const glm::vec3 open = Average(Render({ floor }, below, direct, { glm::mat4(1.0f) }, lighting));
+    CHECK(Near(Average(Render({ floor, front, back }, below, direct, { glm::mat4(1.0f) }, lighting)), open * 0.96f * 0.96f, 0.01f));
+    CHECK(Near(Average(Render({ floor, sheet }, below, direct, { glm::mat4(1.0f) }, lighting)), open * through, 0.01f));
+    direct.exactGlass = true;
+    CHECK(Average(Render({ floor, front, back }, below, direct, { glm::mat4(1.0f) }, lighting)) == glm::vec3(0.0f));
+}
+
+// Both ways to find a lamp behind glass agree, and come close to the exact result for a thin pane
+TEST(PathTracer_LampBehindGlass) {
+    const Camera camera = LookingAlong(glm::vec3(2.0f, 0.5f, 0.8f), glm::vec3(0.0f));
+    std::vector<Object> objects = { { Square(3.0f, 0.0f, 1.0f), Material(glm::vec3(0.7f, 0.5f, 0.3f), 0.5f, 0.0f) },
+                                    { Square(0.5f, 1.5f, -1.0f), Matte(glm::vec3(0.0f), glm::vec3(4.0f, 3.0f, 2.0f)) },
+                                    { Square(3.0f, 1.02f, 1.0f), Glass() }, { Square(3.0f, 1.0f, -1.0f), Glass() } };
+    PathTracerSettings settings{ .width = 32, .height = 32, .samples = 512 };
+    const glm::vec3 expected = Average(Render(objects, camera, settings));
+    CHECK(expected.x > 0.02f);
+    settings.strategy = PathTracerSettings::Strategy::OnlyLights;
+    CHECK(Near(Average(Render(objects, camera, settings)), expected, 0.01f));
+    settings.samples = 2048;
+    settings.strategy = PathTracerSettings::Strategy::OnlySurfaces;
+    CHECK(Near(Average(Render(objects, camera, settings)), expected, 0.02f));
+    settings.strategy = PathTracerSettings::Strategy::Both;
+    settings.exactGlass = true;
+    CHECK(Near(Average(Render(objects, camera, settings)), expected, 0.05f));
 }

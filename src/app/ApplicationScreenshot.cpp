@@ -139,6 +139,7 @@ void Application::SavePathTracedImage() {
     settings.width = m_Config.width;
     settings.height = m_Config.height;
     settings.samples = m_Config.pathTracedSamples;
+    settings.exactGlass = m_Config.exactGlass;
     Camera camera = *m_Camera;
     camera.SetAspectRatio(static_cast<float>(settings.width) / static_cast<float>(settings.height));
 

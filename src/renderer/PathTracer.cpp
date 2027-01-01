@@ -45,6 +45,11 @@ struct Kernel {
         float specular;
         vec3 emission;
         float lightDensity;
+        bool mirror;
+        bool glass;
+        float eta;
+        bool thin;
+        bool outside;
     };
 
 #include "path/sampling.glsl"
@@ -68,6 +73,7 @@ struct Kernel {
 
     static metagfx::Ray ToSceneRay(const Ray& ray) { return { ray.origin, ray.direction, ray.tMin, ray.tMax }; }
     bool traceClosest(const Ray& ray, Hit& hit) const { return bvh.Intersect(ToSceneRay(ray), hit); }
+    bool traceShadow(const Ray& ray) const { return bvh.Shadowed(ToSceneRay(ray)); }
     bool traceAny(const Ray& ray) const { return bvh.Occluded(ToSceneRay(ray)); }
 
     uint lightTriangleCount() const { return static_cast<uint>(lights.size()); }
@@ -106,6 +112,11 @@ struct Kernel {
         surface.specular = found.specular;
         surface.emission = found.front || material.GlowsOnBothSides() ? found.emission : vec3(0.0f);
         surface.lightDensity = lightDensities[hit.mesh];
+        surface.mirror = material.IsMirror();
+        surface.glass = material.IsTransmissive();
+        surface.eta = material.GetIndexOfRefraction();
+        surface.thin = material.IsThin();
+        surface.outside = found.front;
         return surface;
     }
 };
@@ -218,6 +229,9 @@ std::vector<glm::vec3> PathTracer::Render(const Camera& camera, const PathTracer
                                           const std::function<void(float)>& progress) const {
     const uint32 width = settings.width, height = settings.height;
     std::vector<glm::vec3> image(static_cast<size_t>(width) * height, glm::vec3(0.0f));
+    // Only worth the time if there is something to go through
+    const bool straightGlass = !settings.exactGlass && std::any_of(m_Scene->materials.begin(), m_Scene->materials.end(),
+                                                                   [](const Material* material) { return material->IsTransmissive(); });
     const uint32 columns = (width + TILE_SIZE - 1) / TILE_SIZE, rows = (height + TILE_SIZE - 1) / TILE_SIZE;
     const uint32 tiles = columns * rows;
 
@@ -237,7 +251,7 @@ std::vector<glm::vec3> PathTracer::Render(const Camera& camera, const PathTracer
                         const Ray ray = camera.GetRay({ (static_cast<float>(x) + offsetX) / static_cast<float>(width),
                                                         (static_cast<float>(y) + offsetY) / static_cast<float>(height) });
                         const glm::vec3 color = kernel.tracePath({ ray.origin, 0.0f, ray.direction, kernel.PATH_FAR },
-                                                                 settings.maxBounces, static_cast<uint32>(settings.strategy), state);
+                                                                 settings.maxBounces, static_cast<uint32>(settings.strategy), straightGlass, state);
                         if (std::isfinite(color.x + color.y + color.z)) sum += color;
                         else ++invalid;
                     }

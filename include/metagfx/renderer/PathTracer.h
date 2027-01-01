@@ -23,6 +23,7 @@ struct PathTracerSettings {
     uint32 width = 0, height = 0;
     uint32 samples = 64;  // Per pixel
     uint32 maxBounces = 64;  // 0 = only what glows, 1 = direct light
+    bool exactGlass = false;  // Otherwise light does not bend on its way from a light to other surfaces. Much noisier.
     // How light is found. All give the same average, so tests can compare them.
     enum class Strategy { Both, OnlyLights, OnlySurfaces } strategy = Strategy::Both;
     uint32 threads = 0;  // 0 = all cores. The image is the same with any number.
@@ -37,6 +38,7 @@ struct PathTracerLighting {
 
 class PathTracer {
 public:
+    // blocksLight must be false for the meshes of glass.
     // The meshes and transforms have to be those that the BVH was made from, and all have to outlive the path
     // tracer. materials has one per mesh, and null stands for the default material.
     PathTracer(const SceneBVH& bvh, const std::vector<SceneBVH::MeshView>& meshes,
