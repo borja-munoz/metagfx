@@ -53,6 +53,7 @@ struct ApplicationConfig {
     std::string scene;  // Shown first, empty for the default one
     enum class Shadows { Maps, Traced, Both } shadows = Shadows::Maps;
     int shadowRays = 4;  // Per light with a size, 0 = hard shadows
+    rhi::RayTracingSupport rayTracing = rhi::RayTracingSupport::None;  // Path to use, None = the best one of the device
     std::string screenshot;  // PNG to save before exiting, empty for the usual interactive mode
 };
 
@@ -63,7 +64,7 @@ public:
 
     void Run();
 
-    // 0 unless a screenshot was asked for and could not be saved, or caused validation errors
+    // 0 unless the device cannot do what was asked for, or a screenshot could not be saved or caused validation errors
     int GetExitCode() const { return m_ExitCode; }
     void Shutdown();
 

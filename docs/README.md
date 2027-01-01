@@ -189,12 +189,19 @@ Ray queries on the CPU (Milestone 6.1):
 #### [GPU Ray Tracing](ray_tracing.md)
 **Topics**: Compute shaders, hardware ray tracing, ray-traced shadows, debug view
 
-Ray tracing in shaders on every backend (Milestones 6.2 and 6.3):
+Ray tracing in shaders on every backend (Milestones 6.2 to 6.4):
 - One shader interface with two paths: compute shaders (all backends) and hardware (Metal)
 - Uploading the BVH and building acceleration structures
 - Ray-traced shadows with soft edges, and their comparison with shadow maps
 - Live debug view: normals, distance, meshes and instances
 - Accuracy compared with the CPU, performance, tests and limitations
+
+---
+
+#### [Ray Tracing Hardware](ray_tracing_hardware.md)
+**Topics**: NVIDIA, AMD, Intel and Apple GPUs, API features, plans
+
+What ray tracing hardware and the graphics APIs offer, and which of it MetaGFX uses, plans or leaves out.
 
 ---
 
@@ -368,7 +375,7 @@ cd bin
 ```
 
 ### Project Status
-**Current Milestone**: 6.3 (Ray-Traced Shadows) ✅ Complete
+**Current Milestone**: 6.4 (Vulkan Ray Queries) ✅ Complete
 **Implemented Features**:
 - ✅ **Vulkan backend** (Windows, Linux, macOS)
 - ✅ **Metal backend** (macOS, iOS-ready)
@@ -392,7 +399,7 @@ cd bin
 - ✅ **Planar mirrors** — flat mirrors in PBRT scenes and an optional floor mirror
 - ✅ **Loop subdivision** — PBRT `loopsubdiv` shape
 - ✅ **CPU ray queries** — two-level BVH with instances, click-to-pick
-- ✅ **GPU ray tracing** — compute shaders on every backend, hardware on Metal, live debug view
+- ✅ **GPU ray tracing** — compute shaders on every backend, hardware on Metal and Vulkan, live debug view
 - ✅ **Ray-traced shadows** — soft edges, every light, on every backend
 - ✅ Skybox rendering with LOD control (cubemap, all 6 faces)
 - ✅ ImGui integration (Vulkan + Metal + WebGPU backends)
@@ -401,7 +408,6 @@ cd bin
 - ✅ **HDR environment map pipeline** — PFM loader, equirectangular→cubemap (R16F), irradiance cubemap (Fibonacci Monte Carlo, R16F)
 
 **Next Milestones**:
-- 6.4: Vulkan Ray Queries
 - 7.1: Materials for Ray Tracing
 - 8.1: Direct3D 12 Implementation (Windows) - Postponed to Phase 8
 

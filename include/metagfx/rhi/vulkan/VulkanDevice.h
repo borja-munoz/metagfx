@@ -10,6 +10,8 @@
 namespace metagfx {
 namespace rhi {
 
+class VulkanDescriptorSetLayout;
+
 class VulkanDevice : public GraphicsDevice {
 public:
     VulkanDevice(SDL_Window* window);
@@ -27,6 +29,8 @@ public:
     Ref<Framebuffer> CreateFramebuffer(const FramebufferDesc& desc) override;
     Ref<DescriptorSet> CreateDescriptorSet(const DescriptorSetDesc& desc) override;
 
+    Ref<AccelerationStructure> CreateAccelerationStructure(const AccelerationStructureDesc& desc) override;
+
     Ref<CommandBuffer> CreateCommandBuffer() override;
     void SubmitCommandBuffer(Ref<CommandBuffer> commandBuffer) override;
     void SubmitAndWait(Ref<CommandBuffer> commandBuffer) override;
@@ -42,13 +46,10 @@ public:
     // Descriptor set layout management (abstract interface)
     void SetActiveDescriptorSetLayout(Ref<DescriptorSet> descriptorSet) override;
 
-    // Vulkan-specific descriptor set layout access
-    void SetDescriptorSetLayout(VkDescriptorSetLayout layout) { m_DescriptorSetLayout = layout; }
-    VkDescriptorSetLayout GetDescriptorSetLayout() const { return m_DescriptorSetLayout; }
-
 private:
     void CreateInstance(SDL_Window* window);
     void PickPhysicalDevice();
+    bool SupportsRayTracing() const;
     void CreateLogicalDevice();
     void CreateCommandPool();
 
@@ -65,7 +66,7 @@ private:
     std::vector<Ref<CommandBuffer>> m_SubmittedCommandBuffers;
     SDL_Window* m_Window = nullptr;
 
-    VkDescriptorSetLayout m_DescriptorSetLayout = VK_NULL_HANDLE;
+    Ref<VulkanDescriptorSetLayout> m_DescriptorSetLayout;  // For the next graphics pipelines
 };
 
 } // namespace rhi

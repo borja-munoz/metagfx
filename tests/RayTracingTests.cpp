@@ -35,9 +35,9 @@ std::vector<Ray> MakeRays(Random& random, int count, float size) {
 
 // Rounding may differ where a ray passes an edge, so a few rays can
 void CheckSame(const Ref<rhi::GraphicsDevice>& device, const RayTracingScene& scene, const SceneBVH& bvh,
-               const std::vector<Ray>& rays, uint64 allowed) {
+               const std::vector<Ray>& rays, uint64 allowed, const std::function<void(rhi::CommandBuffer&)>& before = {}) {
     RayTracingComparison result;
-    CHECK(CompareWithCPU(device, scene, bvh, rays, result));
+    CHECK(CompareWithCPU(device, scene, bvh, rays, result, before));
     CHECK(result.rays == rays.size());
     CHECK(result.hits > rays.size() / 20 && result.hits < rays.size());
     CHECK(result.hitOrMiss <= allowed);
@@ -175,6 +175,38 @@ GPU_TEST(RayTracingWatertight) {
         CHECK(result.hitOrMiss == 0);
         CHECK(result.anyHit == 0);
     }
+}
+
+// Both levels are built, several times, in the command buffer that traces them. Nothing waits in
+// between, and the test does not keep what the GPU still needs.
+GPU_TEST(RayTracingBuildAndTrace) {
+    if (!HasHardware(device)) return;
+    Random random;
+    const Geometry soup = TriangleSoup(random, 2000, 0.2f);
+
+    rhi::AccelerationStructureDesc topDesc;
+    topDesc.level = rhi::AccelerationStructureLevel::Top;
+    topDesc.maxInstanceCount = 3;
+    const auto top = device->CreateAccelerationStructure(topDesc);
+    CHECK(top != nullptr);
+    if (!top) return;
+
+    std::vector<glm::mat4> transforms;
+    for (int i = 0; i < 3; ++i) transforms.push_back(glm::translate(glm::mat4(1.0f), random.Vec3(-1.0f, 1.0f)));
+    SceneBVH bvh;
+    bvh.Build({ { soup.vertices, soup.indices } }, transforms);
+
+    CheckSame(device, ManualScene(top), bvh, MakeRays(random, 20000, 2.0f), 5, [&](rhi::CommandBuffer& cmd) {
+        const auto buffers = MakeBuffers(*device, soup);
+        rhi::AccelerationStructureDesc desc;
+        desc.geometries = { { buffers.vertices, 0, sizeof(Vertex), buffers.vertexCount,
+                              buffers.indices, 0, buffers.indexCount } };
+        const auto bottom = device->CreateAccelerationStructure(desc);
+        std::vector<rhi::AccelerationStructureInstance> instances;
+        for (uint32 i = 0; i < transforms.size(); ++i) instances.push_back({ transforms[i], bottom, i });
+        cmd.BuildAccelerationStructure(bottom);
+        cmd.BuildAccelerationStructure(top, instances);
+    });
 }
 
 // Moved vertices and instances, without building again

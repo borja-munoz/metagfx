@@ -3,6 +3,7 @@
 // ============================================================================
 #include "metagfx/core/Logger.h"
 #include "metagfx/rhi/vulkan/VulkanDescriptorSet.h"
+#include "metagfx/rhi/vulkan/VulkanAccelerationStructure.h"
 #include "metagfx/rhi/vulkan/VulkanBuffer.h"
 #include "metagfx/rhi/vulkan/VulkanTexture.h"
 #include "metagfx/rhi/vulkan/VulkanSampler.h"
@@ -19,6 +20,7 @@ VkDescriptorType VulkanDescriptorSet::ToVulkanDescriptorType(DescriptorType type
         case DescriptorType::SampledTexture: return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         case DescriptorType::StorageTexture: return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         case DescriptorType::Sampler: return VK_DESCRIPTOR_TYPE_SAMPLER;
+        case DescriptorType::AccelerationStructure: return VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
         default: return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     }
 }
@@ -41,6 +43,15 @@ VkShaderStageFlags VulkanDescriptorSet::ToVulkanShaderStage(ShaderStage stage) {
     return flags;
 }
 
+VulkanDescriptorSetLayout::VulkanDescriptorSetLayout(VulkanContext& context, const VkDescriptorSetLayoutCreateInfo& info)
+    : m_Context(context) {
+    VK_CHECK(vkCreateDescriptorSetLayout(m_Context.device, &info, nullptr, &m_Layout));
+}
+
+VulkanDescriptorSetLayout::~VulkanDescriptorSetLayout() {
+    if (m_Layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(m_Context.device, m_Layout, nullptr);
+}
+
 // Constructor from backend-agnostic descriptor set description
 VulkanDescriptorSet::VulkanDescriptorSet(VulkanContext& context, const DescriptorSetDesc& desc, uint32 numFrames)
     : m_Context(context), m_NumFrames(numFrames) {
@@ -54,6 +65,7 @@ VulkanDescriptorSet::VulkanDescriptorSet(VulkanContext& context, const Descripto
         vkBinding.buffer = binding.buffer;
         vkBinding.texture = binding.texture;
         vkBinding.sampler = binding.sampler;
+        vkBinding.accelerationStructure = binding.accelerationStructure;
         m_Bindings.push_back(vkBinding);
     }
 
@@ -76,10 +88,6 @@ VulkanDescriptorSet::~VulkanDescriptorSet() {
     if (m_Pool != VK_NULL_HANDLE) {
         vkDestroyDescriptorPool(m_Context.device, m_Pool, nullptr);
     }
-    
-    if (m_Layout != VK_NULL_HANDLE) {
-        vkDestroyDescriptorSetLayout(m_Context.device, m_Layout, nullptr);
-    }
 }
 
 void VulkanDescriptorSet::CreateLayout(const std::vector<DescriptorBinding>& bindings) {
@@ -101,7 +109,7 @@ void VulkanDescriptorSet::CreateLayout(const std::vector<DescriptorBinding>& bin
     layoutInfo.bindingCount = static_cast<uint32>(layoutBindings.size());
     layoutInfo.pBindings = layoutBindings.data();
 
-    VK_CHECK(vkCreateDescriptorSetLayout(m_Context.device, &layoutInfo, nullptr, &m_Layout));
+    m_Layout = CreateRef<VulkanDescriptorSetLayout>(m_Context, layoutInfo);
 }
 
 void VulkanDescriptorSet::AllocateSets() {
@@ -124,7 +132,7 @@ void VulkanDescriptorSet::AllocateSets() {
     VK_CHECK(vkCreateDescriptorPool(m_Context.device, &poolInfo, nullptr, &m_Pool));
     
     // Allocate descriptor sets
-    std::vector<VkDescriptorSetLayout> layouts(m_NumFrames, m_Layout);
+    std::vector<VkDescriptorSetLayout> layouts(m_NumFrames, m_Layout->GetHandle());
     
     VkDescriptorSetAllocateInfo allocInfo{};
     allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -141,10 +149,14 @@ void VulkanDescriptorSet::UpdateSets(const std::vector<DescriptorBinding>& bindi
         std::vector<VkWriteDescriptorSet> descriptorWrites;
         std::vector<VkDescriptorBufferInfo> bufferInfos;
         std::vector<VkDescriptorImageInfo> imageInfos;
+        std::vector<VkAccelerationStructureKHR> structures;
+        std::vector<VkWriteDescriptorSetAccelerationStructureKHR> structureInfos;
 
         // Reserve space to prevent reallocation (which would invalidate pointers)
         bufferInfos.reserve(bindings.size());
         imageInfos.reserve(bindings.size());
+        structures.reserve(bindings.size());
+        structureInfos.reserve(bindings.size());
         descriptorWrites.reserve(bindings.size());
 
         for (const auto& binding : bindings) {
@@ -192,6 +204,26 @@ void VulkanDescriptorSet::UpdateSets(const std::vector<DescriptorBinding>& bindi
 
                     descriptorWrites.push_back(descriptorWrite);
                 }
+            } else if (binding.type == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR) {
+                if (binding.accelerationStructure) {
+                    structures.push_back(
+                        static_cast<VulkanAccelerationStructure*>(binding.accelerationStructure.get())->GetHandle());
+
+                    VkWriteDescriptorSetAccelerationStructureKHR structureInfo{};
+                    structureInfo.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
+                    structureInfo.accelerationStructureCount = 1;
+                    structureInfo.pAccelerationStructures = &structures.back();
+                    structureInfos.push_back(structureInfo);
+
+                    VkWriteDescriptorSet descriptorWrite{};
+                    descriptorWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+                    descriptorWrite.pNext = &structureInfos.back();
+                    descriptorWrite.dstSet = m_DescriptorSets[i];
+                    descriptorWrite.dstBinding = binding.binding;
+                    descriptorWrite.descriptorType = binding.type;
+                    descriptorWrite.descriptorCount = 1;
+                    descriptorWrites.push_back(descriptorWrite);
+                }
             }
         }
 
@@ -236,7 +268,7 @@ void* VulkanDescriptorSet::GetNativeHandle(uint32 frameIndex) const {
 }
 
 void* VulkanDescriptorSet::GetNativeLayout() const {
-    return (void*)m_Layout;
+    return (void*)m_Layout->GetHandle();
 }
 
 } // namespace rhi

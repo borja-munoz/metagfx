@@ -90,7 +90,21 @@ Optional device features must be enabled when the device is created. `samplerAni
 - Compute work uses the graphics queue. `VulkanPipeline` keeps its bind point, so `BindPipeline()` and `BindDescriptorSet()` work for both kinds of pipeline.
 - `BufferMemoryBarrier()` turns each `BufferAccess` into a stage and access mask. Vulkan is the only backend that needs these barriers, and MoltenVK can hide a missing one. Check new ones with the validation layers (see [testing.md](testing.md)).
 - `SubmitAndWait()` uses its own fence, since those of the swap chain belong to the frames in flight.
-- Rays are traced in compute shaders (`RayTracingSupport::Compute`). The ray tracing extensions are not used, and MoltenVK does not support them. See [GPU Ray Tracing](ray_tracing.md).
+- Pipelines share the ownership of their descriptor set layout (`VulkanDescriptorSetLayout`), so the set they were created with can be deleted before them.
+
+### Ray Tracing
+
+`DeviceInfo::rayTracing` is `Hardware` if the device has Vulkan 1.2, the extensions `VK_KHR_acceleration_structure`, `VK_KHR_ray_query` and `VK_KHR_deferred_host_operations`, and the features `accelerationStructure`, `rayQuery` and `bufferDeviceAddress`. Otherwise it is `Compute`, as on MoltenVK. All three extensions are enabled together or not at all, and the log tells which path is available.
+
+`VulkanAccelerationStructure` builds and updates on the GPU, in the command buffer:
+
+- **Barriers**: each build waits for earlier writes to its triangles and for shaders that still trace it. Later builds and shaders wait for the build. Callers add none.
+- **Lifetimes**: a build needs scratch memory and, at the top level, a buffer of instances. Both are new for each build and belong to the command buffer, which also keeps the structures until the GPU has finished.
+- **Addresses**: builds refer to buffers by device address. `BufferUsage::AccelerationStructureInput` creates buffers that have one, and it changes nothing on devices without ray tracing.
+- **Functions** of the extensions are loaded when the device is created, into `VulkanContext::rayTracing`.
+- **Shaders** need SPIR-V 1.4 or later for ray queries, so `_hardware` shaders are compiled with `--target-env vulkan1.2`.
+
+The application and the tests run on Lavapipe with the validation layers. The GPU tests also pass on [an NVIDIA T4](testing.md#vulkan-on-a-real-gpu), without them. See [GPU Ray Tracing](ray_tracing.md) for how shaders use it, and [RHI](rhi.md#ray-tracing) for the mapping of the fields.
 
 ### Frame Counter Synchronization
 
@@ -144,6 +158,10 @@ This ensures the application always uses the same frame index as the swap chain'
    - Pipeline binding
    - Viewport and scissor setting
 
+8. **VulkanAccelerationStructure** - Ray tracing
+   - Bottom and top levels
+   - Builds and updates, with their barriers
+
 ## File Structure
 
 ```
@@ -155,6 +173,7 @@ include/metagfx/rhi/vulkan/
 ├── VulkanTexture.h
 ├── VulkanShader.h
 ├── VulkanPipeline.h
+├── VulkanAccelerationStructure.h
 └── VulkanCommandBuffer.h
 
 src/rhi/vulkan/
@@ -165,6 +184,7 @@ src/rhi/vulkan/
 ├── VulkanTexture.cpp
 ├── VulkanShader.cpp
 ├── VulkanPipeline.cpp
+├── VulkanAccelerationStructure.cpp
 └── VulkanCommandBuffer.cpp
 
 src/app/

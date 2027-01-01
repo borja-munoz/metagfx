@@ -27,6 +27,11 @@ struct Hit {
     bool frontFace;
 };
 
+// Tests the bits, since compilers may assume that there are no infinities or NaNs
+bool traceIsFinite(vec3 v) {
+    return all(notEqual(floatBitsToUint(v) & uvec3(0x7F800000u), uvec3(0x7F800000u)));
+}
+
 #ifndef TRACE_BINDING
 #define TRACE_BINDING 0
 #endif

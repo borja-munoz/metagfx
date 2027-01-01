@@ -57,6 +57,7 @@ const char* USAGE =
     "  --size <width>x<height>         Of the window\n"
     "  --shadows maps|traced|both      both: side by side\n"
     "  --rays 0|1|4|16                 Traced shadow rays per light, 0 = hard edges\n"
+    "  --ray-tracing compute|hardware  Instead of hardware where the device has it\n"
     "  --screenshot <file.png>         Saves an image without the UI and exits\n";
 
 // Returns false if there is something wrong with them
@@ -89,6 +90,10 @@ bool ParseArguments(int argc, char* argv[], metagfx::ApplicationConfig& config) 
         } else if (option == "--rays") {
             if (value != "0" && value != "1" && value != "4" && value != "16") return false;
             config.shadowRays = std::atoi(value.c_str());
+        } else if (option == "--ray-tracing") {
+            if (value == "compute") config.rayTracing = metagfx::rhi::RayTracingSupport::Compute;
+            else if (value == "hardware") config.rayTracing = metagfx::rhi::RayTracingSupport::Hardware;
+            else return false;
         } else if (option == "--screenshot") {
             config.screenshot = value;
         } else {

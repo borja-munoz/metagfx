@@ -58,7 +58,8 @@ VkBufferUsageFlags ToVulkanBufferUsage(BufferUsage usage) {
         flags |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     if ((usage & BufferUsage::TransferDst) != BufferUsage{})
         flags |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-    // Vulkan has no acceleration structures yet, but does not allow a buffer without any usage
+    // VulkanBuffer adds the usage for acceleration structures if there are any. A buffer without any usage
+    // is not allowed.
     if (flags == 0 && (usage & BufferUsage::AccelerationStructureInput) != BufferUsage{})
         flags = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     return flags;

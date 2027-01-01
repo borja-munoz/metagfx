@@ -12,11 +12,24 @@ namespace rhi {
 
 VulkanBuffer::VulkanBuffer(VulkanContext& context, const BufferDesc& desc)
     : m_Context(context), m_Size(desc.size), m_Usage(desc.usage), m_MemoryUsage(desc.memoryUsage) {
-    
+    VkBufferUsageFlags usage = ToVulkanBufferUsage(desc.usage);
+    if (context.rayTracing.available && (desc.usage & BufferUsage::AccelerationStructureInput) != BufferUsage{}) {
+        usage |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
+                 VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+    }
+    Create(usage);
+}
+
+VulkanBuffer::VulkanBuffer(VulkanContext& context, uint64 size, VkBufferUsageFlags usage, MemoryUsage memoryUsage)
+    : m_Context(context), m_Size(size), m_MemoryUsage(memoryUsage) {
+    Create(usage);
+}
+
+void VulkanBuffer::Create(VkBufferUsageFlags usage) {
     VkBufferCreateInfo bufferInfo{};
     bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    bufferInfo.size = desc.size;
-    bufferInfo.usage = ToVulkanBufferUsage(desc.usage);
+    bufferInfo.size = m_Size;
+    bufferInfo.usage = usage;
     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     
     VK_CHECK(vkCreateBuffer(m_Context.device, &bufferInfo, nullptr, &m_Buffer));
@@ -28,8 +41,13 @@ VulkanBuffer::VulkanBuffer(VulkanContext& context, const BufferDesc& desc)
     allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocInfo.allocationSize = memRequirements.size;
     
+    VkMemoryAllocateFlagsInfo flagsInfo{};
+    flagsInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO;
+    flagsInfo.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+    if (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) allocInfo.pNext = &flagsInfo;
+
     // Find memory type
-    VkMemoryPropertyFlags properties = ToVulkanMemoryUsage(desc.memoryUsage);
+    VkMemoryPropertyFlags properties = ToVulkanMemoryUsage(m_MemoryUsage);
     allocInfo.memoryTypeIndex = 0;
     for (uint32 i = 0; i < m_Context.memoryProperties.memoryTypeCount; i++) {
         if ((memRequirements.memoryTypeBits & (1 << i)) &&
@@ -55,6 +73,13 @@ VulkanBuffer::~VulkanBuffer() {
     if (m_Memory != VK_NULL_HANDLE) {
         vkFreeMemory(m_Context.device, m_Memory, nullptr);
     }
+}
+
+VkDeviceAddress VulkanBuffer::GetDeviceAddress() const {
+    VkBufferDeviceAddressInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
+    info.buffer = m_Buffer;
+    return vkGetBufferDeviceAddress(m_Context.device, &info);
 }
 
 void* VulkanBuffer::Map() {

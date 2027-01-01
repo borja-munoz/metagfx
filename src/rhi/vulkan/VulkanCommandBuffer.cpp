@@ -2,6 +2,7 @@
 // src/rhi/vulkan/VulkanCommandBuffer.cpp
 // ============================================================================
 #include "metagfx/core/Logger.h"
+#include "metagfx/rhi/vulkan/VulkanAccelerationStructure.h"
 #include "metagfx/rhi/vulkan/VulkanCommandBuffer.h"
 #include "metagfx/rhi/vulkan/VulkanTexture.h"
 #include "metagfx/rhi/vulkan/VulkanBuffer.h"
@@ -474,6 +475,24 @@ void VulkanCommandBuffer::BufferMemoryBarrier(Ref<Buffer> buffer, BufferAccess f
         source.access,
         destination.access
     );
+}
+
+void VulkanCommandBuffer::BuildAccelerationStructure(Ref<AccelerationStructure> structure,
+                                                     const std::vector<AccelerationStructureInstance>& instances) {
+    RecordAccelerationStructure(structure, instances, false);
+}
+
+void VulkanCommandBuffer::UpdateAccelerationStructure(Ref<AccelerationStructure> structure,
+                                                      const std::vector<AccelerationStructureInstance>& instances) {
+    RecordAccelerationStructure(structure, instances, true);
+}
+
+void VulkanCommandBuffer::RecordAccelerationStructure(const Ref<AccelerationStructure>& structure,
+                                                      const std::vector<AccelerationStructureInstance>& instances,
+                                                      bool update) {
+    if (!structure) return;
+    m_BuildResources.push_back(structure);
+    static_cast<VulkanAccelerationStructure*>(structure.get())->Record(m_CommandBuffer, instances, update, m_BuildResources);
 }
 
 } // namespace rhi

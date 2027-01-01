@@ -315,7 +315,7 @@ void Application::DrawRayQueryControls() {
 
     if (HasHardwareRayTracing()) {
         if (ImGui::Checkbox("Hardware Ray Tracing", &m_UseHardwareRayTracing)) m_RayTracingPathChanged = true;
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off: a compute shader traverses the BVH, as on the other backends");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off: a compute shader traverses the BVH, as on GPUs without ray tracing");
     } else {
         ImGui::TextDisabled("GPU path: compute shader");
     }

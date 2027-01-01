@@ -76,8 +76,10 @@ void CheckCompute(GraphicsDevice& device) {
     shaderDesc.code = SHADER;
     ComputePipelineDesc pipelineDesc;
     pipelineDesc.shader = device.CreateShader(shaderDesc);
-    pipelineDesc.descriptorSetLayout = first;
+    // Any set with the same bindings will do, and it may be gone when the pipeline is used
+    pipelineDesc.descriptorSetLayout = MakeSet(device, input, middle, {});
     auto pipeline = device.CreateComputePipeline(pipelineDesc);
+    pipelineDesc.descriptorSetLayout.reset();
     CHECK(pipeline && pipeline->IsCompute());
 
     auto cmd = device.CreateCommandBuffer();

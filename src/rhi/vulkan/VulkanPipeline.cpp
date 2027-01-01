@@ -3,15 +3,15 @@
 // ============================================================================
 #include "metagfx/core/Logger.h"
 #include "metagfx/rhi/vulkan/VulkanPipeline.h"
-#include "metagfx/rhi/DescriptorSet.h"
+#include "metagfx/rhi/vulkan/VulkanDescriptorSet.h"
 #include "metagfx/rhi/vulkan/VulkanShader.h"
 
 namespace metagfx {
 namespace rhi {
 
 VulkanPipeline::VulkanPipeline(VulkanContext& context, const PipelineDesc& desc, 
-                               VkRenderPass renderPass, VkDescriptorSetLayout descriptorSetLayout)
-    : m_Context(context) {
+                               VkRenderPass renderPass, Ref<VulkanDescriptorSetLayout> descriptorSetLayout)
+    : m_Context(context), m_DescriptorSetLayout(std::move(descriptorSetLayout)) {
     
     // Shader stages
     auto vertShader = std::static_pointer_cast<VulkanShader>(desc.vertexShader);
@@ -143,10 +143,11 @@ VulkanPipeline::VulkanPipeline(VulkanContext& context, const PipelineDesc& desc,
     VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
     pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 
-    if (descriptorSetLayout != VK_NULL_HANDLE) {
-        METAGFX_INFO << "Pipeline using descriptor set layout: " << descriptorSetLayout;
+    const VkDescriptorSetLayout setLayout = m_DescriptorSetLayout ? m_DescriptorSetLayout->GetHandle() : VK_NULL_HANDLE;
+    if (setLayout != VK_NULL_HANDLE) {
+        METAGFX_INFO << "Pipeline using descriptor set layout: " << setLayout;
         pipelineLayoutInfo.setLayoutCount = 1;
-        pipelineLayoutInfo.pSetLayouts = &descriptorSetLayout;
+        pipelineLayoutInfo.pSetLayouts = &setLayout;
     } else {
         METAGFX_WARN << "Pipeline created WITHOUT descriptor set layout!";
         pipelineLayoutInfo.setLayoutCount = 0;
@@ -184,7 +185,8 @@ VulkanPipeline::VulkanPipeline(VulkanContext& context, const ComputePipelineDesc
 
     VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
     if (desc.descriptorSetLayout) {
-        setLayout = static_cast<VkDescriptorSetLayout>(desc.descriptorSetLayout->GetNativeLayout());
+        m_DescriptorSetLayout = std::static_pointer_cast<VulkanDescriptorSet>(desc.descriptorSetLayout)->GetLayout();
+        setLayout = m_DescriptorSetLayout->GetHandle();
     }
 
     VkPipelineLayoutCreateInfo layoutInfo{};

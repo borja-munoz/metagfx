@@ -7,6 +7,7 @@
 #include "metagfx/core/Types.h"
 #include "metagfx/math/Ray.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,7 @@ class RayTracingScene;
 class SceneBVH;
 
 namespace rhi {
+class CommandBuffer;
 class GraphicsDevice;
 }
 
@@ -38,8 +40,10 @@ struct RayTracingComparison {
 };
 
 // scene must hold what bvh does now. Waits for the GPU, so it must not be called while
-// recording a frame. Returns false if the GPU could not trace.
+// recording a frame. Returns false if the GPU could not trace. before adds commands in front of the rays,
+// each time they are traced.
 bool CompareWithCPU(const Ref<rhi::GraphicsDevice>& device, const RayTracingScene& scene, const SceneBVH& bvh,
-                    const std::vector<Ray>& rays, RayTracingComparison& result);
+                    const std::vector<Ray>& rays, RayTracingComparison& result,
+                    const std::function<void(rhi::CommandBuffer&)>& before = {});
 
 } // namespace metagfx

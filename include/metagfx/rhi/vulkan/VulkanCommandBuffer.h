@@ -6,6 +6,8 @@
 #include "metagfx/rhi/CommandBuffer.h"
 #include "VulkanTypes.h"
 
+#include <memory>
+
 namespace metagfx {
 namespace rhi {
 
@@ -49,6 +51,11 @@ public:
     void BufferMemoryBarrier(Ref<Buffer> buffer, BufferAccess from = BufferAccess::HostWrite,
                              BufferAccess to = BufferAccess::FragmentRead) override;
 
+    void BuildAccelerationStructure(Ref<AccelerationStructure> structure,
+                                    const std::vector<AccelerationStructureInstance>& instances = {}) override;
+    void UpdateAccelerationStructure(Ref<AccelerationStructure> structure,
+                                     const std::vector<AccelerationStructureInstance>& instances = {}) override;
+
     // Vulkan-specific
     VkCommandBuffer GetHandle() const { return m_CommandBuffer; }
 
@@ -62,6 +69,9 @@ public:
                             VkAccessFlags srcAccess, VkAccessFlags dstAccess);
 
 private:
+    void RecordAccelerationStructure(const Ref<AccelerationStructure>& structure,
+                                     const std::vector<AccelerationStructureInstance>& instances, bool update);
+
     VulkanContext& m_Context;
     VkCommandPool m_CommandPool;
     VkCommandBuffer m_CommandBuffer = VK_NULL_HANDLE;
@@ -70,6 +80,7 @@ private:
     // device keeps alive until the GPU has finished executing it.
     std::vector<VkRenderPass> m_RenderPasses;
     std::vector<VkFramebuffer> m_Framebuffers;
+    std::vector<std::shared_ptr<void>> m_BuildResources;  // The same, for acceleration structures
 
     // Attachments of the active pass that must become shader-readable in EndRendering
     std::vector<VkImageMemoryBarrier> m_PendingSampleBarriers;

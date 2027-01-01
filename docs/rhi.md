@@ -129,7 +129,7 @@ device->GetSwapChain()->Present();
 ```cpp
 ComputePipelineDesc desc;
 desc.shader = shader;  // ShaderStage::Compute
-desc.descriptorSetLayout = descriptorSet;  // Any set with the same bindings
+desc.descriptorSetLayout = descriptorSet;  // Any set with the same bindings. It may be deleted afterwards
 auto pipeline = device->CreateComputePipeline(desc);
 
 cmd->BindPipeline(pipeline);  // Outside BeginRendering/EndRendering, and before the descriptor set
@@ -157,8 +157,8 @@ cmd->BufferMemoryBarrier(results, BufferAccess::ComputeWrite, BufferAccess::Frag
 | Value | Meaning | Backends |
 |---|---|---|
 | `None` | No support | |
-| `Compute` | Compute shaders trace the arrays of `SceneBVH` from storage buffers | Vulkan, WebGPU, Metal without ray tracing |
-| `Hardware` | `AccelerationStructure` is available. So is everything that `Compute` offers | Metal from macOS 12, if the GPU supports it |
+| `Compute` | Compute shaders trace the arrays of `SceneBVH` from storage buffers | WebGPU, and Vulkan and Metal without ray tracing |
+| `Hardware` | `AccelerationStructure` is available. So is everything that `Compute` offers | Vulkan with `VK_KHR_ray_query`, Metal from macOS 12, if the GPU supports it |
 
 `AccelerationStructure` is for hardware only. The [BVH](bvh.md) belongs to the scene layer, above the RHI, so a compute backend could not build one from GPU buffers.
 
@@ -178,7 +178,7 @@ cmd->BuildAccelerationStructure(scene, instances);
 
 Compute and fragment shaders receive the top level through `DescriptorType::AccelerationStructure`. `UpdateAccelerationStructure()` changes a structure in place after its vertices or instances moved. The tests cover it, but the application does not use it yet.
 
-How the fields map to each API. Only Metal is implemented; the Vulkan column was checked against its headers:
+How the fields map to each API:
 
 | RHI | Vulkan | Metal |
 |---|---|---|
@@ -200,10 +200,11 @@ How the fields map to each API. Only Metal is implemented; the Vulkan column was
 
 Notes on the implementations:
 
-- **Front side**: on Metal, the backend leaves the winding option of the instances at its default. Its name suggests otherwise, but `TriangleFrontFacingWindingCounterClockwise` swaps front and back for our meshes. On Vulkan, check this on real hardware.
+- **Front side**: on Metal, the backend leaves the winding option of the instances at its default. Its name suggests otherwise, but `TriangleFrontFacingWindingCounterClockwise` swaps front and back for our meshes. Vulkan's default is right too, tested on Lavapipe.
 - **Scratch memory and instance buffers** stay inside the backends, because their size and alignment rules differ.
 - **Metal** needs `useResource` for every bottom-level structure when tracing. The backend calls it when binding the top level.
-- **Vulkan** also needs `VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT` for `BufferUsage::AccelerationStructureInput`. The flag is ignored until the extensions are supported.
+- **Barriers** are not needed around builds. The Vulkan backend adds them, and Metal tracks the resources itself.
+- **Vulkan** details are in [vulkan.md](vulkan.md#ray-tracing).
 
 ## File Structure
 
