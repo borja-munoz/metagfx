@@ -91,8 +91,8 @@ python3 convert_spv.py model.frag.spv model.frag.spv.inl
 The compiled shaders (`.spv.inl` files) are included directly in the C++ source.
 
 Shaders that include `src/renderer/trace.glsl` are compiled twice, once per ray tracing path. After changing a shared file, rebuild the shaders that use it:
-- `trace*.glsl`: `trace_rays.comp`, `trace_view.comp`, `tests/surface_test.comp`
-- `surface.glsl`: `trace_view.comp`, `tests/surface_test.comp`
+- `trace*.glsl`, `surface.glsl`: `trace_view.comp`, `tests/surface_test.comp`, `tests/path_scene_test.comp` (one version only). `trace*.glsl` also `trace_rays.comp`
+- `path_scene.glsl`, `path/sampling.glsl`: `tests/path_scene_test.comp`
 - `shading.glsl`, `light_shadow.glsl`: `trace_view.comp`
 
 

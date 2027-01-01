@@ -68,6 +68,8 @@ One sample can take longer than a frame, mainly on the compute path. Windows res
 
 **Exit criteria**: the GPU and the CPU agree on every value. The approved images do not change.
 
+**Result**: lights and sky are identical on the GPU, and the materials agree, on every backend and path. The approved images are unchanged, and so is every bit of the CPU path tracer's Cornell box. Colors in the bathroom at 1280×720, 1 ray per light, mean of three runs on Metal: 14.1 ms before and 13.6 ms after on hardware, 23.9 and 23.7 ms on the compute path. That is no difference beyond the variation between runs. Glowing triangles are only uploaded for the path tracer (`RayTracingMaterials::AddLights()`), since a model with a glow texture and many copies can have hundreds of thousands of them.
+
 ## Phase 2 – The Path Tracing Shader
 
 - **`path_trace.comp`**, compiled for both paths: adds one sample per pixel to the HDR sum, and leaves out those that are not finite, as the CPU does.

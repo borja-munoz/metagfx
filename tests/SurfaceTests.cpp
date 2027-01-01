@@ -5,6 +5,7 @@
 #include "GPUTest.h"
 #include "TestGeometry.h"
 
+#include "metagfx/renderer/GlowingTriangles.h"
 #include "metagfx/renderer/HitSurface.h"
 #include "metagfx/renderer/RayTracingMaterials.h"
 #include "metagfx/renderer/RayTracingScene.h"
@@ -41,8 +42,11 @@ struct Result {
     glm::vec3 emission; float metallic;
     glm::vec3 normal; float occlusion;
     glm::vec3 position; float hit;
+    glm::vec3 geometricNormal; float eta;
+    uint32 kind, outside, shines;  // kind: 1 = mirror, 2 = glass, 4 = thin
+    float lightDensity;
 };
-static_assert(sizeof(Result) == 64);
+static_assert(sizeof(Result) == 96);
 
 // Only ray tracing uses the image. The flags need a texture too.
 MaterialTexture MakeTexture(GraphicsDevice& device, Random& random, uint32 width, uint32 height, bool srgb) {
@@ -104,7 +108,7 @@ std::vector<Result> Trace(const Ref<GraphicsDevice>& device, const RayTracingSce
     DescriptorSetDesc setDesc;
     setDesc.bindings = scene.GetBindings(ShaderStage::Compute, 0);
     for (const DescriptorBindingDesc& binding : materials.GetBindings(ShaderStage::Compute, 4)) setDesc.bindings.push_back(binding);
-    setDesc.bindings.push_back({ 11, DescriptorType::ReadWriteStorageBuffer, ShaderStage::Compute, output, nullptr, nullptr });
+    setDesc.bindings.push_back({ 10, DescriptorType::ReadWriteStorageBuffer, ShaderStage::Compute, output, nullptr, nullptr });
     auto set = device->CreateDescriptorSet(setDesc);
     set->Update();
 
@@ -135,8 +139,13 @@ std::vector<Result> Trace(const Ref<GraphicsDevice>& device, const RayTracingSce
     return results;
 }
 
+uint32 Kind(const Material& material) {
+    return (material.IsMirror() ? 1 : 0) | (material.IsTransmissive() ? 2 : 0) | (material.IsThin() ? 4 : 0);
+}
+
 // The same with the CPU version
-std::vector<Result> TraceOnCPU(const SceneBVH& bvh, const std::vector<SceneBVH::MeshView>& meshes, const Material& material) {
+std::vector<Result> TraceOnCPU(const SceneBVH& bvh, const std::vector<SceneBVH::MeshView>& meshes, const Material& material,
+                               const GlowingTriangles& lights) {
     std::vector<Result> results;
     for (uint32 i = 0; i < GRID * GRID * SIDES * INSTANCES; ++i) {
         const uint32 layer = i / GRID / GRID;
@@ -148,7 +157,8 @@ std::vector<Result> TraceOnCPU(const SceneBVH& bvh, const std::vector<SceneBVH::
         if (bvh.Intersect(ray, hit)) {
             const HitSurface surface = GetHitSurface(bvh, hit, meshes[hit.mesh], material, ray.direction);
             result = { surface.albedo, surface.roughness, surface.emission, surface.metallic, surface.normal, surface.occlusion,
-                       surface.position, 1.0f + surface.specular };
+                       surface.position, 1.0f + surface.specular, surface.geometricNormal, material.GetIndexOfRefraction(),
+                       Kind(material), surface.front, surface.front || material.GlowsOnBothSides(), lights.GetMeshDensities()[hit.mesh] };
         }
         results.push_back(result);
     }
@@ -203,14 +213,17 @@ void CheckMaterial(const Ref<GraphicsDevice>& device, const Material& material, 
     auto materials = RayTracingMaterials::Create(device, meshes, { nullptr, &material }, transforms);
     CHECK(materials != nullptr && materials->GetMemory() > 0);
     if (!materials) return;
+    CHECK(materials->AddLights(meshes, { nullptr, &material }));
+    GlowingTriangles lights(meshes, { nullptr, &material });
+    lights.SetTransforms(transforms);
 
-    std::vector<std::vector<Result>> versions = { TraceOnCPU(bvh, meshes, material) };
+    std::vector<std::vector<Result>> versions = { TraceOnCPU(bvh, meshes, material, lights) };
     for (const auto& scene : scenes) {
         CHECK(scene != nullptr);
         if (scene) versions.push_back(Trace(device, *scene, *materials));
     }
     for (const std::vector<Result>& results : versions) {
-        uint32 misses = 0, colors = 0, values = 0, normals = 0, positions = 0;
+        uint32 misses = 0, colors = 0, values = 0, normals = 0, positions = 0, kinds = 0;
         for (uint32 i = 0; i < results.size(); ++i) {
             const Result& result = results[i];
             const glm::uvec2 cell(i % GRID, i / GRID % GRID);
@@ -238,7 +251,12 @@ void CheckMaterial(const Ref<GraphicsDevice>& device, const Material& material, 
             expected.g = std::max(expected.g, 0.04f);
             values += !Near({ result.occlusion, result.roughness, result.metallic }, expected, 0.01f);
 
+            // Exact, apart from the rounding of packed normals. The vertex normals point to the front.
+            kinds += result.kind != Kind(material) || result.eta != material.GetIndexOfRefraction() || result.outside != (front > 0.0f) ||
+                     result.shines != (front > 0.0f || material.GlowsOnBothSides()) ||
+                     result.lightDensity != lights.GetMeshDensities()[1] || result.lightDensity <= 0.0f;
             glm::vec3 normal(0.0f, 0.0f, front);
+            normals += !Near(result.geometricNormal, normal, 1e-4f);
             if (material.HasNormalMap()) {
                 normal = MappedNormal(sample(MaterialTextureFlags::HasNormalMap), normal, uvMatrix, mirror);
             }
@@ -248,10 +266,11 @@ void CheckMaterial(const Ref<GraphicsDevice>& device, const Material& material, 
         CHECK(positions == 0);
         CHECK(colors == 0);
         CHECK(values == 0);
+        CHECK(kinds == 0);
         CHECK(normals <= results.size() / 200);  // Nearly opposite directions in random maps cancel each other out
-        if (misses + positions + colors + values + normals > 0) {
+        if (misses + positions + colors + values + normals + kinds > 0) {
             std::cout << misses << " misses, " << positions << " positions, " << colors << " colors, " << values
-                      << " values, " << normals << " normals differ\n";
+                      << " values, " << kinds << " kinds, " << normals << " normals differ\n";
         }
     }
 }
@@ -265,6 +284,15 @@ GPU_TEST(Surface) {
     Material plain(glm::vec3(0.2f, 0.5f, 0.8f), 0.3f, 0.7f);
     plain.SetEmissiveFactor(glm::vec3(1.0f, 2.0f, 0.5f));
     CheckMaterial(device, plain, glm::mat2(1.0f), glm::vec2(0.0f));
+
+    Material lamp = plain;
+    lamp.SetAreaLight(true, false);
+    lamp.SetMirror(true);
+    CheckMaterial(device, lamp, glm::mat2(1.0f), glm::vec2(0.0f));
+    Material glass = plain;
+    glass.SetTransmissive(true);
+    glass.SetGlass(1.33f, true);
+    CheckMaterial(device, glass, glm::mat2(1.0f), glm::vec2(0.0f));
 
     // Different sizes, and one image used twice
     Material separate = plain;

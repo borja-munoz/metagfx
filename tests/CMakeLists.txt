@@ -14,6 +14,7 @@ add_executable(metagfx_tests
     TestGeometry.h
     TestUtils.h
     # Compiled in directly, to avoid building the whole engine
+    ${CMAKE_SOURCE_DIR}/src/renderer/GlowingTriangles.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/HitSurface.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/PathTracer.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/SkyLight.cpp
@@ -36,6 +37,7 @@ add_executable(metagfx_gpu_tests
     main.cpp
     ComputeTests.cpp
     GPUTest.h
+    PathSceneTests.cpp
     RayTracingTests.cpp
     SurfaceTests.cpp
     TextureArrayTests.cpp
@@ -44,10 +46,13 @@ add_executable(metagfx_gpu_tests
     TestUtils.h
     # Compiled in directly, to avoid building the whole engine
     ${CMAKE_SOURCE_DIR}/src/renderer/BufferUpload.cpp
+    ${CMAKE_SOURCE_DIR}/src/renderer/GlowingTriangles.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/HitSurface.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/RayTracingCheck.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/RayTracingMaterials.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/RayTracingScene.cpp
+    ${CMAKE_SOURCE_DIR}/src/renderer/SkyBuffer.cpp
+    ${CMAKE_SOURCE_DIR}/src/renderer/SkyLight.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/TexturePages.cpp
     ${CMAKE_SOURCE_DIR}/src/scene/BVH.cpp
     ${CMAKE_SOURCE_DIR}/src/scene/Material.cpp

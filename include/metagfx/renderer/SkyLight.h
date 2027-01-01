@@ -28,6 +28,9 @@ public:
     // For a position in the image, from 0 to 1. In the light's space.
     static glm::vec3 GetDirection(const glm::vec2& position);
 
+    // The same light with another number of pixels per side
+    SkyLight Resized(uint32 size) const;
+
     uint32 GetSize() const { return m_Size; }  // 0 if it gives no light
     const std::vector<SkyTexel>& GetTexels() const { return m_Texels; }
     const glm::mat3& GetWorldToLight() const { return m_WorldToLight; }

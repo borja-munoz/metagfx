@@ -6,6 +6,7 @@
 //   struct Ray, struct Hit, bool traceClosest(Ray, out Hit), bool traceAny(Ray), bool traceShadow(Ray)   As in trace.glsl
 //   struct Surface, Surface getSurface(Ray, Hit)   As in surface.glsl, and:
 //       vec3 geometricNormal   Of the triangle, on the side of the ray
+//       bool shines            emission is for this side
 //       float lightDensity     LightTriangle.density if this is one of them, otherwise 0
 //   uint lightTriangleCount(), LightTriangle lightTriangle(uint index)
 //   vec3 lightRadiance(uint index, vec2 weights)   At a point of the triangle, by the weights of its last two corners
@@ -190,7 +191,7 @@ vec3 tracePath(Ray cameraRay, uint maxBounces, uint strategy, bool straightGlass
             if (strategy == PATH_BOTH) weight = strategyWeight(density * facing, surface.lightDensity * distance * distance);
             else if (strategy == PATH_ONLY_LIGHTS) weight = 0.0f;
         }
-        light += throughput * surface.emission * weight;
+        if (surface.shines) light += throughput * surface.emission * weight;
         if (bounce == maxBounces) break;
 
         // A normal map, or the vertices, can turn the normal away from the viewer, which no real surface does

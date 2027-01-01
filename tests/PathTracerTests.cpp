@@ -363,3 +363,25 @@ TEST(PathTracer_LampBehindGlass) {
     settings.exactGlass = true;
     CHECK(Near(Average(Render(objects, camera, settings)), expected, 0.05f));
 }
+
+// The same light from fewer pixels, also if their number does not divide the old one
+TEST(SkyLightResized) {
+    Random random;
+    std::vector<glm::vec3> pixels;
+    glm::vec3 sum(0.0f);
+    for (int i = 0; i < 30 * 30; ++i) {
+        pixels.push_back(random.Vec3(0.0f, 10.0f));
+        sum += pixels.back() / 900.0f;
+    }
+    const SkyLight sky(30, pixels, glm::mat3(1.0f));
+    for (uint32 size : { 30u, 15u, 13u, 1u }) {
+        const SkyLight resized = sky.Resized(size);
+        CHECK(resized.GetSize() == size);
+        glm::vec3 average(0.0f);
+        for (const SkyTexel& texel : resized.GetTexels()) average += texel.radiance / static_cast<float>(size * size);
+        CHECK(glm::distance(average, sum) < 1e-3f);
+    }
+    const glm::vec3 corner = 0.25f * (pixels[0] + pixels[1] + pixels[30] + pixels[31]);
+    CHECK(glm::distance(sky.Resized(15).GetTexels()[0].radiance, corner) < 1e-4f);
+    CHECK(SkyLight(0, {}, glm::mat3(1.0f)).Resized(4).GetSize() == 0);
+}

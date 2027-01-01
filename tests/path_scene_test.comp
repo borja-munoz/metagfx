@@ -1,0 +1,56 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+// Returns what path_scene.glsl reads, for PathSceneTests.cpp. Traces nothing, so one version is enough.
+
+#include "../src/renderer/trace.glsl"
+#define SURFACE_BINDING 4
+#include "../src/renderer/surface.glsl"
+#include "../src/renderer/path/sampling.glsl"
+#define SKY_BINDING 10
+#include "../src/renderer/path_scene.glsl"
+
+layout(local_size_x = 64) in;
+
+struct Result {
+    // Light
+    vec4 cornerCumulative;
+    vec4 edgeUDensity;
+    vec4 edgeVTwoSided;
+    vec4 normalCount;
+    vec4 average;
+    vec4 radiance;  // At a point
+    // Sky
+    vec4 skyRadianceDensity;
+    vec4 skyThreshold;
+    uvec4 skyOtherSize;
+    vec4 toSky;
+    vec4 fromSky;
+};
+
+layout(std430, binding = 11) writeonly buffer Results { Result results[]; };
+
+void main() {
+    const uint index = gl_GlobalInvocationID.x;
+    Result result;
+    result.normalCount = vec4(0.0);
+    if (index < lightTriangleCount()) {
+        const LightTriangle light = lightTriangle(index);
+        result.cornerCumulative = vec4(light.corner, light.cumulative);
+        result.edgeUDensity = vec4(light.edgeU, light.density);
+        result.edgeVTwoSided = vec4(light.edgeV, light.twoSided ? 1.0 : 0.0);
+        result.normalCount = vec4(light.normal, float(lightTriangleCount()));
+        result.average = vec4(light.radiance, 0.0);
+        result.radiance = vec4(lightRadiance(index, vec2(0.2, 0.3)), 0.0);
+    }
+    result.skyOtherSize = uvec4(0u, skySize(), 0u, 0u);
+    if (index < skySize() * skySize()) {
+        const SkyTexel texel = skyTexel(index);
+        result.skyRadianceDensity = vec4(texel.radiance, texel.density);
+        result.skyThreshold = vec4(texel.threshold, 0.0, 0.0, 0.0);
+        result.skyOtherSize.x = texel.other;
+        result.toSky = vec4(skyFromWorld() * vec3(1.0, 2.0, 3.0), 0.0);
+        result.fromSky = vec4(worldFromSky() * vec3(1.0, 2.0, 3.0), 0.0);
+    }
+    results[index] = result;
+}

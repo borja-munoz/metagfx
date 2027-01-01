@@ -4,6 +4,7 @@
 #include "metagfx/renderer/RayTracingMaterials.h"
 
 #include "BufferUpload.h"
+#include "metagfx/renderer/GlowingTriangles.h"
 #include "metagfx/renderer/TexturePages.h"
 #include "metagfx/rhi/Buffer.h"
 #include "metagfx/rhi/GraphicsDevice.h"
@@ -14,6 +15,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstring>
 #include <glm/gtc/packing.hpp>
 #include <utility>
 
@@ -34,11 +36,33 @@ struct GPUTriangle {
 static_assert(sizeof(GPUTriangle) == 48);
 constexpr uint32 TRIANGLE_WORDS = sizeof(GPUTriangle) / sizeof(uint32);
 
-struct GPUInstance {
-    glm::mat4 objectToWorld;
-    glm::mat4 normalMatrix;
+// The rest is in records of four words
+struct GPUHeader {
+    uint32 firstMaterial, firstLight, lightCount, padding;
 };
-static_assert(sizeof(GPUInstance) == 128);
+
+struct GPUInstance {
+    glm::vec4 directions[3];
+    glm::vec4 normals[3];
+};
+static_assert(sizeof(GPUInstance) == 96);
+
+struct GPULight {
+    glm::vec3 corner;
+    float cumulative;
+    glm::vec3 edgeU;
+    float density;
+    glm::vec3 edgeV;
+    uint32 mesh;
+    glm::vec3 normal;
+    uint32 triangle;
+    glm::vec3 radiance;
+    uint32 twoSided;
+};
+static_assert(sizeof(GPULight) == 80);
+
+// In GPUMaterial::flags, after those of MaterialTextureFlags
+constexpr uint32 MIRROR = 1u << 16, GLASS = 1u << 17, THIN = 1u << 18, TWO_SIDED = 1u << 19;
 
 struct GPUTexture {
     uint32 page = 0;
@@ -53,12 +77,21 @@ struct GPUMaterial {
     float roughness;
     glm::vec3 emissive;
     float metallic;
-    uint32 textureFlags;
+    uint32 flags;
     float specular;
-    uint32 padding[2];
+    float indexOfRefraction;
+    float lightDensity;
     GPUTexture textures[TEXTURE_SLOTS];
 };
 static_assert(sizeof(GPUMaterial) == 144);
+
+template <typename T>
+void AppendRecords(std::vector<glm::uvec4>& records, const T& value) {
+    static_assert(sizeof(T) % sizeof(glm::uvec4) == 0);
+    const size_t first = records.size();
+    records.resize(first + sizeof(T) / sizeof(glm::uvec4));
+    std::memcpy(&records[first], &value, sizeof(T));
+}
 
 // The combined map takes the place of the metallic one
 constexpr std::pair<MaterialTextureFlags, TextureSlot> TEXTURES[] = {
@@ -136,11 +169,16 @@ GPUMaterial PackMaterial(const Material& material, const TexturePages& pages) {
     result.emissive = material.GetEmissiveFactor();
     result.metallic = material.GetMetallic();
     result.specular = material.GetSpecular();
+    result.indexOfRefraction = material.GetIndexOfRefraction();
+    if (material.IsMirror()) result.flags |= MIRROR;
+    if (material.IsTransmissive()) result.flags |= GLASS;
+    if (material.IsThin()) result.flags |= THIN;
+    if (material.GlowsOnBothSides()) result.flags |= TWO_SIDED;
     for (const auto& [flag, slot] : TEXTURES) {
         const Image* image = material.GetMap(flag).image.get();
         const TexturePlacement* placement = image ? pages.Find(image) : nullptr;
         if (!placement) continue;
-        result.textureFlags |= static_cast<uint32>(flag);
+        result.flags |= static_cast<uint32>(flag);
         result.textures[slot] = { placement->page, image->srgb ? 1u : 0u, placement->offset.x | placement->offset.y << 16,
                                   placement->size.x | placement->size.y << 16 };
     }
@@ -148,6 +186,9 @@ GPUMaterial PackMaterial(const Material& material, const TexturePages& pages) {
 }
 
 } // namespace
+
+RayTracingMaterials::RayTracingMaterials(Ref<GraphicsDevice> device) : m_Device(std::move(device)) {}
+RayTracingMaterials::~RayTracingMaterials() = default;
 
 std::unique_ptr<RayTracingMaterials> RayTracingMaterials::Create(Ref<GraphicsDevice> device,
                                                                  const std::vector<SceneBVH::MeshView>& meshes,
@@ -165,14 +206,12 @@ std::unique_ptr<RayTracingMaterials> RayTracingMaterials::Create(Ref<GraphicsDev
     result->m_Pages = TexturePages::Create(*device, images);
     if (!result->m_Pages) return nullptr;
 
-    std::vector<GPUMaterial> packed;
     for (const Material* material : materials) {
-        packed.push_back(PackMaterial(material ? *material : Material(), *result->m_Pages));
+        AppendRecords(result->m_MaterialRecords, PackMaterial(material ? *material : Material(), *result->m_Pages));
     }
     const std::vector<uint32> triangles = PackTriangles(meshes);
     if (!UploadStorageBuffers(*device, {
             { triangles.data(), triangles.size() * sizeof(uint32), "Ray tracing triangles", &result->m_Triangles },
-            { packed.data(), packed.size() * sizeof(GPUMaterial), "Ray tracing materials", &result->m_Materials },
         }) || !result->SetTransforms(transforms)) {
         return nullptr;
     }
@@ -180,16 +219,55 @@ std::unique_ptr<RayTracingMaterials> RayTracingMaterials::Create(Ref<GraphicsDev
 }
 
 bool RayTracingMaterials::SetTransforms(const std::vector<glm::mat4>& transforms) {
-    std::vector<GPUInstance> instances;
-    for (const glm::mat4& transform : transforms) {
-        const glm::mat3 linear(transform);
-        GPUInstance instance{ transform, glm::mat4(glm::transpose(glm::inverse(linear))) };
-        instance.normalMatrix[3][3] = glm::determinant(linear) < 0.0f ? -1.0f : 1.0f;
-        instances.push_back(instance);
+    if (transforms.empty()) return false;
+    m_Transforms = transforms;
+    if (m_Lights) m_Lights->SetTransforms(transforms);
+    return UploadRecords(m_Lights.get());
+}
+
+bool RayTracingMaterials::AddLights(const std::vector<SceneBVH::MeshView>& meshes, const std::vector<const Material*>& materials) {
+    auto lights = std::make_unique<GlowingTriangles>(meshes, materials);
+    lights->SetTransforms(m_Transforms);
+    if (!UploadRecords(lights.get())) return false;
+    m_Lights = std::move(lights);
+    return true;
+}
+
+bool RayTracingMaterials::UploadRecords(const GlowingTriangles* lights) {
+    std::vector<glm::uvec4> records(1);  // For the header
+    for (const glm::mat4& transform : m_Transforms) {
+        const glm::mat3 linear(transform), normals = glm::transpose(glm::inverse(linear));
+        GPUInstance instance{};
+        for (int i = 0; i < 3; ++i) {
+            instance.directions[i] = glm::vec4(linear[i], 0.0f);
+            instance.normals[i] = glm::vec4(normals[i], 0.0f);
+        }
+        instance.directions[0].w = glm::determinant(linear) < 0.0f ? -1.0f : 1.0f;
+        AppendRecords(records, instance);
     }
-    return !instances.empty() &&
-           UploadStorageBuffers(*m_Device, { { instances.data(), instances.size() * sizeof(GPUInstance),
-                                               "Ray tracing instances", &m_Instances } });
+
+    GPUHeader header{};
+    header.firstMaterial = static_cast<uint32>(records.size() - 1);
+    constexpr size_t RECORDS = sizeof(GPUMaterial) / sizeof(glm::uvec4);
+    for (size_t mesh = 0; mesh < m_MaterialRecords.size() / RECORDS; ++mesh) {
+        GPUMaterial material;
+        std::memcpy(&material, &m_MaterialRecords[mesh * RECORDS], sizeof(material));
+        material.lightDensity = lights ? lights->GetMeshDensities()[mesh] : 0.0f;
+        AppendRecords(records, material);
+    }
+
+    header.firstLight = static_cast<uint32>(records.size() - 1);
+    if (lights) {
+        header.lightCount = static_cast<uint32>(lights->GetLights().size());
+        records.reserve(records.size() + lights->GetLights().size() * sizeof(GPULight) / sizeof(glm::uvec4));
+        for (const GlowingTriangles::Light& light : lights->GetLights()) {
+            AppendRecords(records, GPULight{ light.corner, light.cumulative, light.edgeU, light.density, light.edgeV, light.mesh,
+                                             light.normal, light.triangle, light.radiance, light.twoSided ? 1u : 0u });
+        }
+    }
+    std::memcpy(records.data(), &header, sizeof(header));
+    return UploadStorageBuffers(*m_Device, { { records.data(), records.size() * sizeof(glm::uvec4),
+                                               "Ray tracing materials and lights", &m_Records } });
 }
 
 std::vector<DescriptorBindingDesc> RayTracingMaterials::GetBindings(ShaderStage stages, uint32 first) const {
@@ -198,13 +276,12 @@ std::vector<DescriptorBindingDesc> RayTracingMaterials::GetBindings(ShaderStage 
         { first, DescriptorType::SampledTexture, stages, nullptr, m_Pages->GetColorPages(), m_Pages->GetSampler() },
         { first + 2, DescriptorType::SampledTexture, stages, nullptr, m_Pages->GetLinearPages(), m_Pages->GetSampler() },
         { first + 4, DescriptorType::StorageBuffer, stages, m_Triangles, nullptr, nullptr },
-        { first + 5, DescriptorType::StorageBuffer, stages, m_Instances, nullptr, nullptr },
-        { first + 6, DescriptorType::StorageBuffer, stages, m_Materials, nullptr, nullptr },
+        { first + 5, DescriptorType::StorageBuffer, stages, m_Records, nullptr, nullptr },
     };
 }
 
 uint64 RayTracingMaterials::GetMemory() const {
-    return m_Triangles->GetSize() + m_Instances->GetSize() + m_Materials->GetSize() + m_Pages->GetMemory();
+    return m_Triangles->GetSize() + m_Records->GetSize() + m_Pages->GetMemory();
 }
 
 } // namespace metagfx

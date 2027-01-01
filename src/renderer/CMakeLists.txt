@@ -4,8 +4,11 @@
 set(RENDERER_SOURCES
     BufferUpload.cpp
     BufferUpload.h
+    GlowingTriangles.cpp
     HitSurface.cpp
     PathTracer.cpp
+    SkyBuffer.cpp
+    SkyBuffer.h
     SkyLight.cpp
     Renderer.cpp
     RasterizationRenderer.cpp
@@ -18,6 +21,7 @@ set(RENDERER_SOURCES
 
 set(RENDERER_HEADERS
     ${CMAKE_SOURCE_DIR}/include/metagfx/renderer/PathTracer.h
+    ${CMAKE_SOURCE_DIR}/include/metagfx/renderer/GlowingTriangles.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/renderer/HitSurface.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/renderer/SkyLight.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/renderer/Renderer.h

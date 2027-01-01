@@ -16,9 +16,11 @@ struct Result {
     vec4 emissionMetallic;
     vec4 normalOcclusion;
     vec4 positionHit;
+    vec4 geometricNormalEta;
+    uvec4 flags;
 };
 
-layout(std430, binding = 11) writeonly buffer Results { Result results[]; };
+layout(std430, binding = 10) writeonly buffer Results { Result results[]; };
 
 void main() {
     const uvec3 id = gl_GlobalInvocationID;  // z = the instance, and the side
@@ -29,7 +31,7 @@ void main() {
     ray.direction = vec3(0.0, 0.0, -front);
     ray.tMax = 10.0;
 
-    Result result = Result(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+    Result result = Result(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), uvec4(0u));
     Hit hit;
     if (traceClosest(ray, hit)) {
         const Surface surface = getSurface(ray, hit);
@@ -37,6 +39,9 @@ void main() {
         result.emissionMetallic = vec4(surface.emission, surface.metallic);
         result.normalOcclusion = vec4(surface.normal, surface.occlusion);
         result.positionHit = vec4(surface.position, 1.0 + surface.specular);
+        result.geometricNormalEta = vec4(surface.geometricNormal, surface.eta);
+        result.flags = uvec4((surface.mirror ? 1u : 0u) | (surface.glass ? 2u : 0u) | (surface.thin ? 4u : 0u),
+                             surface.outside ? 1u : 0u, surface.shines ? 1u : 0u, floatBitsToUint(surface.lightDensity));
     }
     results[(id.z * GRID + id.y) * GRID + id.x] = result;
 }

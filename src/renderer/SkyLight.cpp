@@ -19,6 +19,38 @@ struct SkyMapping {
 
 static_assert(sizeof(SkyTexel) == 32, "SkyTexel must match the shaders");
 
+// Every pixel covers the same solid angle, so each new one is the average of the area that it covers
+SkyLight SkyLight::Resized(uint32 size) const {
+    if (m_Size == 0 || size == 0) return SkyLight(0, {}, m_WorldToLight);
+    const double scale = static_cast<double>(m_Size) / size;
+    struct Share {
+        uint32 pixel;
+        double part;
+    };
+    std::vector<std::vector<Share>> shares(size);  // The same for rows and columns
+    for (uint32 i = 0; i < size; ++i) {
+        const double start = i * scale, end = start + scale;
+        for (uint32 pixel = static_cast<uint32>(start); pixel < m_Size && pixel < end; ++pixel) {
+            const double part = std::min(end, pixel + 1.0) - std::max(start, static_cast<double>(pixel));
+            if (part > 0.0) shares[i].push_back({ pixel, part / scale });
+        }
+    }
+    std::vector<glm::vec3> pixels;
+    pixels.reserve(static_cast<size_t>(size) * size);
+    for (const auto& rows : shares) {
+        for (const auto& columns : shares) {
+            glm::dvec3 sum(0.0);
+            for (const Share& row : rows) {
+                for (const Share& column : columns) {
+                    sum += row.part * column.part * glm::dvec3(m_Texels[static_cast<size_t>(row.pixel) * m_Size + column.pixel].radiance);
+                }
+            }
+            pixels.emplace_back(sum);
+        }
+    }
+    return SkyLight(size, pixels, m_WorldToLight);
+}
+
 glm::vec3 SkyLight::GetDirection(const glm::vec2& position) { return shader::SkyMapping{}.skyDirection(position); }
 
 SkyLight::SkyLight(uint32 size, const std::vector<glm::vec3>& pixels, const glm::mat3& worldToLight)

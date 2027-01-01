@@ -14,6 +14,7 @@
 
 namespace metagfx {
 
+class GlowingTriangles;
 class Material;
 class TexturePages;
 
@@ -24,6 +25,8 @@ class GraphicsDevice;
 
 class RayTracingMaterials {
 public:
+    ~RayTracingMaterials();
+
     // The meshes and transforms have to be those that the scene was made from. materials has one per
     // mesh, and null stands for the default material. Later changes to them are not seen. Waits for the
     // GPU, so it must not be called while recording a frame. Null if the device cannot do it.
@@ -35,19 +38,26 @@ public:
     // After moving the instances of the scene. Descriptor sets need the new bindings.
     bool SetTransforms(const std::vector<glm::mat4>& transforms);
 
-    static constexpr uint32 BINDING_COUNT = 7;
+    // For path_scene.glsl: also store the triangles that glow. Takes what Create() did. Descriptor sets need the new
+    // bindings. Waits for the GPU. Returns false, without changing anything, if there are too many for the device.
+    bool AddLights(const std::vector<SceneBVH::MeshView>& meshes, const std::vector<const Material*>& materials);
+
+    static constexpr uint32 BINDING_COUNT = 6;
     // For surface.glsl, where first is SURFACE_BINDING
     std::vector<rhi::DescriptorBindingDesc> GetBindings(rhi::ShaderStage stages, uint32 first) const;
 
     uint64 GetMemory() const;  // Bytes on the GPU
 
 private:
-    explicit RayTracingMaterials(Ref<rhi::GraphicsDevice> device) : m_Device(std::move(device)) {}
+    explicit RayTracingMaterials(Ref<rhi::GraphicsDevice> device);
+    bool UploadRecords(const GlowingTriangles* lights);
 
     Ref<rhi::GraphicsDevice> m_Device;
     Ref<rhi::Buffer> m_Triangles;
-    Ref<rhi::Buffer> m_Instances;
-    Ref<rhi::Buffer> m_Materials;
+    Ref<rhi::Buffer> m_Records;  // Instances, materials and lights
+    std::vector<glm::uvec4> m_MaterialRecords;
+    std::vector<glm::mat4> m_Transforms;
+    std::unique_ptr<GlowingTriangles> m_Lights;  // Null without AddLights()
     std::shared_ptr<const TexturePages> m_Pages;
 };
 
