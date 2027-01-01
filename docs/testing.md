@@ -75,7 +75,7 @@ Lavapipe crashes when it builds acceleration structures if its vectors are not 2
 
 [`tests/colab_gpu_tests.ipynb`](../tests/colab_gpu_tests.ipynb) runs the GPU tests on Google Colab, whose free T4 has ray tracing cores. Open it in Colab, choose the T4 and run all cells. It looks for a Vulkan driver with ray queries, builds the project from GitHub and prints a summary.
 
-On 2027-01-01, all 6 GPU tests passed on a Tesla T4 (driver 580.82.07, Ubuntu 24.04). The driver offers ray queries without installing anything. The version tested did not log which ray tracing path it used. The notebook now fails if it was not hardware.
+On 2027-01-01, all 6 GPU tests passed on a Tesla T4 (driver 580.82.07, Ubuntu 24.04), on both ray tracing paths. The driver offers ray queries without installing anything. The notebook fails if the device does not offer the hardware path.
 
 It does not measure speed, and does not run the image tests, which need a window. Colab does not allow automated use, so it cannot be part of the GitHub runs.
 

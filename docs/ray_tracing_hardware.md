@@ -62,8 +62,8 @@ Ray queries fit MetaGFX: shadows are traced in `model.frag`, all materials share
 
 | Feature | State | Where |
 |---|---|---|
-| Acceleration structures, built on the GPU | Metal ✅, Vulkan ✅ (tested on Lavapipe), Direct3D 12 planned | 6.2, 6.4, 8.2 |
-| Ray queries in compute and fragment shaders | Metal ✅, Vulkan ✅ (tested on Lavapipe), Direct3D 12 planned | 6.2, 6.4, 8.2 |
+| Acceleration structures, built on the GPU | Metal ✅, Vulkan ✅, Direct3D 12 planned | 6.2, 6.4, 8.2 |
+| Ray queries in compute and fragment shaders | Metal ✅, Vulkan ✅, Direct3D 12 planned | 6.2, 6.4, 8.2 |
 | Instances | ✅ | 6.2 |
 | Updating in place | In the RHI and tested, not used by the application | 6.2 |
 | Stopping at the first hit, for shadows | ✅ | 6.2 |

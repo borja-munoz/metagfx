@@ -228,6 +228,7 @@ Define abstract interfaces for:
 
 **Note**: This implements the **Rasterization Mode** shadow system. Future milestones will add:
 - **Milestone 6.3** (Hybrid Mode): Ray-traced shadows for every light, with soft edges
+- **Milestone 6.4** (Hybrid Mode): Hardware ray tracing on Vulkan, with ray queries
 - **Milestone 7.1** (Path Tracing Mode): Physically accurate soft shadows via path tracing
 
 ---
@@ -388,9 +389,12 @@ See `claude/milestone_6_3/implementation_plan.md` for the detailed plan, and `cl
 **Goal**: The hardware path of Milestone 6.2 on Vulkan
 
 - VK_KHR_acceleration_structure and VK_KHR_ray_query, behind the existing RHI interfaces
-- Tested on Lavapipe. On real hardware by hand, if Google Colab or MoltenVK allow it
+- `--ray-tracing compute|hardware` to choose the path
+- Tested on Lavapipe, and by hand on an NVIDIA T4 on Google Colab. MoltenVK has no ray queries yet
 
 **Deliverable**: The same hits as the CPU BVH through Vulkan ray queries
+
+See `claude/milestone_6_4/implementation_plan.md` for the detailed plan.
 
 ---
 
@@ -694,7 +698,7 @@ This means:
 - Ray queries on hardware (Metal, Vulkan) and in compute shaders
 - Automated tests, **ray-traced shadows**
 - **Deliverable**: Hybrid rasterization + RT (30-60 FPS)
-- **Current Status**: Milestones 6.1 to 6.3 complete
+- **Current Status**: Complete
 
 ### Phase 7: Path Tracing Mode (Milestones 7.1-7.4)
 - Materials for ray tracing
@@ -712,4 +716,4 @@ This means:
 - Production pipeline (asset management, offline rendering, editor)
 - Final optimization and documentation
 
-**Current Focus**: Milestone 6.4 - Vulkan Ray Queries
+**Current Focus**: Milestone 7.1 - Materials for Ray Tracing

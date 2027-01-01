@@ -189,7 +189,7 @@ Ray queries on the CPU (Milestone 6.1):
 #### [GPU Ray Tracing](ray_tracing.md)
 **Topics**: Compute shaders, hardware ray tracing, ray-traced shadows, debug view
 
-Ray tracing in shaders on every backend (Milestones 6.2 and 6.3):
+Ray tracing in shaders on every backend (Milestones 6.2 to 6.4):
 - One shader interface with two paths: compute shaders (all backends) and hardware (Metal)
 - Uploading the BVH and building acceleration structures
 - Ray-traced shadows with soft edges, and their comparison with shadow maps
@@ -375,7 +375,7 @@ cd bin
 ```
 
 ### Project Status
-**Current Milestone**: 6.3 (Ray-Traced Shadows) ✅ Complete
+**Current Milestone**: 6.4 (Vulkan Ray Queries) ✅ Complete
 **Implemented Features**:
 - ✅ **Vulkan backend** (Windows, Linux, macOS)
 - ✅ **Metal backend** (macOS, iOS-ready)
@@ -408,7 +408,6 @@ cd bin
 - ✅ **HDR environment map pipeline** — PFM loader, equirectangular→cubemap (R16F), irradiance cubemap (Fibonacci Monte Carlo, R16F)
 
 **Next Milestones**:
-- 6.4: Vulkan Ray Queries
 - 7.1: Materials for Ray Tracing
 - 8.1: Direct3D 12 Implementation (Windows) - Postponed to Phase 8
 
