@@ -715,8 +715,8 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
             Material mat(albedo, roughness, metallic);
             mat.SetTransmissive(m1.IsTransmissive() && m2.IsTransmissive());
             // Prefer the textured material's albedo map
-            if (m1.HasAlbedoMap())      mat.SetAlbedoMap(m1.GetAlbedoMap());
-            else if (m2.HasAlbedoMap()) mat.SetAlbedoMap(m2.GetAlbedoMap());
+            if (m1.HasAlbedoMap())      mat.SetAlbedoMap(m1.GetMap(MaterialTextureFlags::HasAlbedoMap));
+            else if (m2.HasAlbedoMap()) mat.SetAlbedoMap(m2.GetMap(MaterialTextureFlags::HasAlbedoMap));
             return mat;
         } else if (it1 != m_NamedMaterials.end()) {
             return it1->second;
@@ -862,11 +862,7 @@ void PbrtParser::HandleTexture(PbrtLexer& lex) {
 
     // "float" channel → UNORM (linear scalar data: roughness, metallic, AO, bump)
     // "spectrum"/"rgb" channel → SRGB (colour data with gamma correction)
-    rhi::Format fmt = (texChannel == "float")
-                          ? rhi::Format::R8G8B8A8_UNORM
-                          : rhi::Format::R8G8B8A8_SRGB;
-
-    auto tex = utils::CreateTextureFromImage(m_Device, img, fmt);
+    const MaterialTexture tex = CreateMaterialTexture(m_Device, img, texChannel != "float");
     utils::FreeImage(img);
 
     if (tex) {

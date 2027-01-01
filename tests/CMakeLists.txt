@@ -7,10 +7,12 @@ add_executable(metagfx_tests
     CameraTests.cpp
     IntersectTests.cpp
     SceneBVHTests.cpp
+    TexturePagesTests.cpp
     Test.h
     TestGeometry.h
     TestUtils.h
     # Compiled in directly, to avoid building the whole engine
+    ${CMAKE_SOURCE_DIR}/src/renderer/TexturePages.cpp
     ${CMAKE_SOURCE_DIR}/src/scene/BVH.cpp
     ${CMAKE_SOURCE_DIR}/src/scene/Camera.cpp
     ${CMAKE_SOURCE_DIR}/src/scene/SceneBVH.cpp
@@ -27,6 +29,7 @@ add_executable(metagfx_gpu_tests
     ComputeTests.cpp
     GPUTest.h
     RayTracingTests.cpp
+    SurfaceTests.cpp
     TextureArrayTests.cpp
     Test.h
     TestGeometry.h
@@ -34,8 +37,11 @@ add_executable(metagfx_gpu_tests
     # Compiled in directly, to avoid building the whole engine
     ${CMAKE_SOURCE_DIR}/src/renderer/BufferUpload.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/RayTracingCheck.cpp
+    ${CMAKE_SOURCE_DIR}/src/renderer/RayTracingMaterials.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/RayTracingScene.cpp
+    ${CMAKE_SOURCE_DIR}/src/renderer/TexturePages.cpp
     ${CMAKE_SOURCE_DIR}/src/scene/BVH.cpp
+    ${CMAKE_SOURCE_DIR}/src/scene/Material.cpp
     ${CMAKE_SOURCE_DIR}/src/scene/SceneBVH.cpp
 )
 

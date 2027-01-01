@@ -6,7 +6,6 @@
 
 #include "metagfx/core/Types.h"
 #include "metagfx/rhi/Types.h"
-#include "metagfx/scene/SceneBVH.h"
 
 #include <glm/glm.hpp>
 #include <memory>
@@ -15,6 +14,7 @@
 namespace metagfx {
 
 class Camera;
+class RayTracingMaterials;
 class RayTracingScene;
 
 namespace rhi {
@@ -29,22 +29,23 @@ enum class RayTracingViewMode : uint32 {
     Normals,    // In world space, with the colors of the Normals shadow debug mode
     Distance,   // Brighter is closer
     Meshes,
-    Instances
+    Instances,
+    Albedo,
+    Roughness,
+    Metallic
 };
 
 class RayTracingView {
 public:
     static constexpr uint32 FRAMES_IN_FLIGHT = 2;
 
-    // For the path of the scene. The meshes and transforms have to be those that the scene was
-    // made from. Waits for the GPU, so it must not be called while recording a frame. Null if the
-    // device cannot do it.
+    // For the path of the scene. Waits for the GPU, so it must not be called while recording a frame.
+    // Null if the device cannot do it.
     static std::unique_ptr<RayTracingView> Create(Ref<rhi::GraphicsDevice> device, const RayTracingScene& scene,
-                                                  const std::vector<SceneBVH::MeshView>& meshes,
-                                                  const std::vector<glm::mat4>& transforms);
+                                                  const RayTracingMaterials& materials);
 
-    // After moving the instances of the scene. No frame may be in flight.
-    bool SetTransforms(const RayTracingScene& scene, const std::vector<glm::mat4>& transforms);
+    // After moving the instances of both. No frame may be in flight.
+    void SetScene(const RayTracingScene& scene, const RayTracingMaterials& materials);
 
     // Before recording a frame. Returns false if an image of this size is not possible.
     bool Prepare(uint32 width, uint32 height);
@@ -63,9 +64,7 @@ private:
     bool CreatePipelines(bool hardware);
 
     Ref<rhi::GraphicsDevice> m_Device;
-    std::vector<rhi::DescriptorBindingDesc> m_SceneBindings;
-    Ref<rhi::Buffer> m_Normals;
-    Ref<rhi::Buffer> m_NormalMatrices;
+    std::vector<rhi::DescriptorBindingDesc> m_SceneBindings;  // And those of the materials
 
     uint32 m_Width = 0, m_Height = 0;
     struct Frame {

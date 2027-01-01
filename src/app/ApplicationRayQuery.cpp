@@ -107,7 +107,10 @@ RayTracingScene* Application::EnsureRayTracingScene() {
 bool Application::PrepareRayTracedView() {
     const RayTracingScene* scene = EnsureRayTracingScene();
     if (scene && !m_RayTracingView) {
-        m_RayTracingView = RayTracingView::Create(m_Device, *scene, GetMeshViews(), m_InstanceTransforms);
+        std::vector<const Material*> materials;
+        for (const auto& mesh : m_Model->GetMeshes()) materials.push_back(mesh ? mesh->GetMaterial() : nullptr);
+        m_RayTracingMaterials = RayTracingMaterials::Create(m_Device, GetMeshViews(), materials, m_InstanceTransforms);
+        if (m_RayTracingMaterials) m_RayTracingView = RayTracingView::Create(m_Device, *scene, *m_RayTracingMaterials);
         m_Device->SetActiveDescriptorSetLayout(m_DescriptorSet[0]);  // Changed to create the pipelines
     }
     const auto swapChain = m_Device->GetSwapChain();
@@ -122,6 +125,7 @@ bool Application::PrepareRayTracedView() {
 void Application::ReleaseRayTracingScene() {
     if (m_RayTracingScene || m_RayTracingView) m_Device->WaitIdle();  // Frames in flight may use them
     m_RayTracingView.reset();
+    m_RayTracingMaterials.reset();
     m_RayTracingScene.reset();
     m_TraceBindingsChanged = UsesTracedShadows();  // Those still in use keep their buffers until then
     m_RayTracingStatus.clear();
@@ -143,8 +147,12 @@ void Application::UpdateSceneBVHInstances() {
         updated = compute->SetInstances(*m_SceneBVH);
     }
     if (!updated) ReleaseRayTracingScene();
-    if (m_RayTracingView && !m_RayTracingView->SetTransforms(*m_RayTracingScene, m_InstanceTransforms)) {
-        ReleaseRayTracingScene();
+    if (m_RayTracingView) {
+        if (m_RayTracingMaterials->SetTransforms(m_InstanceTransforms)) {
+            m_RayTracingView->SetScene(*m_RayTracingScene, *m_RayTracingMaterials);
+        } else {
+            ReleaseRayTracingScene();
+        }
     }
     m_TraceBindingsChanged = UsesTracedShadows();
 }
@@ -292,7 +300,7 @@ void Application::DrawRayQueryControls() {
                           "Only the model is traced, at full detail.");
     }
     if (m_ShowRayTracedView) {
-        const char* modes[] = { "Normals", "Distance", "Meshes", "Instances" };
+        const char* modes[] = { "Normals", "Distance", "Meshes", "Instances", "Albedo", "Roughness", "Metallic" };
         int mode = static_cast<int>(m_RayTracingViewMode);
         if (ImGui::Combo("Show", &mode, modes, IM_ARRAYSIZE(modes))) {
             m_RayTracingViewMode = static_cast<RayTracingViewMode>(mode);
@@ -312,7 +320,7 @@ void Application::DrawRayQueryControls() {
     if (m_RayTracingScene) {
         ImGui::Text("GPU memory:    %.1f MB", static_cast<double>(m_RayTracingScene->GetMemory()) / 1e6);
         if (m_RayTracingView) {
-            ImGui::Text("  and the view: %.1f MB", static_cast<double>(m_RayTracingView->GetMemory()) / 1e6);
+            ImGui::Text("  and the view: %.1f MB", static_cast<double>(m_RayTracingView->GetMemory() + m_RayTracingMaterials->GetMemory()) / 1e6);
         }
         ImGui::Text("GPU build:     %.0f ms", m_RayTracingBuildMs);
     }

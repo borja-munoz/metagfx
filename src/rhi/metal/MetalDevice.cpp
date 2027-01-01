@@ -39,6 +39,7 @@ MetalDevice::MetalDevice(SDL_Window* window) : m_Window(window) {
     m_DeviceInfo.apiVersion = 0; // Metal doesn't have a version number like Vulkan
     m_DeviceInfo.rayTracing = m_Context.supportsRayTracing ? RayTracingSupport::Hardware : RayTracingSupport::Compute;
     m_DeviceInfo.maxStorageBufferSize = m_Context.device->maxBufferLength();
+    m_DeviceInfo.maxTextureSize = 16384;  // On every Mac, and on iOS devices since 2015
 
     METAGFX_INFO << "Metal device initialized: " << m_DeviceInfo.deviceName;
 }

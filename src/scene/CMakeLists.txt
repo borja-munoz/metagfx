@@ -7,6 +7,7 @@ set(SCENE_SOURCES
     Light.cpp
     LoopSubdivision.cpp
     Material.cpp
+    MaterialTexture.cpp
     Mesh.cpp
     Model.cpp
     PlanarMirror.cpp
@@ -24,6 +25,7 @@ set(SCENE_HEADERS
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/Light.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/LoopSubdivision.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/Material.h
+    ${CMAKE_SOURCE_DIR}/include/metagfx/scene/MaterialTexture.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/Mesh.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/Model.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/scene/PlanarMirror.h

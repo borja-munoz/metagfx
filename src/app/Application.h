@@ -12,6 +12,7 @@
 #include "metagfx/scene/Model.h"
 #include "metagfx/scene/Scene.h"
 #include "metagfx/renderer/RayTracingScene.h"
+#include "metagfx/renderer/RayTracingMaterials.h"
 #include "metagfx/renderer/RayTracingView.h"
 #include "metagfx/scene/SceneBVH.h"
 #include "metagfx/scene/PlanarMirror.h"
@@ -367,7 +368,9 @@ private:
     float m_RayTracingBuildMs = 0.0f;
     std::string m_RayTracingStatus;
     bool m_RayTracingPathChanged = false;
-    std::unique_ptr<RayTracingView> m_RayTracingView;  // Belongs to m_RayTracingScene
+    // Both belong to m_RayTracingScene, and exist once the view was shown
+    std::unique_ptr<RayTracingMaterials> m_RayTracingMaterials;
+    std::unique_ptr<RayTracingView> m_RayTracingView;
     bool m_ShowRayTracedView = false;
     RayTracingViewMode m_RayTracingViewMode = RayTracingViewMode::Normals;
     bool m_CompareRayTracing = false;  // At the start of the next frame, since it waits for the GPU

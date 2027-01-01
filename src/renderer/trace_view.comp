@@ -4,6 +4,8 @@
 // Traces one ray per pixel and writes its color, for trace_view.frag to draw (RayTracingView.cpp)
 
 #include "trace.glsl"
+#define SURFACE_BINDING 5
+#include "surface.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -11,6 +13,9 @@ const uint MODE_NORMALS = 0u;
 const uint MODE_DISTANCE = 1u;
 const uint MODE_MESHES = 2u;
 const uint MODE_INSTANCES = 3u;
+const uint MODE_ALBEDO = 4u;
+const uint MODE_ROUGHNESS = 5u;
+const uint MODE_METALLIC = 6u;
 
 // The start of the rays on the near plane, and the way from there to the far plane. Both change
 // evenly from pixel to pixel, so the CPU only computes them at the corners.
@@ -26,27 +31,7 @@ layout(std140, binding = 4) uniform View {
     float distanceScale;  // Shown as medium gray
 } view;
 
-// Where each mesh starts, then the three corner normals of every triangle
-layout(std430, binding = 5) readonly buffer Normals { uint normals[]; };
-layout(std430, binding = 6) readonly buffer NormalMatrices { mat4 normalMatrices[]; };  // Of each instance
-layout(std430, binding = 7) writeonly buffer Pixels { uint pixels[]; };
-
-vec3 unpackNormal(uint packed) {
-    const vec2 p = unpackSnorm2x16(packed);
-    vec3 normal = vec3(p, 1.0 - abs(p.x) - abs(p.y));
-    const float fold = max(-normal.z, 0.0);
-    normal.x += normal.x >= 0.0 ? -fold : fold;
-    normal.y += normal.y >= 0.0 ? -fold : fold;
-    return normalize(normal);
-}
-
-vec3 worldNormal(Hit hit) {
-    const uint corner = normals[hit.mesh] + 3u * hit.triangle;
-    const vec3 normal = (1.0 - hit.barycentrics.x - hit.barycentrics.y) * unpackNormal(normals[corner]) +
-                        hit.barycentrics.x * unpackNormal(normals[corner + 1u]) +
-                        hit.barycentrics.y * unpackNormal(normals[corner + 2u]);
-    return normalize(mat3(normalMatrices[hit.instance]) * normal);
-}
+layout(std430, binding = 12) writeonly buffer Pixels { uint pixels[]; };
 
 // Distinct for consecutive numbers
 vec3 indexColor(uint index) {
@@ -56,11 +41,17 @@ vec3 indexColor(uint index) {
     return value * mix(vec3(1.0), rgb, 0.65);
 }
 
-vec3 shade(Hit hit) {
-    if (view.mode == MODE_NORMALS) return worldNormal(hit) * 0.5 + 0.5;
+vec3 shade(Ray ray, Hit hit) {
+    if (view.mode == MODE_NORMALS) return vertexNormal(hit) * 0.5 + 0.5;
     if (view.mode == MODE_DISTANCE) return vec3(view.distanceScale / (view.distanceScale + hit.t));
+    if (view.mode >= MODE_ALBEDO) {
+        const Surface surface = getSurface(ray, hit);
+        if (view.mode == MODE_ROUGHNESS) return vec3(surface.roughness);
+        if (view.mode == MODE_METALLIC) return vec3(surface.metallic);
+        return pow(surface.albedo, vec3(1.0 / 2.2));  // As in model.frag
+    }
     // Some light, to show the shape
-    const float light = 0.7 + 0.3 * dot(worldNormal(hit), normalize(vec3(0.4, 0.8, 0.45)));
+    const float light = 0.7 + 0.3 * dot(vertexNormal(hit), normalize(vec3(0.4, 0.8, 0.45)));
     return light * indexColor(view.mode == MODE_MESHES ? hit.mesh : hit.instance);
 }
 
@@ -78,6 +69,6 @@ void main() {
 
     Hit hit;
     vec3 color = vec3(0.0);
-    if (traceClosest(cameraRay, hit)) color = shade(hit);
+    if (traceClosest(cameraRay, hit)) color = shade(cameraRay, hit);
     pixels[pixel.y * view.size.x + pixel.x] = packUnorm4x8(vec4(color, 1.0));
 }

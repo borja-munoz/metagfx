@@ -1,6 +1,6 @@
 # Milestone 7.1: Materials for Ray Tracing – Implementation Plan
 
-**Status**: Phase 1 complete, except for the check with Vulkan validation on GitHub
+**Status**: Phase 1 complete, except for the check with Vulkan validation on GitHub. Phase 2 implemented, to be checked by the user
 
 ## Goal
 
@@ -75,6 +75,8 @@ Lights and settings are uniform buffers. The path tracer will need more, for acc
 
 `model.frag` derives the tangent from neighboring pixels, which a ray does not have. Each triangle gets its own tangent, from the same formula with its corners. The sign depends on the winding, and mirrored texture coordinates need a test.
 
+Found in Phase 2: **that formula points the wrong way**. Its result depends on which way the texture lies on the screen. For glTF, where v grows downwards, the vertical direction of the normal map is reversed, and the horizontal one too if the texture is mirrored. In PBRT scenes, where v grows upwards, the horizontal one is reversed. `surface.glsl` does the same for now, so that both images match.
+
 ---
 
 ## Phase 1 – One Scene, and Texture Arrays
@@ -96,8 +98,11 @@ Lights and settings are uniform buffers. The path tracer will need more, for acc
 
 **Exit criteria**: the Albedo mode shows every texture in the right place in all scenes, on all backends.
 
+**Result**: compared with the rasterizer at full detail and without anisotropic filtering, at most 0.07% of the model's pixels differ by more than 8 of 255 (albedo in five scenes, every map of the helmet). With anisotropic filtering it is up to 2%. Comparisons need traced shadows, since the rasterizer draws simplified meshes otherwise.
+
 ## Phase 3 – Colors
 
+- **Normal maps first**: fix their direction in `model.frag` and `surface.glsl`.
 - **Shared shading**: the lighting of `model.frag` moves to `shading.glsl`, which `trace_view.comp` includes too. The approved images must not change.
 - **Colors mode**: direct light from all lights with ray-traced shadows, ambient light or IBL, emission, exposure. The skybox appears where a ray hits nothing.
 - **`--view colors`**, so that image tests can show it.

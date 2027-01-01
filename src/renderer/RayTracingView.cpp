@@ -3,8 +3,8 @@
 // ============================================================================
 #include "metagfx/renderer/RayTracingView.h"
 
-#include "BufferUpload.h"
 #include "metagfx/core/Logger.h"
+#include "metagfx/renderer/RayTracingMaterials.h"
 #include "metagfx/renderer/RayTracingScene.h"
 #include "metagfx/rhi/Buffer.h"
 #include "metagfx/rhi/CommandBuffer.h"
@@ -13,11 +13,6 @@
 #include "metagfx/rhi/Pipeline.h"
 #include "metagfx/rhi/Shader.h"
 #include "metagfx/scene/Camera.h"
-#include "metagfx/scene/Mesh.h"
-
-#include <algorithm>
-#include <cmath>
-#include <glm/gtc/packing.hpp>
 
 namespace metagfx {
 
@@ -56,59 +51,12 @@ struct SizeUniforms {
     glm::uvec2 padding{ 0 };
 };
 
-// Octahedral mapping. The result is never zero.
-uint32 PackNormal(const glm::vec3& normal) {
-    const glm::vec3 n = normal / (std::abs(normal.x) + std::abs(normal.y) + std::abs(normal.z));
-    glm::vec2 p(n);
-    if (n.z < 0.0f) {
-        p.x = (1.0f - std::abs(n.y)) * (n.x >= 0.0f ? 1.0f : -1.0f);
-        p.y = (1.0f - std::abs(n.x)) * (n.y >= 0.0f ? 1.0f : -1.0f);
-    }
-    return glm::packSnorm2x16(p);
-}
-
-bool IsUsable(const glm::vec3& normal) {
-    const float length = glm::length(normal);
-    return std::isfinite(length) && length > 1e-12f;
-}
-
-// The layout that trace_view.comp describes
-std::vector<uint32> PackNormals(const std::vector<SceneBVH::MeshView>& meshes) {
-    std::vector<uint32> result(meshes.size());
-    for (size_t i = 0; i < meshes.size(); ++i) {
-        const std::vector<Vertex>& vertices = meshes[i].vertices;
-        const std::vector<uint32>& indices = meshes[i].indices;
-        result[i] = static_cast<uint32>(result.size());
-        for (size_t first = 0; first + 2 < indices.size(); first += 3) {
-            const uint32* corners = &indices[first];
-            const bool valid = std::max({ corners[0], corners[1], corners[2] }) < vertices.size();
-            glm::vec3 fallback(0.0f, 1.0f, 0.0f);
-            if (valid) {
-                const glm::vec3 a = vertices[corners[0]].position;
-                const glm::vec3 normal = glm::cross(vertices[corners[1]].position - a, vertices[corners[2]].position - a);
-                if (IsUsable(normal)) fallback = glm::normalize(normal);
-            }
-            for (int corner = 0; corner < 3; ++corner) {
-                const glm::vec3 normal = valid ? vertices[corners[corner]].normal : fallback;
-                result.push_back(PackNormal(IsUsable(normal) ? normal : fallback));
-            }
-        }
-    }
-    return result;
-}
-
 } // namespace
 
 std::unique_ptr<RayTracingView> RayTracingView::Create(Ref<GraphicsDevice> device, const RayTracingScene& scene,
-                                                       const std::vector<SceneBVH::MeshView>& meshes,
-                                                       const std::vector<glm::mat4>& transforms) {
+                                                       const RayTracingMaterials& materials) {
     std::unique_ptr<RayTracingView> view(new RayTracingView(device));
-    const std::vector<uint32> normals = PackNormals(meshes);
-    if (!UploadStorageBuffers(*device, { { normals.data(), normals.size() * sizeof(uint32), "Ray tracing normals",
-                                           &view->m_Normals } }) ||
-        !view->SetTransforms(scene, transforms)) {
-        return nullptr;
-    }
+    view->SetScene(scene, materials);
 
     for (Frame& frame : view->m_Frames) {
         BufferDesc desc{};
@@ -124,19 +72,11 @@ std::unique_ptr<RayTracingView> RayTracingView::Create(Ref<GraphicsDevice> devic
     return view;
 }
 
-bool RayTracingView::SetTransforms(const RayTracingScene& scene, const std::vector<glm::mat4>& transforms) {
-    std::vector<glm::mat4> matrices;
-    for (const glm::mat4& transform : transforms) {
-        matrices.push_back(glm::mat4(glm::transpose(glm::inverse(glm::mat3(transform)))));
-    }
-    if (matrices.empty()) return false;
-    if (!UploadStorageBuffers(*m_Device, { { matrices.data(), matrices.size() * sizeof(glm::mat4),
-                                             "Ray tracing normal matrices", &m_NormalMatrices } })) {
-        return false;
-    }
+void RayTracingView::SetScene(const RayTracingScene& scene, const RayTracingMaterials& materials) {
     m_SceneBindings = scene.GetBindings(ShaderStage::Compute, 0);
+    const auto bindings = materials.GetBindings(ShaderStage::Compute, 5);
+    m_SceneBindings.insert(m_SceneBindings.end(), bindings.begin(), bindings.end());
     if (m_Width > 0) CreateDescriptorSets();
-    return true;
 }
 
 bool RayTracingView::Prepare(uint32 width, uint32 height) {
@@ -166,9 +106,7 @@ void RayTracingView::CreateDescriptorSets() {
         DescriptorSetDesc desc;
         desc.bindings = m_SceneBindings;
         desc.bindings.push_back({ 4, DescriptorType::UniformBuffer, compute, frame.view, nullptr, nullptr });
-        desc.bindings.push_back({ 5, DescriptorType::StorageBuffer, compute, m_Normals, nullptr, nullptr });
-        desc.bindings.push_back({ 6, DescriptorType::StorageBuffer, compute, m_NormalMatrices, nullptr, nullptr });
-        desc.bindings.push_back({ 7, DescriptorType::ReadWriteStorageBuffer, compute, frame.pixels, nullptr, nullptr });
+        desc.bindings.push_back({ 12, DescriptorType::ReadWriteStorageBuffer, compute, frame.pixels, nullptr, nullptr });
         frame.traceSet = m_Device->CreateDescriptorSet(desc);
         frame.traceSet->Update();
 
@@ -244,7 +182,7 @@ void RayTracingView::Draw(CommandBuffer& cmd, uint32 frameIndex) {
 }
 
 uint64 RayTracingView::GetMemory() const {
-    return m_Normals->GetSize() + m_NormalMatrices->GetSize() + FRAMES_IN_FLIGHT * m_Frames[0].pixels->GetSize();
+    return FRAMES_IN_FLIGHT * m_Frames[0].pixels->GetSize();
 }
 
 } // namespace metagfx

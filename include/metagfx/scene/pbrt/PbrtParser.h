@@ -127,7 +127,7 @@ private:
 
     // Named materials/textures are global (not scoped to attribute blocks)
     std::map<std::string, Material>           m_NamedMaterials;
-    std::map<std::string, Ref<rhi::Texture>>  m_NamedTextures;  // all GPU textures (color + float)
+    std::map<std::string, MaterialTexture>    m_NamedTextures;  // Color and float
 
     // Object instancing state
     std::map<std::string, std::vector<PbrtMesh>> m_NamedObjects;
