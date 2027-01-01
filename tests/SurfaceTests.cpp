@@ -196,7 +196,7 @@ void CheckMaterial(const Ref<GraphicsDevice>& device, const Material& material, 
             const glm::vec2 place = (glm::vec2(cell) + 0.5f) / float(GRID);
             const glm::vec2 local(mirror > 0.0f ? place.x : 1.0f - place.x, place.y);
             const glm::vec2 texCoord = uvMatrix * local + uvOffset;
-            misses += result.hit != 1.0f;
+            misses += result.hit != 1.0f + material.GetSpecular();  // 0 without a hit
             positions += !Near(result.position, glm::vec3(place.x + 10.0f * (layer / 2), place.y, 0.0f), 1e-4f);
 
             const auto sample = [&](MaterialTextureFlags flag) { return Sample(material.GetMap(flag), texCoord); };
@@ -256,6 +256,7 @@ GPU_TEST(Surface) {
 
     // Any map can be in either color space
     Material combined = plain;
+    combined.SetSpecular(0.25f);
     combined.SetMetallicRoughnessMap(MakeTexture(*device, random, 11, 6, false));
     combined.SetNormalMap(MakeTexture(*device, random, 6, 6, true));
     CheckMaterial(device, combined, rotated, glm::vec2(0.25f, 0.5f));

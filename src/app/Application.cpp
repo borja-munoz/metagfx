@@ -2311,6 +2311,9 @@ void Application::RenderImGui(Ref<rhi::CommandBuffer> cmd, Ref<rhi::Texture> bac
         colorAttachment->setLoadAction(MTL::LoadActionLoad);  // Keep existing content
         colorAttachment->setStoreAction(MTL::StoreActionStore);
 
+        // ImGui does not use depth, but its pipeline has to name the format of the pass
+        renderPassDesc->depthAttachment()->setTexture(std::static_pointer_cast<rhi::MetalTexture>(m_DepthBuffer)->GetHandle());
+
         ImGui_ImplMetal_NewFrame(renderPassDesc);
         renderPassDesc->release();
 

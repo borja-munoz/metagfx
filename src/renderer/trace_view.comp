@@ -80,7 +80,7 @@ vec3 shadeColors(Ray ray, Hit hit, uvec2 pixel) {
                                        view.shadowBias, view.shadowRays, pixel, i);
         }
         color += calculatePBRLighting(lights[i], surface.position, surface.normal, toViewer, surface.albedo,
-                                      surface.roughness, surface.metallic, visible);
+                                      surface.roughness, surface.metallic, surface.specular, visible);
     }
 
     if (view.enableIBL != 0u) {
@@ -90,7 +90,7 @@ vec3 shadeColors(Ray ray, Hit hit, uvec2 pixel) {
                                             environmentLod(surface.roughness)).rgb;
         const vec2 brdf = textureLod(brdfLUT, vec2(NdotV, surface.roughness), 0.0).rg;
         color += view.iblIntensity * environmentLight(NdotV, surface.albedo, surface.roughness, surface.metallic,
-                                                      irradiance, prefiltered, brdf);
+                                                      surface.specular, irradiance, prefiltered, brdf);
     } else {
         color += view.ambientLight * surface.albedo * surface.occlusion;
     }

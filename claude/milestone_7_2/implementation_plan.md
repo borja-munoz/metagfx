@@ -1,6 +1,6 @@
 # Milestone 7.2: CPU Path Tracer – Implementation Plan
 
-**Status**: Phase 1 in progress
+**Status**: Phase 1 complete. Phase 2 in progress
 
 ## Goal
 
@@ -91,6 +91,14 @@ Everything that changes the existing image comes first, separately, so that it c
 - **Camera**: PBRT scenes start with the view of the file. The center for orbiting moves onto the line of sight
 
 **Exit criteria**: the user has checked the bathroom and the classroom, and approved images that changed. Metal validation is clean.
+
+**Result**:
+
+- **Metal validation**: the pipeline was ImGui's, which was not told about the depth buffer.
+- **Found on the way**: the parser moved the camera for a `Scale` before `LookAt`, where PBRT only mirrors the picture. The old view towards the model's center had hidden it. The bathroom and the classroom now open with the view of their references.
+- **Materials without a type** are matte with 50% reflectance, as in PBRT.
+- **Highlights**: the helmet and the metal spheres hardly change, because lights are points to the rasterizer and highlights on smooth surfaces are tiny.
+- The two approved subdivision images were made again. The Cornell box and the helmet stay within the tolerance of theirs.
 
 ## Phase 2 – Matte Surfaces and Area Lights
 

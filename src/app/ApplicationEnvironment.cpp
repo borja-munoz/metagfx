@@ -52,14 +52,19 @@ void Application::ApplyPbrtCamera(const PbrtCameraParams& camera) {
     m_LensBeforePbrt = CameraLens{ m_Camera->GetFOV(), m_Camera->GetNearPlane(), m_Camera->GetFarPlane() };
 
     const float aspect = static_cast<float>(m_Config.width) / static_cast<float>(m_Config.height);
-    const float farPlane = glm::length(camera.eye - camera.look) * 100.0f;
+    // Far enough to still see the whole scene after zooming out
+    const float reach = glm::length(camera.eye - m_Model->GetCenter()) + m_Model->GetBoundingSphereRadius();
+    const float farPlane = std::max(100.0f, 10.0f * reach);
     m_Camera->SetPerspective(camera.fov, aspect, 0.1f, farPlane);
 
-    // Orbit around the model center so the user can orbit freely around the scene
-    const glm::vec3 orbitCenter = m_Model->GetCenter();
+    // Keep the view of the file, and orbit around the point on its line of sight that is closest to the model's center
+    const glm::vec3 direction = glm::normalize(camera.look - camera.eye);
+    float distance = glm::dot(m_Model->GetCenter() - camera.eye, direction);
+    if (distance < 0.1f * m_Model->GetBoundingSphereRadius()) distance = glm::length(camera.look - camera.eye);
+    const glm::vec3 orbitCenter = camera.eye + distance * direction;
     m_Camera->SetPosition(camera.eye);
-    m_Camera->LookAt(orbitCenter, camera.up);
     m_Camera->SetOrbitTarget(orbitCenter);
+    m_Camera->LookAt(orbitCenter, camera.up);
 }
 
 void Application::RestoreCameraLens() {

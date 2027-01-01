@@ -327,23 +327,14 @@ void PbrtParser::ParseGlobalSection(PbrtLexer& lex) {
             float lx = ReadFloat(lex), ly = ReadFloat(lex), lz = ReadFloat(lex);
             float ux = ReadFloat(lex), uy = ReadFloat(lex), uz = ReadFloat(lex);
 
-            // If there are pre-LookAt transforms (e.g. Scale -1 1 1 to flip
-            // handedness), apply their inverse to the camera parameters so
-            // the world-space positions are correct.
-            if (m_State.ctm != glm::mat4(1.0f)) {
-                glm::mat4 inv = glm::inverse(m_State.ctm);
-                glm::vec3 eye  = glm::vec3(inv * glm::vec4(ex, ey, ez, 1.0f));
-                glm::vec3 look = glm::vec3(inv * glm::vec4(lx, ly, lz, 1.0f));
-                glm::vec3 up   = glm::vec3(inv * glm::vec4(ux, uy, uz, 0.0f));
-                m_Result.camera.eye  = eye;
-                m_Result.camera.look = look;
-                m_Result.camera.up   = glm::normalize(up);
-            } else {
-                m_Result.camera.eye  = { ex, ey, ez };
-                m_Result.camera.look = { lx, ly, lz };
-                m_Result.camera.up   = { ux, uy, uz };
-            }
-            m_Result.camera.defined = true;
+            // World to camera, which looks along +Z. Transforms before it, such as the Scale -1 1 1 of many
+            // scenes, apply to the camera's space, so they do not move the camera.
+            const glm::vec3 eye(ex, ey, ez);
+            const glm::vec3 forward = glm::normalize(glm::vec3(lx, ly, lz) - eye);
+            const glm::vec3 right   = glm::normalize(glm::cross(glm::vec3(ux, uy, uz), forward));
+            const glm::mat4 cameraToWorld(glm::vec4(right, 0.0f), glm::vec4(glm::cross(forward, right), 0.0f),
+                                          glm::vec4(forward, 0.0f), glm::vec4(eye, 1.0f));
+            m_State.ctm *= glm::inverse(cameraToWorld);
 
         } else if (d == "Camera") {
             std::string type = lex.Next().value;  // e.g. "perspective"
@@ -352,19 +343,16 @@ void PbrtParser::ParseGlobalSection(PbrtLexer& lex) {
                 m_Result.camera.fov = GetFloat(params, "fov", 45.0f);
             }
 
-            // If no LookAt was used, derive camera from the CTM.
             // The CTM at Camera time is the world-to-camera transform.
             // PBRT camera looks along +Z in camera space.
-            if (!m_Result.camera.defined) {
-                glm::mat4 camToWorld = glm::inverse(m_State.ctm);
-                glm::vec3 eye     = glm::vec3(camToWorld[3]);          // column 3 = position
-                glm::vec3 forward = glm::vec3(camToWorld[2]);          // column 2 = +Z axis
-                glm::vec3 up      = glm::vec3(camToWorld[1]);          // column 1 = +Y axis
-                m_Result.camera.eye  = eye;
-                m_Result.camera.look = eye + forward;
-                m_Result.camera.up   = up;
-                m_Result.camera.defined = true;
-            }
+            glm::mat4 camToWorld = glm::inverse(m_State.ctm);
+            glm::vec3 eye     = glm::vec3(camToWorld[3]);          // column 3 = position
+            glm::vec3 forward = glm::vec3(camToWorld[2]);          // column 2 = +Z axis
+            glm::vec3 up      = glm::vec3(camToWorld[1]);          // column 1 = +Y axis
+            m_Result.camera.eye  = eye;
+            m_Result.camera.look = eye + forward;
+            m_Result.camera.up   = up;
+            m_Result.camera.defined = true;
 
         } else if (d == "Film" || d == "Sampler" || d == "Integrator" ||
                    d == "Accelerator" || d == "MediumInterface" ||
@@ -455,7 +443,6 @@ void PbrtParser::ParseWorldSection(PbrtLexer& lex) {
             auto it = m_NamedMaterials.find(name);
             if (it != m_NamedMaterials.end()) {
                 m_State.material    = it->second;
-                m_State.hasMaterial = true;
                 if (it->second.HasAlbedoMap()) {
                     METAGFX_DEBUG << "PbrtParser: NamedMaterial '" << name
                                   << "' has albedo map (flags=" << it->second.GetTextureFlags() << ")";
@@ -587,6 +574,14 @@ void PbrtParser::ParseWorldSection(PbrtLexer& lex) {
 // Conductor spectral data → RGB F0 conversion
 // ─────────────────────────────────────────────────────────────────────────────
 
+// PBRT's roughness stands for alpha, or for its square with remaproughness. Ours is the square root of alpha.
+float PbrtParser::RoughnessFromParams(const ParamMap& params) {
+    const float both = GetFloat(params, "roughness", 0.0f);
+    const float value = 0.5f * (GetFloat(params, "uroughness", both) + GetFloat(params, "vroughness", both));
+    const float alpha = GetFloat(params, "remaproughness", 1.0f) != 0.0f ? std::sqrt(std::max(value, 0.0f)) : value;
+    return std::sqrt(std::clamp(alpha, 0.0f, 1.0f));
+}
+
 glm::vec3 PbrtParser::ConductorAlbedoFromParams(const ParamMap& params) {
     // Lookup table: PBRT named metal spectra → approximate sRGB normal-incidence
     // reflectance (Fresnel F0).  Computed from published optical constants via
@@ -618,6 +613,12 @@ glm::vec3 PbrtParser::ConductorAlbedoFromParams(const ParamMap& params) {
         }
     }
 
+    // Optical constants as RGB
+    const glm::vec3 eta = GetVec3(params, "eta", glm::vec3(-1.0f)), k = GetVec3(params, "k", glm::vec3(-1.0f));
+    if (eta.x >= 0.0f && k.x >= 0.0f) {
+        return ((eta - 1.0f) * (eta - 1.0f) + k * k) / ((eta + 1.0f) * (eta + 1.0f) + k * k);
+    }
+
     // Try to identify the metal from "spectrum eta" parameter name
     std::string etaStr = GetString(params, "eta", "");
     if (etaStr.empty()) return glm::vec3(0.9f);  // generic bright metal
@@ -646,46 +647,28 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
     glm::vec3 albedo    { 0.5f, 0.5f, 0.5f };
     float     roughness = 0.5f;
     float     metallic  = 0.0f;
+    float     specular  = 1.0f;
     bool      isMirror  = false;
 
     if (typeStr == "diffuse" || typeStr == "coateddiffuse") {
         // GetVec3 returns default when reflectance is a texture ref (string) — handled below
         albedo    = GetVec3(params, "reflectance", glm::vec3(0.5f));
-        roughness = (typeStr == "coateddiffuse")
-                        ? GetFloat(params, "roughness", 0.5f)
-                        : 1.0f;
+        roughness = (typeStr == "coateddiffuse") ? RoughnessFromParams(params) : 1.0f;
+        specular  = (typeStr == "coateddiffuse") ? 1.0f : 0.0f;
         metallic  = 0.0f;
 
     } else if (typeStr == "conductor" || typeStr == "coatedconductor") {
         albedo = ConductorAlbedoFromParams(params);
-        float isoRough = GetFloat(params, "roughness", -1.0f);
-        if (isoRough >= 0.0f) {
-            roughness = isoRough;
-        } else {
-            float ur = GetFloat(params, "uroughness", 0.1f);
-            float vr = GetFloat(params, "vroughness", ur);
-            roughness = (ur + vr) * 0.5f;
-        }
-        // Decided from the file's values, before clamping. PBRT's default roughness is 0.
+        roughness = RoughnessFromParams(params);
         // Coated or textured conductors do not qualify.
         isMirror = typeStr == "conductor" &&
                    GetString(params, "roughness", "").empty() &&
-                   GetFloat(params, "roughness",
-                            std::max(GetFloat(params, "uroughness", 0.0f),
-                                     GetFloat(params, "vroughness", 0.0f))) <= 0.0f;
-        roughness = std::max(roughness, 0.02f);
+                   roughness == 0.0f;
         metallic  = 1.0f;
 
     } else if (typeStr == "dielectric") {
         albedo    = glm::vec3(1.0f);
-        float isoRough = GetFloat(params, "roughness", -1.0f);
-        if (isoRough >= 0.0f) {
-            roughness = isoRough;
-        } else {
-            float ur = GetFloat(params, "uroughness", 0.1f);
-            float vr = GetFloat(params, "vroughness", ur);
-            roughness = (ur + vr) * 0.5f;
-        }
+        roughness = RoughnessFromParams(params);
         metallic  = 0.0f;
 
     } else if (typeStr == "mirror") {
@@ -713,6 +696,7 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
             roughness = glm::mix(m1.GetRoughness(),  m2.GetRoughness(),  amount);
             metallic  = glm::mix(m1.GetMetallic(),   m2.GetMetallic(),   amount);
             Material mat(albedo, roughness, metallic);
+            mat.SetSpecular(glm::mix(m1.GetSpecular(), m2.GetSpecular(), amount));
             mat.SetTransmissive(m1.IsTransmissive() && m2.IsTransmissive());
             // Prefer the textured material's albedo map
             if (m1.HasAlbedoMap())      mat.SetAlbedoMap(m1.GetMap(MaterialTextureFlags::HasAlbedoMap));
@@ -726,7 +710,7 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
         // fallback: grey diffuse
         METAGFX_DEBUG << "PbrtParser: mix material '" << n1 << "'/'" << n2
                       << "' not found in named materials, using grey diffuse";
-        albedo = glm::vec3(0.5f); roughness = 0.5f; metallic = 0.0f;
+        albedo = glm::vec3(0.5f); roughness = 1.0f; specular = 0.0f;
 
     } else if (typeStr == "measured") {
         // Proprietary BSDF — approximate as white satin-like diffuse
@@ -741,6 +725,7 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
     }
 
     Material mat(albedo, roughness, metallic);
+    mat.SetSpecular(specular);
     mat.SetMirror(isMirror);
     mat.SetTransmissive(typeStr == "dielectric");
 
@@ -791,7 +776,6 @@ Material PbrtParser::BuildMaterial(const std::string& typeStr, const ParamMap& p
 
 void PbrtParser::HandleMaterial(const std::string& typeStr, const ParamMap& params) {
     m_State.material    = BuildMaterial(typeStr, params);
-    m_State.hasMaterial = true;
 }
 
 void PbrtParser::HandleMakeNamedMaterial(const std::string& name, const ParamMap& params) {
@@ -1019,7 +1003,7 @@ void PbrtParser::BuildTriangleMesh(const ParamMap& params) {
     PbrtMesh mesh;
     mesh.vertices = std::move(vertices);
     mesh.indices  = std::move(indices);
-    mesh.material = m_State.hasMaterial ? m_State.material : Material{};
+    mesh.material = m_State.material;
 
     if (m_State.hasAreaLight) AddAreaLight(mesh);
 
@@ -1119,7 +1103,7 @@ void PbrtParser::BuildLoopSubdiv(const ParamMap& params) {
     PbrtMesh mesh;
     mesh.vertices = std::move(vertices);
     mesh.indices  = std::move(indices);
-    mesh.material = m_State.hasMaterial ? m_State.material : Material{};
+    mesh.material = m_State.material;
     EmitMesh(std::move(mesh));
 }
 
@@ -1197,7 +1181,7 @@ void PbrtParser::BuildPlyMesh(const ParamMap& params) {
     PbrtMesh mesh;
     mesh.vertices = std::move(vertices);
     mesh.indices  = std::move(indices);
-    mesh.material = m_State.hasMaterial ? m_State.material : Material{};
+    mesh.material = m_State.material;
 
     if (m_State.hasAreaLight) AddAreaLight(mesh);
 
@@ -1343,7 +1327,7 @@ void PbrtParser::BuildSphere(const ParamMap& params) {
     PbrtMesh mesh;
     mesh.vertices = std::move(vertices);
     mesh.indices  = std::move(indices);
-    mesh.material = m_State.hasMaterial ? m_State.material : Material{};
+    mesh.material = m_State.material;
     EmitMesh(std::move(mesh));
 }
 
@@ -1397,7 +1381,7 @@ void PbrtParser::BuildDisk(const ParamMap& params) {
     PbrtMesh mesh;
     mesh.vertices = std::move(vertices);
     mesh.indices  = std::move(indices);
-    mesh.material = m_State.hasMaterial ? m_State.material : Material{};
+    mesh.material = m_State.material;
     EmitMesh(std::move(mesh));
 }
 

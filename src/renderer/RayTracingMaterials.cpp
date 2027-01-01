@@ -54,7 +54,8 @@ struct GPUMaterial {
     glm::vec3 emissive;
     float metallic;
     uint32 textureFlags;
-    uint32 padding[3];
+    float specular;
+    uint32 padding[2];
     GPUTexture textures[TEXTURE_SLOTS];
 };
 static_assert(sizeof(GPUMaterial) == 144);
@@ -134,6 +135,7 @@ GPUMaterial PackMaterial(const Material& material, const TexturePages& pages) {
     result.roughness = material.GetRoughness();
     result.emissive = material.GetEmissiveFactor();
     result.metallic = material.GetMetallic();
+    result.specular = material.GetSpecular();
     for (const auto& [flag, slot] : TEXTURES) {
         const Image* image = material.GetMap(flag).image.get();
         const TexturePlacement* placement = image ? pages.Find(image) : nullptr;

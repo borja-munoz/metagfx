@@ -110,10 +110,15 @@ private:
 
     // ── Graphics state (pushed/popped per attribute block) ───────────────────
 
+    static Material Matte() {
+        Material material(glm::vec3(0.5f), 1.0f, 0.0f);
+        material.SetSpecular(0.0f);
+        return material;
+    }
+
     struct GraphicsState {
         glm::mat4 ctm { 1.0f };
-        Material  material;
-        bool      hasMaterial        = false;
+        Material  material = Matte();  // PBRT's default
         bool      reverseOrientation = false;
         glm::vec3 areaLightEmission { 0.0f };
         bool      hasAreaLight       = false;
@@ -170,6 +175,7 @@ private:
     /// Derive conductor albedo (F0) from "spectrum eta"/"spectrum k" params.
     /// Falls back to glm::vec3(0.9f) (generic bright metal) if unknown.
     static glm::vec3 ConductorAlbedoFromParams(const ParamMap& params);
+    static float     RoughnessFromParams(const ParamMap& params);
 
     // ── Parameter parsing ────────────────────────────────────────────────────
 
