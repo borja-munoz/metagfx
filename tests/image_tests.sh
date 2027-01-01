@@ -2,6 +2,7 @@
 # Renders scenes with the application and compares them with the approved images in tests/images.
 #   tests/image_tests.sh <folder with the programs> <backend> [output folder]
 # Traced images use the compute path. To test both paths, set RAY_TRACING="compute hardware".
+# The path tracer runs on the CPU, so its image does not depend on the backend.
 # To approve new images, look at the ones in the output folder and copy them to tests/images.
 root=$(cd "$(dirname "$0")/.." && pwd)
 bin=$(cd "$1" && pwd)
@@ -39,4 +40,15 @@ for path in ${RAY_TRACING:-compute}; do
     check "subdivision_both_$path" subdivision_both milestone53-subdiv.pbrt \
         --shadows both --rays 0 --ray-tracing "$path"
 done
+
+# Compared with a render from Tungsten. 64 samples leave up to 10% of noise in a block, but hardly any in the average.
+echo cornell_box_path_traced
+if ! "$bin/MetaGFX" --backend "$backend" --size 512x512 --scene "$root/assets/scenes/cornell-box/scene-v4.pbrt" --path-trace 64 \
+        --screenshot "$output/cornell_box_path_traced.pfm" > "$output/cornell_box_path_traced.log" 2>&1; then
+    tail -n 30 "$output/cornell_box_path_traced.log"
+    echo "FAILED: could not render"
+    failed=1
+elif ! "$bin/metagfx_compare_images" "$root/tests/images/cornell_box_reference.pfm" "$output/cornell_box_path_traced.pfm" 0.01 0.12; then
+    failed=1
+fi
 exit $failed

@@ -1259,7 +1259,7 @@ std::unique_ptr<AreaLight> MakeAreaLight(const PbrtMesh& mesh, const glm::vec3& 
 void PbrtParser::AddAreaLight(PbrtMesh& mesh) {
     const glm::vec3& emission = m_State.areaLightEmission;
     mesh.material.SetEmissiveFactor(emission);
-    mesh.material.SetAreaLight(true);
+    mesh.material.SetAreaLight(true, m_State.areaLightTwoSided);
     if (mesh.vertices.empty()) return;
 
     glm::vec3 centroid(0.0f);

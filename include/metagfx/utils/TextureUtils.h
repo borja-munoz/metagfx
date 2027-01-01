@@ -87,6 +87,9 @@ Ref<rhi::Texture> LoadDDSCubemap(
 // Supports color PFM ("PF") only. Free with FreeHDRImage().
 HDRImageData LoadPFMImage(const std::string& filepath);
 
+// Saves width * height RGB colors, first row first. Returns false if the file cannot be written.
+bool SavePFMImage(const std::string& filepath, const float* rgb, uint32 width, uint32 height);
+
 // Environment maps from an HDR image. Square images use PBRT v4's equal-area octahedral
 // layout, with worldToLight rotating world directions into the light's space. Other images
 // are equirectangular with +Y up, and worldToLight is ignored.

@@ -1,6 +1,6 @@
 # Milestone 7.2: CPU Path Tracer – Implementation Plan
 
-**Status**: Phase 1 complete. Phase 2 in progress
+**Status**: Phases 1 and 2 complete. Phase 3 in progress
 
 ## Goal
 
@@ -115,6 +115,10 @@ Everything that changes the existing image comes first, separately, so that it c
 - One and several threads give the same image
 
 **Exit criteria**: the average of the Cornell box is within 1% of the reference, and 95% of the blocks within 3%.
+
+**Result**: with 256 samples at 1024×1024, the average is within 0.04% and 95% of the blocks within 2.3%, in 49 s on an Apple M3. What remains is noise: it halves with four times the samples. The image test uses 64 samples at 512×512, which take 3 s, with a wider limit for the blocks.
+
+Area lights of PBRT scenes shine only on their front side in the path tracer. The other views still show the glow on both.
 
 ## Phase 3 – All Materials
 

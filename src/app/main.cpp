@@ -62,7 +62,8 @@ const char* USAGE =
     "  --view <mode>                   Ray-traced view: colors, normals, distance, meshes, instances, albedo,\n"
     "                                  roughness or metallic\n"
     "  --ray-tracing compute|hardware  Instead of hardware where the device has it\n"
-    "  --screenshot <file.png>         Saves an image without the UI and exits\n";
+    "  --screenshot <file.png>         Saves an image without the UI and exits\n"
+    "  --path-trace <samples>          Path-traced screenshot, on the CPU. Name it .pfm to save HDR colors\n";
 
 // Returns false if there is something wrong with them
 bool ParseArguments(int argc, char* argv[], metagfx::ApplicationConfig& config) {
@@ -106,11 +107,15 @@ bool ParseArguments(int argc, char* argv[], metagfx::ApplicationConfig& config) 
             else return false;
         } else if (option == "--screenshot") {
             config.screenshot = value;
+        } else if (option == "--path-trace") {
+            const int samples = std::atoi(value.c_str());
+            if (samples <= 0) return false;
+            config.pathTracedSamples = static_cast<metagfx::uint32>(samples);
         } else {
             return false;
         }
     }
-    return true;
+    return config.pathTracedSamples == 0 || !config.screenshot.empty();
 }
 
 } // anonymous namespace

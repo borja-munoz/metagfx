@@ -100,8 +100,11 @@ public:
     bool IsTransmissive() const { return m_IsTransmissive; }
 
     // The mesh of a light in the scene. Not for surfaces that only glow.
-    void SetAreaLight(bool areaLight) { m_IsAreaLight = areaLight; }
+    void SetAreaLight(bool areaLight, bool twoSided = true) { m_IsAreaLight = areaLight; m_GlowsOnBothSides = twoSided; }
     bool IsAreaLight() const { return m_IsAreaLight; }
+
+    // Otherwise only on the side of the vertex normals. The path tracer respects this, the others always show the glow.
+    bool GlowsOnBothSides() const { return m_GlowsOnBothSides; }
 
     // For ray-traced shadows. A light is a point inside its own mesh, and often behind glass.
     bool BlocksLight() const { return !m_IsTransmissive && !m_IsAreaLight; }
@@ -114,6 +117,7 @@ private:
     bool m_IsMirror = false;
     bool m_IsTransmissive = false;
     bool m_IsAreaLight = false;
+    bool m_GlowsOnBothSides = true;
 };
 
 } // namespace metagfx
