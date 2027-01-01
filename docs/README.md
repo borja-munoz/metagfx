@@ -198,6 +198,13 @@ Ray tracing in shaders on every backend (Milestones 6.2 and 6.3):
 
 ---
 
+#### [Ray Tracing Hardware](ray_tracing_hardware.md)
+**Topics**: NVIDIA, AMD, Intel and Apple GPUs, API features, plans
+
+What ray tracing hardware and the graphics APIs offer, and which of it MetaGFX uses, plans or leaves out.
+
+---
+
 #### [Testing](testing.md)
 **Topics**: CPU, GPU and image tests, Vulkan validation, GitHub Actions
 

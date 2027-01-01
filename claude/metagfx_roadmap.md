@@ -405,7 +405,7 @@ See `claude/milestone_6_3/implementation_plan.md` for the detailed plan, and `cl
 
 **Deliverable**: Ray-traced view that matches the colors of the rasterizer
 
-**Optional afterwards**: ray-traced reflections and ambient occlusion
+**Optional afterwards**: alpha-tested surfaces for rays (leaves and fences are solid today), ray-traced reflections and ambient occlusion
 
 ---
 
@@ -546,6 +546,7 @@ See `claude/milestone_6_3/implementation_plan.md` for the detailed plan, and `cl
 - Material editor
 - Real-time preview
 - Scene load/save
+- One acceleration structure per mesh, so that moving an object does not build the whole model again
 
 **Deliverable**: Complete application with GUI
 
@@ -557,6 +558,7 @@ See `claude/milestone_6_3/implementation_plan.md` for the detailed plan, and `cl
 - GPU profiling (NSight, RenderDoc, PIX)
 - CPU profiling
 - Memory profiling
+- Compaction of acceleration structures, for large scenes
 - Hot path optimization
 - Parallelization (threading)
 

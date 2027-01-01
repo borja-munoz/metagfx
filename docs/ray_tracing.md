@@ -212,6 +212,7 @@ They run on every backend of the build and on both paths. They need a GPU, or a 
 ---
 
 **See Also**:
+- [Ray Tracing Hardware](ray_tracing_hardware.md) - What GPUs and APIs offer, and what is planned here
 - [Shadow Mapping](shadow_mapping.md) - The other shadow method
 - [BVH and Ray Queries](bvh.md) - The CPU side, and how the BVH is built
 - [RHI](rhi.md) - Compute and acceleration structures
