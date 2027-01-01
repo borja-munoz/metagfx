@@ -18,7 +18,7 @@ MetaGFX is a backend-agnostic physically-based renderer implementing a common ab
 - Image-Based Lighting (IBL) with environment maps and cubemap skybox
 - Skybox rendering with LOD control (all 6 cubemap faces)
 - CPU ray queries: two-level BVH with instances, click-to-pick
-- GPU ray tracing: compute shaders on every backend, hardware on Metal, live debug view
+- GPU ray tracing: compute shaders on every backend, hardware on Metal and Vulkan, live debug view
 - Ray-traced shadows with soft edges for every light, as an alternative to shadow maps
 - Automated tests on GitHub Actions: CPU, GPU and image tests
 - Interactive UI controls (ImGui on Vulkan, Metal, and WebGPU backends)
@@ -144,7 +144,7 @@ The RHI is the core abstraction that enables multi-backend support. Key principl
 - `Sampler` - Texture sampling configuration (implemented)
 - `Shader` - Shader modules from SPIR-V bytecode
 - `Pipeline` - Graphics and compute pipeline state objects
-- `AccelerationStructure` - Hardware ray tracing (Metal only)
+- `AccelerationStructure` - Hardware ray tracing (Metal and Vulkan)
 - `Types.h` - Enums and structs (GraphicsAPI, BufferUsage, ShaderStage, Format, etc.)
 
 **Backend Implementations**:

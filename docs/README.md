@@ -399,7 +399,7 @@ cd bin
 - ✅ **Planar mirrors** — flat mirrors in PBRT scenes and an optional floor mirror
 - ✅ **Loop subdivision** — PBRT `loopsubdiv` shape
 - ✅ **CPU ray queries** — two-level BVH with instances, click-to-pick
-- ✅ **GPU ray tracing** — compute shaders on every backend, hardware on Metal, live debug view
+- ✅ **GPU ray tracing** — compute shaders on every backend, hardware on Metal and Vulkan, live debug view
 - ✅ **Ray-traced shadows** — soft edges, every light, on every backend
 - ✅ Skybox rendering with LOD control (cubemap, all 6 faces)
 - ✅ ImGui integration (Vulkan + Metal + WebGPU backends)

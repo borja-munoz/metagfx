@@ -47,6 +47,7 @@ VulkanDevice::VulkanDevice(SDL_Window* window) : m_Window(window) {
     m_DeviceInfo.maxStorageBufferSize = m_Context.deviceProperties.limits.maxStorageBufferRange;
 
     METAGFX_INFO << "Vulkan device initialized: " << m_DeviceInfo.deviceName;
+    METAGFX_INFO << "Ray tracing: " << (m_Context.rayTracing.available ? "hardware" : "compute shaders");
 }
 
 VulkanDevice::~VulkanDevice() {

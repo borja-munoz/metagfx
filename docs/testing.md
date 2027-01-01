@@ -15,17 +15,17 @@ No single machine runs every backend, and GitHub's free runners have no GPU for 
 
 | Backend | Linux | macOS | Windows |
 |---|---|---|---|
-| Vulkan | **Automated**: all tests on Lavapipe, with validation | By hand, through MoltenVK | **Automated**: build and CPU tests. Never run on a GPU |
+| Vulkan | **Automated**: all tests on Lavapipe, with validation, on both ray tracing paths. By hand: [a notebook](#vulkan-on-a-real-gpu) for NVIDIA | By hand, through MoltenVK | **Automated**: build and CPU tests. Never run on a GPU |
 | Metal | - | **Automated**: CPU and GPU tests, compute path. By hand: hardware ray tracing and image tests | - |
 | WebGPU | Not tested | By hand | Not tested |
 | Direct3D 12 | - | - | Planned for Milestone 8.1, on WARP |
 
-- **Lavapipe** is a Vulkan driver that runs on the CPU. With the validation layers, it finds mistakes that MoltenVK hides. It also supports Vulkan ray queries, which Milestone 6.4 will use.
+- **Lavapipe** is a Vulkan driver that runs on the CPU. With the validation layers, it finds mistakes that MoltenVK hides. It also supports Vulkan ray queries, so both ray tracing paths are tested.
 - **WARP** is the same for Direct3D 12, from Microsoft.
 - **The CPU BVH is the reference** for rays: GPU tests compare every backend and path with it. It is tested against checking every triangle.
 - **One set of approved images** is used for all backends, so they are also compared with each other.
 
-Before merging a change of the renderer, run the CPU tests, the GPU tests, and the image tests with `vulkan`, `metal` and `webgpu` on a Mac with hardware ray tracing. [The roadmap review](../claude/roadmap_review.md) has the alternatives that were considered, such as Google Colab for Vulkan ray tracing on real hardware.
+Before merging a change of the renderer, run the CPU tests, the GPU tests, and the image tests with `vulkan`, `metal` and `webgpu` on a Mac with hardware ray tracing. [The roadmap review](../claude/roadmap_review.md) has the alternatives that were considered.
 
 ## Image tests
 
@@ -71,6 +71,14 @@ If validation is requested and the layers are not installed, that counts as an e
 
 Lavapipe crashes when it builds acceleration structures if its vectors are not 256 bits wide, as in a container on a Mac ([Mesa issue 16641](https://gitlab.freedesktop.org/mesa/mesa/-/issues/16641), seen with Mesa 26.2.4). Set `LP_NATIVE_VECTOR_WIDTH=256` to avoid it. The GitHub job does so too.
 
+## Vulkan on a real GPU
+
+[`tests/colab_gpu_tests.ipynb`](../tests/colab_gpu_tests.ipynb) runs the GPU tests on Google Colab, whose free T4 has ray tracing cores. Open it in Colab, choose the T4 and run all cells. It looks for a Vulkan driver with ray queries, builds the project from GitHub and prints a summary.
+
+On 2027-01-01, all 6 GPU tests passed on a Tesla T4 (driver 580.82.07, Ubuntu 24.04). The driver offers ray queries without installing anything. The version tested did not log which ray tracing path it used. The notebook now fails if it was not hardware.
+
+It does not measure speed, and does not run the image tests, which need a window. Colab does not allow automated use, so it cannot be part of the GitHub runs.
+
 ## GitHub Actions
 
 `.github/workflows/ci.yml` runs on every push and pull request:
@@ -90,6 +98,6 @@ Lavapipe is a Vulkan driver that runs on the CPU, so the Linux job needs no GPU.
 ## Not covered
 
 - WebGPU: Dawn would have to be built first. Run its tests locally
-- Vulkan on real Linux and Windows drivers: only Lavapipe and MoltenVK have been used
+- The application on real Vulkan drivers for Linux and Windows. Only the GPU tests have run on one, from NVIDIA
 - Hardware ray tracing on Metal: run the tests on a Mac that supports it
 - The UI, mirrors, and scenes other than those of the image tests

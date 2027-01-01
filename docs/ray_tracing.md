@@ -4,10 +4,12 @@ Compute shaders can trace rays through the loaded model on every backend. A shad
 
 | Path | Backends | How |
 |---|---|---|
-| Compute | Vulkan, WebGPU, Metal without ray tracing | The shader traverses the CPU [BVH](bvh.md), uploaded to storage buffers |
-| Hardware | Metal, from macOS 12, on GPUs that support it | Acceleration structures built by the driver, and ray queries |
+| Compute | WebGPU, and Vulkan and Metal without ray tracing | The shader traverses the CPU [BVH](bvh.md), uploaded to storage buffers |
+| Hardware | Vulkan with ray queries, and Metal from macOS 12, on GPUs that support it | Acceleration structures built by the driver, and ray queries |
 
-`DeviceInfo::rayTracing` tells which one the device offers. The compute path also works where hardware is available, so the two can be compared.
+`DeviceInfo::rayTracing` tells which one the device offers. The application then uses it by default. The compute path also works where hardware is available, so the two can be compared: in the UI, or with `--ray-tracing compute|hardware` when it starts.
+
+On Vulkan, the application has only used hardware with Lavapipe, a driver that runs on the CPU. The GPU tests also pass on [an NVIDIA T4](testing.md#vulkan-on-a-real-gpu). MoltenVK does not offer ray queries, so Vulkan on a Mac uses the compute path.
 
 The normal image can use it for [shadows](#ray-traced-shadows). There is also a debug view.
 
@@ -198,7 +200,7 @@ cmake --build . --target metagfx_gpu_tests
 ./bin/metagfx_gpu_tests
 ```
 
-They run on every backend of the build and on both paths. They need a GPU, or a software driver such as Lavapipe, but no display. See [testing.md](testing.md) for the automated runs. They compare generated scenes with the CPU, including moved, stretched and mirrored copies, and check that no ray leaves a closed mesh. The debug view has no automated test. [Image tests](testing.md#image-tests) cover the shadows.
+They run on every backend of the build and on both paths. They need a GPU, or a software driver such as Lavapipe, but no display. See [testing.md](testing.md) for the automated runs. They compare generated scenes with the CPU, including moved, stretched and mirrored copies, and check that no ray leaves a closed mesh. On hardware, they also build and trace in one command buffer, and update structures in place. The debug view has no automated test. [Image tests](testing.md#image-tests) cover the shadows, on both paths if asked to.
 
 ## Limitations
 
@@ -206,7 +208,7 @@ They run on every backend of the build and on both paths. They need a GPU, or a 
 - All surfaces block rays, alpha-tested and transparent ones too. Shadow rays leave out glass
 - Shadows of glass are not tinted, there are none
 - The ground plane, the floor mirror and the skybox are not included
-- Vulkan always uses the compute path. The Vulkan ray tracing extensions are not supported, as there is no device to test them on
+- The speed of Vulkan's hardware path is unknown: it has not been measured on a real GPU
 - Meshes cannot be animated without creating the scene again
 
 ---

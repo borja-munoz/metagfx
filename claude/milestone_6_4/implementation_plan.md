@@ -1,6 +1,6 @@
 # Milestone 6.4: Vulkan Ray Queries – Implementation Plan
 
-**Status**: Approved. Phases 1 and 2 complete. Phase 3 in progress
+**Status**: Approved. Phases 1 and 2 complete. Phase 3: documentation and notebook written. All GPU tests passed on a Tesla T4 on Colab; a second run has to confirm that they used the hardware path. When the branch is merged, change `branch` in the notebook to `main`
 
 ## Goal
 
