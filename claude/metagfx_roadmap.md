@@ -422,9 +422,11 @@ See `claude/milestone_7_1/implementation_plan.md` for the detailed plan.
 - BSDF sampling, Russian roulette, emissive meshes as lights
 - Light sampling and multiple importance sampling from the start
 - Material and sampling code shared with the GPU version if possible (GLSL that also compiles as C++ with GLM)
-- HDR accumulation, saved as an image
+- HDR accumulation, saved as an image from the command line
 
-**Deliverable**: Images that match PBRT's references
+**Deliverable**: The Cornell box matches its HDR reference, made with Tungsten
+
+See `claude/milestone_7_2/implementation_plan.md` for the detailed plan.
 
 ---
 
