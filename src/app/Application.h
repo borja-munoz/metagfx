@@ -55,6 +55,7 @@ struct ApplicationConfig {
     enum class Shadows { Maps, Traced, Both } shadows = Shadows::Maps;
     int shadowRays = 4;  // Per light with a size, 0 = hard shadows
     rhi::RayTracingSupport rayTracing = rhi::RayTracingSupport::None;  // Path to use, None = the best one of the device
+    std::optional<RayTracingViewMode> view;  // Ray-traced view to show instead of the usual image
     std::string screenshot;  // PNG to save before exiting, empty for the usual interactive mode
 };
 
@@ -223,6 +224,7 @@ private:
     int GetShadowRaysPerPixel() const;
     void CreateShadowBuffers();
     void ReleaseShadowResources();
+    ShadowBounds GetShadowBounds() const;  // Around all instances
     void RenderShadowPass(Ref<rhi::CommandBuffer> cmd);
     DirectionalLight* GetMainDirectionalLight() const;
     struct TracedPipelines {
@@ -253,6 +255,7 @@ private:
     RayTracingScene* EnsureRayTracingScene();
     void ReleaseRayTracingScene();
     bool PrepareRayTracedView();
+    RayTracingViewSettings MakeRayTracingViewSettings() const;
     void UpdateSceneBVHInstances();
     void ReleaseSceneBVH();
     void PickSurface(const glm::vec2& screen);
@@ -372,7 +375,7 @@ private:
     std::unique_ptr<RayTracingMaterials> m_RayTracingMaterials;
     std::unique_ptr<RayTracingView> m_RayTracingView;
     bool m_ShowRayTracedView = false;
-    RayTracingViewMode m_RayTracingViewMode = RayTracingViewMode::Normals;
+    RayTracingViewMode m_RayTracingViewMode = RayTracingViewMode::Colors;
     bool m_CompareRayTracing = false;  // At the start of the next frame, since it waits for the GPU
 
     // Model management

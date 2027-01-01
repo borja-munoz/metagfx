@@ -11,7 +11,9 @@
 #include "metagfx/rhi/DescriptorSet.h"
 #include "metagfx/rhi/GraphicsDevice.h"
 #include "metagfx/rhi/Pipeline.h"
+#include "metagfx/rhi/Sampler.h"
 #include "metagfx/rhi/Shader.h"
+#include "metagfx/rhi/Texture.h"
 #include "metagfx/scene/Camera.h"
 
 namespace metagfx {
@@ -42,8 +44,18 @@ struct ViewUniforms {
     glm::uvec2 size;
     uint32 mode;
     float distanceScale;
+    glm::vec3 ambientLight;
+    float exposure;
+    uint32 enableIBL;
+    float iblIntensity;
+    uint32 shadowedLights;
+    uint32 shadowRays;
+    float shadowBias;
+    uint32 showSkybox;
+    float skyboxLOD;
+    uint32 padding;
 };
-static_assert(sizeof(ViewUniforms) == 112);
+static_assert(sizeof(ViewUniforms) == 160);
 
 // Must match trace_view.frag
 struct SizeUniforms {
@@ -54,8 +66,10 @@ struct SizeUniforms {
 } // namespace
 
 std::unique_ptr<RayTracingView> RayTracingView::Create(Ref<GraphicsDevice> device, const RayTracingScene& scene,
-                                                       const RayTracingMaterials& materials) {
+                                                       const RayTracingMaterials& materials,
+                                                       const RayTracingLighting& lighting) {
     std::unique_ptr<RayTracingView> view(new RayTracingView(device));
+    view->m_Lighting = lighting;
     view->SetScene(scene, materials);
 
     for (Frame& frame : view->m_Frames) {
@@ -74,7 +88,7 @@ std::unique_ptr<RayTracingView> RayTracingView::Create(Ref<GraphicsDevice> devic
 
 void RayTracingView::SetScene(const RayTracingScene& scene, const RayTracingMaterials& materials) {
     m_SceneBindings = scene.GetBindings(ShaderStage::Compute, 0);
-    const auto bindings = materials.GetBindings(ShaderStage::Compute, 5);
+    const auto bindings = materials.GetBindings(ShaderStage::Compute, 12);
     m_SceneBindings.insert(m_SceneBindings.end(), bindings.begin(), bindings.end());
     if (m_Width > 0) CreateDescriptorSets();
 }
@@ -105,8 +119,16 @@ void RayTracingView::CreateDescriptorSets() {
         const auto compute = ShaderStage::Compute, fragment = ShaderStage::Fragment;
         DescriptorSetDesc desc;
         desc.bindings = m_SceneBindings;
-        desc.bindings.push_back({ 4, DescriptorType::UniformBuffer, compute, frame.view, nullptr, nullptr });
-        desc.bindings.push_back({ 12, DescriptorType::ReadWriteStorageBuffer, compute, frame.pixels, nullptr, nullptr });
+        const auto add = [&](uint32 binding, DescriptorType type, const Ref<Buffer>& buffer, const Ref<Texture>& texture) {
+            desc.bindings.push_back({ binding, type, compute, buffer, texture, texture ? m_Lighting.sampler : nullptr });
+        };
+        add(4, DescriptorType::SampledTexture, nullptr, m_Lighting.irradiance);
+        add(6, DescriptorType::SampledTexture, nullptr, m_Lighting.prefiltered);
+        add(8, DescriptorType::SampledTexture, nullptr, m_Lighting.environment);
+        add(10, DescriptorType::SampledTexture, nullptr, m_Lighting.brdfLUT);
+        add(19, DescriptorType::UniformBuffer, frame.view, nullptr);
+        add(20, DescriptorType::UniformBuffer, m_Lighting.lights, nullptr);
+        add(21, DescriptorType::ReadWriteStorageBuffer, frame.pixels, nullptr);
         frame.traceSet = m_Device->CreateDescriptorSet(desc);
         frame.traceSet->Update();
 
@@ -149,8 +171,8 @@ bool RayTracingView::CreatePipelines(bool hardware) {
     return m_TracePipeline && m_DrawPipeline;
 }
 
-void RayTracingView::Trace(CommandBuffer& cmd, uint32 frameIndex, const Camera& camera, RayTracingViewMode mode,
-                           float distanceScale) {
+void RayTracingView::Trace(CommandBuffer& cmd, uint32 frameIndex, const Camera& camera,
+                           const RayTracingViewSettings& settings) {
     Frame& frame = m_Frames[frameIndex];
     const Ray corner = camera.GetRay({ 0.0f, 0.0f });
     const Ray right = camera.GetRay({ 1.0f, 0.0f }), down = camera.GetRay({ 0.0f, 1.0f });
@@ -165,8 +187,17 @@ void RayTracingView::Trace(CommandBuffer& cmd, uint32 frameIndex, const Camera& 
     uniforms.offsetPerColumn = glm::vec4((offset(right) - offset(corner)) / width, 0.0f);
     uniforms.offsetPerRow = glm::vec4((offset(down) - offset(corner)) / height, 0.0f);
     uniforms.size = { m_Width, m_Height };
-    uniforms.mode = static_cast<uint32>(mode);
-    uniforms.distanceScale = distanceScale;
+    uniforms.mode = static_cast<uint32>(settings.mode);
+    uniforms.distanceScale = settings.distanceScale;
+    uniforms.ambientLight = settings.ambientLight;
+    uniforms.exposure = settings.exposure;
+    uniforms.enableIBL = settings.enableIBL;
+    uniforms.iblIntensity = settings.iblIntensity;
+    uniforms.shadowedLights = settings.shadowedLights;
+    uniforms.shadowRays = settings.shadowRays;
+    uniforms.shadowBias = settings.shadowBias;
+    uniforms.showSkybox = settings.showSkybox;
+    uniforms.skyboxLOD = settings.skyboxLOD;
     frame.view->CopyData(&uniforms, sizeof(uniforms));
 
     cmd.BindPipeline(m_TracePipeline);

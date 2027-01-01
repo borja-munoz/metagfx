@@ -5,9 +5,11 @@
 #include "metagfx/core/Logger.h"
 #include "metagfx/core/Platform.h"
 #include "metagfx/rhi/Types.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 namespace {
@@ -57,6 +59,8 @@ const char* USAGE =
     "  --size <width>x<height>         Of the window\n"
     "  --shadows maps|traced|both      both: side by side\n"
     "  --rays 0|1|4|16                 Traced shadow rays per light, 0 = hard edges\n"
+    "  --view <mode>                   Ray-traced view: colors, normals, distance, meshes, instances, albedo,\n"
+    "                                  roughness or metallic\n"
     "  --ray-tracing compute|hardware  Instead of hardware where the device has it\n"
     "  --screenshot <file.png>         Saves an image without the UI and exits\n";
 
@@ -90,6 +94,12 @@ bool ParseArguments(int argc, char* argv[], metagfx::ApplicationConfig& config) 
         } else if (option == "--rays") {
             if (value != "0" && value != "1" && value != "4" && value != "16") return false;
             config.shadowRays = std::atoi(value.c_str());
+        } else if (option == "--view") {
+            // In the order of RayTracingViewMode
+            const char* modes[] = { "colors", "normals", "distance", "meshes", "instances", "albedo", "roughness", "metallic" };
+            const auto mode = std::find(std::begin(modes), std::end(modes), value);
+            if (mode == std::end(modes)) return false;
+            config.view = static_cast<metagfx::RayTracingViewMode>(mode - std::begin(modes));
         } else if (option == "--ray-tracing") {
             if (value == "compute") config.rayTracing = metagfx::rhi::RayTracingSupport::Compute;
             else if (value == "hardware") config.rayTracing = metagfx::rhi::RayTracingSupport::Hardware;

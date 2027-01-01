@@ -30,6 +30,12 @@ check subdivision_maps subdivision_maps milestone53-subdiv.pbrt --shadows maps
 for path in ${RAY_TRACING:-compute}; do
     check "cornell_box_traced_$path" cornell_box_traced cornell-box/scene-v4.pbrt \
         --shadows traced --rays 16 --ray-tracing "$path"
+    # The ray-traced view has to look like the rasterizer with traced shadows
+    check "cornell_box_colors_$path" cornell_box_traced cornell-box/scene-v4.pbrt \
+        --view colors --rays 16 --ray-tracing "$path"
+    # Has every kind of texture
+    check "helmet_colors_$path" helmet_colors ../models/DamagedHelmet.glb \
+        --view colors --rays 4 --ray-tracing "$path"
     check "subdivision_both_$path" subdivision_both milestone53-subdiv.pbrt \
         --shadows both --rays 0 --ray-tracing "$path"
 done

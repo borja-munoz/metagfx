@@ -45,12 +45,12 @@ const uint ROUGHNESS_MAP = 3u;
 const uint OCCLUSION_MAP = 4u;
 const uint EMISSIVE_MAP = 5u;
 
-// Where each mesh starts, then the triangles as words
-layout(std430, binding = SURFACE_BINDING + 0) readonly buffer SurfaceTriangles { uint surfaceTriangles[]; };
-layout(std430, binding = SURFACE_BINDING + 1) readonly buffer SurfaceInstances { SurfaceInstance surfaceInstances[]; };
-layout(std430, binding = SURFACE_BINDING + 2) readonly buffer SurfaceMaterials { SurfaceMaterial surfaceMaterials[]; };
-layout(binding = SURFACE_BINDING + 3) uniform sampler2DArray colorPages;
-layout(binding = SURFACE_BINDING + 5) uniform sampler2DArray linearPages;
+// The triangles are words, after the place where each mesh starts
+layout(binding = SURFACE_BINDING + 0) uniform sampler2DArray colorPages;
+layout(binding = SURFACE_BINDING + 2) uniform sampler2DArray linearPages;
+layout(std430, binding = SURFACE_BINDING + 4) readonly buffer SurfaceTriangles { uint surfaceTriangles[]; };
+layout(std430, binding = SURFACE_BINDING + 5) readonly buffer SurfaceInstances { SurfaceInstance surfaceInstances[]; };
+layout(std430, binding = SURFACE_BINDING + 6) readonly buffer SurfaceMaterials { SurfaceMaterial surfaceMaterials[]; };
 
 struct Surface {
     vec3 position;
@@ -136,12 +136,11 @@ Surface getSurface(Ray ray, Hit hit) {
     surface.normal = surface.smoothNormal;
 
     if ((flags & (1u << 1)) != 0u && triangle.uvSign != 0.0) {
-        // The same directions that getNormalFromMap() of model.frag gets from neighboring pixels:
-        // the tangent is reversed where u, v and the way to the viewer are right-handed
+        // Red points to the right in the image, where u grows. Green points up, where v gets smaller.
         const float facing = side * triangle.uvSign * normalMatrix[3][3];
-        const vec3 tangent = -facing * normalize(mat3(surfaceInstances[hit.instance].objectToWorld) *
-                                                 unpackDirection(triangle.tangent));
-        const vec3 bitangent = -normalize(cross(surface.smoothNormal, tangent));
+        const vec3 tangent = normalize(mat3(surfaceInstances[hit.instance].objectToWorld) *
+                                       unpackDirection(triangle.tangent));
+        const vec3 bitangent = -facing * normalize(cross(surface.smoothNormal, tangent));
         const vec3 mapped = sampleSurfaceMap(hit, NORMAL_MAP, texCoord).rgb * 2.0 - 1.0;
         surface.normal = normalize(mat3(tangent, bitangent, surface.smoothNormal) * mapped);
     }

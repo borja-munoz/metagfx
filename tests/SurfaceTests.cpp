@@ -15,6 +15,7 @@
 #include "metagfx/rhi/Texture.h"
 #include "metagfx/scene/Material.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <glm/gtc/matrix_transform.hpp>
@@ -134,17 +135,16 @@ std::vector<Result> Trace(const Ref<GraphicsDevice>& device, const RayTracingSce
 }
 
 bool Near(const glm::vec3& a, const glm::vec3& b, float tolerance) {
-    const glm::vec3 difference = glm::abs(a - b);
-    return std::max({ difference.x, difference.y, difference.z }) < tolerance;  // False for NaN
+    return glm::all(glm::lessThan(glm::abs(a - b), glm::vec3(tolerance)));  // False for NaN
 }
 
-// The normal that model.frag computes. Moving one pixel to the right and down, as seen from the camera,
-// changes the texture coordinates by right and down.
-glm::vec3 MappedNormal(const glm::vec3& mapped, const glm::vec3& normal, const glm::vec3& worldRight,
-                       const glm::vec3& worldDown, const glm::vec2& right, const glm::vec2& down) {
-    const glm::vec3 tangent = glm::normalize(worldRight * down.y - worldDown * right.y);
-    const glm::vec3 bitangent = -glm::normalize(glm::cross(normal, tangent));
-    return glm::normalize(glm::mat3(tangent, bitangent, normal) * (mapped * 2.0f - 1.0f));
+// Red points to the right in the image (u grows) and green up (v gets smaller), on both sides of a surface
+glm::vec3 MappedNormal(const glm::vec3& mapped, const glm::vec3& normal, const glm::mat2& uvMatrix, float mirror) {
+    const glm::mat2 positions = glm::inverse(uvMatrix);  // How the place on the square changes with u and v
+    const glm::vec3 right = glm::normalize(glm::vec3(mirror * positions[0].x, positions[0].y, 0.0f));
+    const glm::vec3 up = glm::normalize(glm::vec3(mirror * -positions[1].x, -positions[1].y, 0.0f));
+    const glm::vec3 n = mapped * 2.0f - 1.0f;
+    return glm::normalize(n.x * right + n.y * up + n.z * normal);
 }
 
 void CheckMaterial(const Ref<GraphicsDevice>& device, const Material& material, const glm::mat2& uvMatrix, const glm::vec2& uvOffset) {
@@ -217,9 +217,7 @@ void CheckMaterial(const Ref<GraphicsDevice>& device, const Material& material, 
 
             glm::vec3 normal(0.0f, 0.0f, front);
             if (material.HasNormalMap()) {
-                const glm::vec3 right(front, 0, 0), down(0, -1, 0);  // On the screen, from this side
-                normal = MappedNormal(sample(MaterialTextureFlags::HasNormalMap), normal, right, down,
-                                      uvMatrix * glm::vec2(front * mirror, 0.0f), uvMatrix * glm::vec2(0.0f, -1.0f));
+                normal = MappedNormal(sample(MaterialTextureFlags::HasNormalMap), normal, uvMatrix, mirror);
             }
             normals += !Near(result.normal, normal, 0.05f);
         }

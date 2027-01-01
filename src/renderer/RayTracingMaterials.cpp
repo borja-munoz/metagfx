@@ -192,12 +192,12 @@ bool RayTracingMaterials::SetTransforms(const std::vector<glm::mat4>& transforms
 
 std::vector<DescriptorBindingDesc> RayTracingMaterials::GetBindings(ShaderStage stages, uint32 first) const {
     return {
-        { first, DescriptorType::StorageBuffer, stages, m_Triangles, nullptr, nullptr },
-        { first + 1, DescriptorType::StorageBuffer, stages, m_Instances, nullptr, nullptr },
-        { first + 2, DescriptorType::StorageBuffer, stages, m_Materials, nullptr, nullptr },
-        // WebGPU uses the number after a texture for its sampler
-        { first + 3, DescriptorType::SampledTexture, stages, nullptr, m_Pages->GetColorPages(), m_Pages->GetSampler() },
-        { first + 5, DescriptorType::SampledTexture, stages, nullptr, m_Pages->GetLinearPages(), m_Pages->GetSampler() },
+        // WebGPU uses the number after a texture for its sampler. Metal has only 16 samplers, so those come first.
+        { first, DescriptorType::SampledTexture, stages, nullptr, m_Pages->GetColorPages(), m_Pages->GetSampler() },
+        { first + 2, DescriptorType::SampledTexture, stages, nullptr, m_Pages->GetLinearPages(), m_Pages->GetSampler() },
+        { first + 4, DescriptorType::StorageBuffer, stages, m_Triangles, nullptr, nullptr },
+        { first + 5, DescriptorType::StorageBuffer, stages, m_Instances, nullptr, nullptr },
+        { first + 6, DescriptorType::StorageBuffer, stages, m_Materials, nullptr, nullptr },
     };
 }
 

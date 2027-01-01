@@ -1,6 +1,6 @@
 #!/bin/sh
-# Compiles model.vert and the three versions of model.frag. Run it after changing them, light_shadow.glsl
-# or src/renderer/trace*.glsl.
+# Compiles model.vert and the three versions of model.frag. Run it after changing them, shading.glsl, light_shadow.glsl
+# or trace*.glsl in src/renderer.
 set -e
 cd "$(dirname "$0")"
 

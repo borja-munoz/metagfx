@@ -146,6 +146,8 @@ void Application::Init() {
     m_SplitShadows = m_Config.shadows == ApplicationConfig::Shadows::Both;
     m_ShadowRays = m_Config.shadowRays;
     m_UseHardwareRayTracing = m_Config.rayTracing != rhi::RayTracingSupport::Compute;
+    m_ShowRayTracedView = m_Config.view.has_value();
+    m_RayTracingViewMode = m_Config.view.value_or(m_RayTracingViewMode);
 
     InitGPUResources();
     if (m_Config.rayTracing == rhi::RayTracingSupport::Hardware && !HasHardwareRayTracing()) {
@@ -1846,8 +1848,7 @@ void Application::Render() {
     // Shadow Pass: Render scene depth from each shadow-casting light
     // =============================================================================
     if (showRayTracedView) {
-        const float distance = glm::distance(m_Camera->GetPosition(), m_Camera->GetOrbitTarget());
-        m_RayTracingView->Trace(*cmd, m_CurrentFrame, *m_Camera, m_RayTracingViewMode, distance);
+        m_RayTracingView->Trace(*cmd, m_CurrentFrame, *m_Camera, MakeRayTracingViewSettings());
     } else {
         RenderShadowPass(cmd);
     }

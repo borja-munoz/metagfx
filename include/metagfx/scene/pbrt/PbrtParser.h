@@ -139,6 +139,9 @@ private:
     std::vector<GraphicsState> m_StateStack;
     PbrtParseResult            m_Result;
 
+    // PBRT counts v from the bottom of an image, and the GPU from the top
+    static glm::vec2 ToTexCoord(float u, float v) { return { u, 1.0f - v }; }
+
     // ── Parse helpers ─────────────────────────────────────────────────────────
 
     void ParseGlobalSection(PbrtLexer& lex);

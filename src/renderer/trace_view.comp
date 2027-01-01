@@ -4,22 +4,31 @@
 // Traces one ray per pixel and writes its color, for trace_view.frag to draw (RayTracingView.cpp)
 
 #include "trace.glsl"
-#define SURFACE_BINDING 5
+#define SURFACE_BINDING 12
 #include "surface.glsl"
+#include "shading.glsl"
+#include "light_shadow.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-const uint MODE_NORMALS = 0u;
-const uint MODE_DISTANCE = 1u;
-const uint MODE_MESHES = 2u;
-const uint MODE_INSTANCES = 3u;
-const uint MODE_ALBEDO = 4u;
-const uint MODE_ROUGHNESS = 5u;
-const uint MODE_METALLIC = 6u;
+// RayTracingViewMode
+const uint MODE_COLORS = 0u;
+const uint MODE_NORMALS = 1u;
+const uint MODE_DISTANCE = 2u;
+const uint MODE_MESHES = 3u;
+const uint MODE_INSTANCES = 4u;
+const uint MODE_ALBEDO = 5u;
+const uint MODE_ROUGHNESS = 6u;
+const uint MODE_METALLIC = 7u;
 
 // The start of the rays on the near plane, and the way from there to the far plane. Both change
 // evenly from pixel to pixel, so the CPU only computes them at the corners.
-layout(std140, binding = 4) uniform View {
+layout(binding = 4) uniform samplerCube irradianceMap;
+layout(binding = 6) uniform samplerCube prefilteredMap;
+layout(binding = 8) uniform samplerCube environmentMap;
+layout(binding = 10) uniform sampler2D brdfLUT;
+
+layout(std140, binding = 19) uniform View {
     vec4 start;
     vec4 startPerColumn;
     vec4 startPerRow;
@@ -29,9 +38,26 @@ layout(std140, binding = 4) uniform View {
     uvec2 size;
     uint mode;
     float distanceScale;  // Shown as medium gray
+    // For the colors, as in model.frag
+    vec3 ambientLight;  // Used when IBL is off
+    float exposure;
+    uint enableIBL;
+    float iblIntensity;
+    uint shadowedLights;  // One bit per light
+    uint shadowRays;
+    float shadowBias;
+    uint showSkybox;
+    float skyboxLOD;
 } view;
 
-layout(std430, binding = 12) writeonly buffer Pixels { uint pixels[]; };
+// LightBuffer in Light.h
+layout(std140, binding = 20) uniform Lights {
+    uint lightCount;
+    LightData lights[16];
+    LightShape shapes[16];
+};
+
+layout(std430, binding = 21) writeonly buffer Pixels { uint pixels[]; };
 
 // Distinct for consecutive numbers
 vec3 indexColor(uint index) {
@@ -41,7 +67,38 @@ vec3 indexColor(uint index) {
     return value * mix(vec3(1.0), rgb, 0.65);
 }
 
-vec3 shade(Ray ray, Hit hit) {
+// What model.frag does, with ray-traced shadows
+vec3 shadeColors(Ray ray, Hit hit, uvec2 pixel) {
+    const Surface surface = getSurface(ray, hit);
+    const vec3 toViewer = -normalize(ray.direction);
+
+    vec3 color = surface.emission;
+    for (uint i = 0u; i < min(lightCount, 16u); ++i) {
+        float visible = 1.0;
+        if ((view.shadowedLights & (1u << i)) != 0u) {
+            visible = traceLightShadow(lights[i], shapes[i], surface.position, surface.normal, surface.smoothNormal,
+                                       view.shadowBias, view.shadowRays, pixel, i);
+        }
+        color += calculatePBRLighting(lights[i], surface.position, surface.normal, toViewer, surface.albedo,
+                                      surface.roughness, surface.metallic, visible);
+    }
+
+    if (view.enableIBL != 0u) {
+        const float NdotV = max(dot(surface.normal, toViewer), 0.0);
+        const vec3 irradiance = textureLod(irradianceMap, surface.normal, 0.0).rgb;
+        const vec3 prefiltered = textureLod(prefilteredMap, reflect(-toViewer, surface.normal),
+                                            environmentLod(surface.roughness)).rgb;
+        const vec2 brdf = textureLod(brdfLUT, vec2(NdotV, surface.roughness), 0.0).rg;
+        color += view.iblIntensity * environmentLight(NdotV, surface.albedo, surface.roughness, surface.metallic,
+                                                      irradiance, prefiltered, brdf);
+    } else {
+        color += view.ambientLight * surface.albedo * surface.occlusion;
+    }
+    return displayColor(color, view.exposure);
+}
+
+vec3 shade(Ray ray, Hit hit, uvec2 pixel) {
+    if (view.mode == MODE_COLORS) return shadeColors(ray, hit, pixel);
     if (view.mode == MODE_NORMALS) return vertexNormal(hit) * 0.5 + 0.5;
     if (view.mode == MODE_DISTANCE) return vec3(view.distanceScale / (view.distanceScale + hit.t));
     if (view.mode >= MODE_ALBEDO) {
@@ -69,6 +126,10 @@ void main() {
 
     Hit hit;
     vec3 color = vec3(0.0);
-    if (traceClosest(cameraRay, hit)) color = shade(cameraRay, hit);
+    if (traceClosest(cameraRay, hit)) {
+        color = shade(cameraRay, hit, pixel);
+    } else if (view.mode == MODE_COLORS && view.showSkybox != 0u) {
+        color = displayColor(textureLod(environmentMap, cameraRay.direction, view.skyboxLOD).rgb, view.exposure);
+    }
     pixels[pixel.y * view.size.x + pixel.x] = packUnorm4x8(vec4(color, 1.0));
 }

@@ -1,9 +1,7 @@
 // ============================================================================
-// src/app/light_shadow.glsl
-// Ray-traced shadows of model.frag, on both paths of trace.glsl
+// src/renderer/light_shadow.glsl
+// Ray-traced shadows, on both paths of trace.glsl. Include it after trace.glsl and shading.glsl.
 // ============================================================================
-#define TRACE_BINDING 15
-#include "../renderer/trace.glsl"
 
 // Beyond any scene, but still far from overflowing
 const float DIRECTIONAL_LIGHT_DISTANCE = 1e20;
@@ -21,10 +19,10 @@ vec2 randomNumbers(uvec2 v) {
 }
 
 // Part of the light that is visible: 0.0 = none, 1.0 = all, or the surface is outside a spot light's cone.
-// shadingNormal is the one used for lighting, vertexNormal does not need unit length.
-float traceLightShadow(uint index, vec3 position, vec3 shadingNormal, vec3 vertexNormal) {
-    const LightData light = lightBuffer.lights[index];
-    const LightShape shape = lightBuffer.shapes[index];
+// shadingNormal is the one used for lighting, vertexNormal does not need unit length. maxRays is for lights
+// with a size, 0 = one ray to the center. Each pixel and light (index) has its own random numbers.
+float traceLightShadow(LightData light, LightShape shape, vec3 position, vec3 shadingNormal, vec3 vertexNormal,
+                       float bias, uint maxRays, uvec2 pixel, uint index) {
     const int type = int(light.positionAndType.w);
     const bool directional = type == LIGHT_TYPE_DIRECTIONAL;
     const vec3 toLight = directional ? normalize(-light.directionAndRange.xyz)
@@ -39,7 +37,7 @@ float traceLightShadow(uint index, vec3 position, vec3 shadingNormal, vec3 verte
     // The same offset as for shadow maps
     const vec3 normal = vertexNormal * inversesqrt(max(dot(vertexNormal, vertexNormal), 1e-8));
     const float grazing = 1.0 - clamp(dot(normal, toLight), 0.0, 1.0);
-    const vec3 origin = position + shadow.bias * (toLight + NORMAL_BIAS_SCALE * grazing * normal);
+    const vec3 origin = position + bias * (toLight + NORMAL_BIAS_SCALE * grazing * normal);
 
     // From the light's center to its edges: those of a rectangle, or of the disc that a sphere looks like
     const float radius = shape.halfU.w;
@@ -49,11 +47,11 @@ float traceLightShadow(uint index, vec3 position, vec3 shadingNormal, vec3 verte
         halfU = radius * normalize(cross(toLight, abs(toLight.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
         halfV = cross(toLight, halfU);
     }
-    const bool soft = pushConstants.shadowRays > 0u && (dot(halfU, halfU) > 0.0 || dot(halfV, halfV) > 0.0);
-    const uint rays = soft ? pushConstants.shadowRays : 1u;
+    const bool soft = maxRays > 0u && (dot(halfU, halfU) > 0.0 || dot(halfV, halfV) > 0.0);
+    const uint rays = soft ? maxRays : 1u;
 
     // Each pixel shifts the same even pattern (R2, by Martin Roberts) by a random amount
-    const vec2 shift = soft ? randomNumbers(uvec2(gl_FragCoord.xy) + uvec2(0u, index * 65536u)) : vec2(0.0);
+    const vec2 shift = soft ? randomNumbers(pixel + uvec2(0u, index * 65536u)) : vec2(0.0);
     float visible = 0.0;
     for (uint i = 0u; i < rays; i++) {
         vec3 offset = vec3(0.0);
@@ -71,7 +69,7 @@ float traceLightShadow(uint index, vec3 position, vec3 shadingNormal, vec3 verte
             distance = length(direction);
             direction /= max(distance, 1e-20);
             // An area light is a point on or in its own mesh, where rounding would decide whether that is hit
-            distance = max(distance - shadow.bias, 0.0);
+            distance = max(distance - bias, 0.0);
         }
         if (soft && dot(direction, normal) <= 0.0) continue;  // This part of the light is behind the surface
         if (!traceShadow(Ray(origin, 0.0, direction, distance))) visible += 1.0;

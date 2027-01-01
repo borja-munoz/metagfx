@@ -978,9 +978,7 @@ void PbrtParser::BuildTriangleMesh(const ParamMap& params) {
         }
 
         if (uvFloats && uvFloats->size() >= (i + 1) * 2) {
-            v.texCoord = glm::vec2(
-                (*uvFloats)[i * 2 + 0],
-                (*uvFloats)[i * 2 + 1]);
+            v.texCoord = ToTexCoord((*uvFloats)[i * 2 + 0], (*uvFloats)[i * 2 + 1]);
         } else {
             v.texCoord = glm::vec2(0.0f);
         }
@@ -1102,7 +1100,7 @@ void PbrtParser::BuildLoopSubdiv(const ParamMap& params) {
         v.position = glm::vec3(M * glm::vec4(pos, 1.0f));
         v.normal   = glm::vec3(0.0f, 1.0f, 0.0f);  // replaced by LoopSubdivision
         v.texCoord = (uvFloats && uvFloats->size() >= (i+1)*2)
-                     ? glm::vec2((*uvFloats)[i*2+0], (*uvFloats)[i*2+1])
+                     ? ToTexCoord((*uvFloats)[i*2+0], (*uvFloats)[i*2+1])
                      : glm::vec2(0.0f);
         vertices.push_back(v);
     }
@@ -1175,8 +1173,7 @@ void PbrtParser::BuildPlyMesh(const ParamMap& params) {
         }
 
         if (aim->HasTextureCoords(0)) {
-            v.texCoord = glm::vec2(aim->mTextureCoords[0][i].x,
-                                   aim->mTextureCoords[0][i].y);
+            v.texCoord = ToTexCoord(aim->mTextureCoords[0][i].x, aim->mTextureCoords[0][i].y);
         } else {
             v.texCoord = glm::vec2(0.0f);
         }

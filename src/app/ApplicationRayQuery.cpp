@@ -110,7 +110,12 @@ bool Application::PrepareRayTracedView() {
         std::vector<const Material*> materials;
         for (const auto& mesh : m_Model->GetMeshes()) materials.push_back(mesh ? mesh->GetMaterial() : nullptr);
         m_RayTracingMaterials = RayTracingMaterials::Create(m_Device, GetMeshViews(), materials, m_InstanceTransforms);
-        if (m_RayTracingMaterials) m_RayTracingView = RayTracingView::Create(m_Device, *scene, *m_RayTracingMaterials);
+        // Without a skybox, something has to take its place
+        const RayTracingLighting lighting{ m_Scene->GetLightBuffer(), m_IrradianceMap, m_PrefilteredMap,
+                                           m_EnvironmentMap ? m_EnvironmentMap : m_IrradianceMap, m_BRDF_LUT, m_CubemapSampler };
+        if (m_RayTracingMaterials) {
+            m_RayTracingView = RayTracingView::Create(m_Device, *scene, *m_RayTracingMaterials, lighting);
+        }
         m_Device->SetActiveDescriptorSetLayout(m_DescriptorSet[0]);  // Changed to create the pipelines
     }
     const auto swapChain = m_Device->GetSwapChain();
@@ -120,6 +125,24 @@ bool Application::PrepareRayTracedView() {
     m_RayTracingStatus = "The GPU cannot trace this model";
     METAGFX_WARN << "Ray-traced view: " << m_RayTracingStatus;
     return false;
+}
+
+// The same as for the rasterizer
+RayTracingViewSettings Application::MakeRayTracingViewSettings() const {
+    const ModelPushConstants model = MakeModelPushConstants();
+    RayTracingViewSettings settings;
+    settings.mode = m_RayTracingViewMode;
+    settings.distanceScale = glm::distance(m_Camera->GetPosition(), m_Camera->GetOrbitTarget());
+    settings.exposure = model.exposure;
+    settings.ambientLight = glm::vec3(model.ambientLight);
+    settings.enableIBL = model.enableIBL != 0;
+    settings.iblIntensity = model.iblIntensity;
+    settings.shadowedLights = m_EnableShadows ? model.tracedLights : 0;
+    settings.shadowRays = model.shadowRays;
+    settings.shadowBias = m_ShadowBias * GetShadowBounds().radius;
+    settings.showSkybox = m_ShowSkybox && m_EnvironmentMap;
+    settings.skyboxLOD = m_SkyboxLOD;
+    return settings;
 }
 
 void Application::ReleaseRayTracingScene() {
@@ -300,7 +323,7 @@ void Application::DrawRayQueryControls() {
                           "Only the model is traced, at full detail.");
     }
     if (m_ShowRayTracedView) {
-        const char* modes[] = { "Normals", "Distance", "Meshes", "Instances", "Albedo", "Roughness", "Metallic" };
+        const char* modes[] = { "Colors", "Normals", "Distance", "Meshes", "Instances", "Albedo", "Roughness", "Metallic" };
         int mode = static_cast<int>(m_RayTracingViewMode);
         if (ImGui::Combo("Show", &mode, modes, IM_ARRAYSIZE(modes))) {
             m_RayTracingViewMode = static_cast<RayTracingViewMode>(mode);
