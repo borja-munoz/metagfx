@@ -46,7 +46,15 @@ A test fails if more than 0.2% of the pixels differ by more than 8 of 255 in any
 
 If a change of the image is intended, look at the new one in the output folder (`image_tests`) and copy it to `tests/images`. On GitHub, the output of a failed run can be downloaded from its page.
 
-These options of the application also work on their own: `--scene`, `--backend`, `--size`, `--shadows maps|traced|both`, `--rays` and `--screenshot`.
+These options of the application also work on their own: `--scene`, `--backend`, `--size`, `--shadows maps|traced|both`, `--rays`, `--ray-tracing compute|hardware` and `--screenshot`.
+
+The traced images use the compute path, which every backend has. To test the hardware path too, against the same approved images:
+
+```bash
+RAY_TRACING="compute hardware" ../tests/image_tests.sh bin metal
+```
+
+The Linux job on GitHub does this. Asking for hardware on a device without it is an error, so a run cannot pass on the wrong path.
 
 ## Vulkan validation
 

@@ -145,8 +145,14 @@ void Application::Init() {
     m_TraceShadows = m_Config.shadows != ApplicationConfig::Shadows::Maps;
     m_SplitShadows = m_Config.shadows == ApplicationConfig::Shadows::Both;
     m_ShadowRays = m_Config.shadowRays;
+    m_UseHardwareRayTracing = m_Config.rayTracing != rhi::RayTracingSupport::Compute;
 
     InitGPUResources();
+    if (m_Config.rayTracing == rhi::RayTracingSupport::Hardware && !HasHardwareRayTracing()) {
+        METAGFX_ERROR << "This device has no hardware ray tracing";
+        m_ExitCode = 1;
+        return;
+    }
     m_Running = true;
 }
 

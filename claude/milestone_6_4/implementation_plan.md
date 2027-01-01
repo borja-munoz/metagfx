@@ -1,6 +1,6 @@
 # Milestone 6.4: Vulkan Ray Queries – Implementation Plan
 
-**Status**: Approved. Phase 1 complete. Phase 2 in progress
+**Status**: Approved. Phases 1 and 2 complete. Phase 3 in progress
 
 ## Goal
 

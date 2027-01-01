@@ -62,6 +62,11 @@ void Application::SaveScreenshot() {
         METAGFX_ERROR << "Screenshot: the shadows could not be ray traced";
         return;
     }
+    if (UsesTracedShadows() && m_Config.rayTracing != rhi::RayTracingSupport::None &&
+        m_ShadowsUseHardware != (m_Config.rayTracing == rhi::RayTracingSupport::Hardware)) {
+        METAGFX_ERROR << "Screenshot: the shadows were traced on the other path";
+        return;
+    }
 
     const rhi::Format format = m_ScreenshotTexture->GetFormat();
     const bool isBGR = format == rhi::Format::B8G8R8A8_UNORM || format == rhi::Format::B8G8R8A8_SRGB;

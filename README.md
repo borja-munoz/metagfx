@@ -255,6 +255,7 @@ cd build/bin
 
 ```bash
 ./metagfx --scene scene.pbrt --backend metal --shadows traced --rays 16
+./metagfx --shadows traced --ray-tracing compute   # Hardware is used by default where the GPU has it
 ./metagfx --size 640x480 --screenshot image.png   # Saves an image without the UI and exits
 ```
 

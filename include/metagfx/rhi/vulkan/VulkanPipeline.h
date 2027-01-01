@@ -9,10 +9,12 @@
 namespace metagfx {
 namespace rhi {
 
+class VulkanDescriptorSetLayout;
+
 class VulkanPipeline : public Pipeline {
 public:
     VulkanPipeline(VulkanContext& context, const PipelineDesc& desc, 
-                   VkRenderPass renderPass, VkDescriptorSetLayout descriptorSetLayout);
+                   VkRenderPass renderPass, Ref<VulkanDescriptorSetLayout> descriptorSetLayout);
     VulkanPipeline(VulkanContext& context, const ComputePipelineDesc& desc);
     ~VulkanPipeline() override;
 
@@ -26,6 +28,7 @@ public:
 private:
     VulkanContext& m_Context;
     VkPipeline m_Pipeline = VK_NULL_HANDLE;
+    Ref<VulkanDescriptorSetLayout> m_DescriptorSetLayout;  // Must exist while the pipeline is used
     VkPipelineLayout m_Layout = VK_NULL_HANDLE;
     VkPipelineBindPoint m_BindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
 };

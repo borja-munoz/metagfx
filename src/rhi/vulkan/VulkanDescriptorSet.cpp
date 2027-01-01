@@ -43,6 +43,15 @@ VkShaderStageFlags VulkanDescriptorSet::ToVulkanShaderStage(ShaderStage stage) {
     return flags;
 }
 
+VulkanDescriptorSetLayout::VulkanDescriptorSetLayout(VulkanContext& context, const VkDescriptorSetLayoutCreateInfo& info)
+    : m_Context(context) {
+    VK_CHECK(vkCreateDescriptorSetLayout(m_Context.device, &info, nullptr, &m_Layout));
+}
+
+VulkanDescriptorSetLayout::~VulkanDescriptorSetLayout() {
+    if (m_Layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(m_Context.device, m_Layout, nullptr);
+}
+
 // Constructor from backend-agnostic descriptor set description
 VulkanDescriptorSet::VulkanDescriptorSet(VulkanContext& context, const DescriptorSetDesc& desc, uint32 numFrames)
     : m_Context(context), m_NumFrames(numFrames) {
@@ -79,10 +88,6 @@ VulkanDescriptorSet::~VulkanDescriptorSet() {
     if (m_Pool != VK_NULL_HANDLE) {
         vkDestroyDescriptorPool(m_Context.device, m_Pool, nullptr);
     }
-    
-    if (m_Layout != VK_NULL_HANDLE) {
-        vkDestroyDescriptorSetLayout(m_Context.device, m_Layout, nullptr);
-    }
 }
 
 void VulkanDescriptorSet::CreateLayout(const std::vector<DescriptorBinding>& bindings) {
@@ -104,7 +109,7 @@ void VulkanDescriptorSet::CreateLayout(const std::vector<DescriptorBinding>& bin
     layoutInfo.bindingCount = static_cast<uint32>(layoutBindings.size());
     layoutInfo.pBindings = layoutBindings.data();
 
-    VK_CHECK(vkCreateDescriptorSetLayout(m_Context.device, &layoutInfo, nullptr, &m_Layout));
+    m_Layout = CreateRef<VulkanDescriptorSetLayout>(m_Context, layoutInfo);
 }
 
 void VulkanDescriptorSet::AllocateSets() {
@@ -127,7 +132,7 @@ void VulkanDescriptorSet::AllocateSets() {
     VK_CHECK(vkCreateDescriptorPool(m_Context.device, &poolInfo, nullptr, &m_Pool));
     
     // Allocate descriptor sets
-    std::vector<VkDescriptorSetLayout> layouts(m_NumFrames, m_Layout);
+    std::vector<VkDescriptorSetLayout> layouts(m_NumFrames, m_Layout->GetHandle());
     
     VkDescriptorSetAllocateInfo allocInfo{};
     allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -263,7 +268,7 @@ void* VulkanDescriptorSet::GetNativeHandle(uint32 frameIndex) const {
 }
 
 void* VulkanDescriptorSet::GetNativeLayout() const {
-    return (void*)m_Layout;
+    return (void*)m_Layout->GetHandle();
 }
 
 } // namespace rhi

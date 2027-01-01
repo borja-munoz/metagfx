@@ -58,6 +58,7 @@ jobs:
       - name: Image tests
         run: xvfb-run -a -s "-screen 0 1280x1024x24" tests/image_tests.sh build/bin vulkan image_tests
         env:
+          RAY_TRACING: compute hardware
           METAGFX_VALIDATION: 1
           VK_LAYER_SYNCVAL_SHADER_ACCESSES_HEURISTIC: 1
       - uses: actions/upload-artifact@v7

@@ -30,6 +30,21 @@ struct DescriptorBinding {
     Ref<AccelerationStructure> accelerationStructure;
 };
 
+// Shared by a descriptor set and the pipelines created for it, which may live longer
+class VulkanDescriptorSetLayout {
+public:
+    VulkanDescriptorSetLayout(VulkanContext& context, const VkDescriptorSetLayoutCreateInfo& info);
+    ~VulkanDescriptorSetLayout();
+    VulkanDescriptorSetLayout(const VulkanDescriptorSetLayout&) = delete;
+    VulkanDescriptorSetLayout& operator=(const VulkanDescriptorSetLayout&) = delete;
+
+    VkDescriptorSetLayout GetHandle() const { return m_Layout; }
+
+private:
+    VulkanContext& m_Context;
+    VkDescriptorSetLayout m_Layout = VK_NULL_HANDLE;
+};
+
 class VulkanDescriptorSet : public DescriptorSet {
 public:
     // Constructor from backend-agnostic descriptor set description
@@ -48,7 +63,7 @@ public:
     void* GetNativeLayout() const override;
 
     // Vulkan-specific accessors (for internal use)
-    VkDescriptorSetLayout GetLayout() const { return m_Layout; }
+    const Ref<VulkanDescriptorSetLayout>& GetLayout() const { return m_Layout; }
     VkDescriptorSet GetSet(uint32 frameIndex) const { return m_DescriptorSets[frameIndex]; }
 
 private:
@@ -61,7 +76,7 @@ private:
     static VkShaderStageFlags ToVulkanShaderStage(ShaderStage stage);
 
     VulkanContext& m_Context;
-    VkDescriptorSetLayout m_Layout = VK_NULL_HANDLE;
+    Ref<VulkanDescriptorSetLayout> m_Layout;
     VkDescriptorPool m_Pool = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> m_DescriptorSets;
     std::vector<DescriptorBinding> m_Bindings;

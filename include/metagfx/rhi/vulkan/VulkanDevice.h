@@ -10,6 +10,8 @@
 namespace metagfx {
 namespace rhi {
 
+class VulkanDescriptorSetLayout;
+
 class VulkanDevice : public GraphicsDevice {
 public:
     VulkanDevice(SDL_Window* window);
@@ -44,10 +46,6 @@ public:
     // Descriptor set layout management (abstract interface)
     void SetActiveDescriptorSetLayout(Ref<DescriptorSet> descriptorSet) override;
 
-    // Vulkan-specific descriptor set layout access
-    void SetDescriptorSetLayout(VkDescriptorSetLayout layout) { m_DescriptorSetLayout = layout; }
-    VkDescriptorSetLayout GetDescriptorSetLayout() const { return m_DescriptorSetLayout; }
-
 private:
     void CreateInstance(SDL_Window* window);
     void PickPhysicalDevice();
@@ -68,7 +66,7 @@ private:
     std::vector<Ref<CommandBuffer>> m_SubmittedCommandBuffers;
     SDL_Window* m_Window = nullptr;
 
-    VkDescriptorSetLayout m_DescriptorSetLayout = VK_NULL_HANDLE;
+    Ref<VulkanDescriptorSetLayout> m_DescriptorSetLayout;  // For the next graphics pipelines
 };
 
 } // namespace rhi

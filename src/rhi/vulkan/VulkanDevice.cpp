@@ -53,6 +53,7 @@ VulkanDevice::~VulkanDevice() {
     WaitIdle();
 
     m_SubmittedCommandBuffers.clear();
+    m_DescriptorSetLayout.reset();
     m_SwapChain.reset();
     
     if (m_CommandPool != VK_NULL_HANDLE) {
@@ -390,8 +391,7 @@ Ref<DescriptorSet> VulkanDevice::CreateDescriptorSet(const DescriptorSetDesc& de
 
 void VulkanDevice::SetActiveDescriptorSetLayout(Ref<DescriptorSet> descriptorSet) {
     if (descriptorSet) {
-        VkDescriptorSetLayout layout = static_cast<VkDescriptorSetLayout>(descriptorSet->GetNativeLayout());
-        SetDescriptorSetLayout(layout);
+        m_DescriptorSetLayout = std::static_pointer_cast<VulkanDescriptorSet>(descriptorSet)->GetLayout();
     }
 }
 
