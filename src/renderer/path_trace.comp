@@ -1,0 +1,60 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+// Adds one path-traced sample to every pixel of some rows (GPUPathTracer.cpp). The same seed gives the same path as
+// on the CPU (PathTracer.cpp).
+
+#include "trace.glsl"
+#include "camera_rays.glsl"
+#define SURFACE_BINDING 12
+#include "surface.glsl"
+#include "shading.glsl"  // For the lights
+#include "path/sampling.glsl"
+#include "path/bsdf.glsl"
+#define SKY_BINDING 4
+#include "path_scene.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(std140, binding = 5) uniform Settings {
+    CameraRays camera;
+    uvec2 size;
+    uint firstRow;
+    uint endRow;
+    uint sampleIndex;  // 0 starts a new image
+    uint maxBounces;
+    uint strategy;
+    uint straightGlass;
+} settings;
+
+layout(std140, binding = 6) uniform SmallLights {
+    uint smallLightTotal;
+    LightData smallLights[16];
+    LightShape smallLightShapes[16];
+};
+
+uint smallLightCount() { return smallLightTotal; }
+LightData smallLight(uint index) { return smallLights[index]; }
+LightShape smallLightShape(uint index) { return smallLightShapes[index]; }
+
+#include "path/lights.glsl"
+#include "path/path.glsl"
+
+layout(std430, binding = 7) buffer Sums { vec4 sums[]; };  // Linear colors, and the number of samples
+
+void main() {
+    const uvec2 pixel = uvec2(gl_GlobalInvocationID.x, gl_GlobalInvocationID.y + settings.firstRow);
+    if (pixel.x >= settings.size.x || pixel.y >= settings.endRow) return;
+
+    uint state = randomSeed(pixel, settings.sampleIndex);
+    const float x = float(pixel.x) + randomFloat(state);
+    const float y = float(pixel.y) + randomFloat(state);
+    Ray ray = cameraRay(settings.camera, vec2(x, y));
+    ray.tMax = PATH_FAR;
+    vec3 color = tracePath(ray, settings.maxBounces, settings.strategy, settings.straightGlass != 0u, state);
+    if (!traceIsFinite(color)) color = vec3(0.0);
+
+    const uint index = pixel.y * settings.size.x + pixel.x;
+    const vec4 before = settings.sampleIndex == 0u ? vec4(0.0) : sums[index];
+    sums[index] = before + vec4(color, 1.0);
+}

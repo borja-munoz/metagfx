@@ -36,6 +36,7 @@ add_test(NAME metagfx_tests COMMAND metagfx_tests)
 add_executable(metagfx_gpu_tests
     main.cpp
     ComputeTests.cpp
+    GPUPathTracerTests.cpp
     GPUTest.h
     PathSceneTests.cpp
     RayTracingTests.cpp
@@ -43,11 +44,14 @@ add_executable(metagfx_gpu_tests
     TextureArrayTests.cpp
     Test.h
     TestGeometry.h
+    TestScenes.h
     TestUtils.h
     # Compiled in directly, to avoid building the whole engine
     ${CMAKE_SOURCE_DIR}/src/renderer/BufferUpload.cpp
+    ${CMAKE_SOURCE_DIR}/src/renderer/GPUPathTracer.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/GlowingTriangles.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/HitSurface.cpp
+    ${CMAKE_SOURCE_DIR}/src/renderer/PathTracer.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/RayTracingCheck.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/RayTracingMaterials.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/RayTracingScene.cpp
@@ -55,11 +59,13 @@ add_executable(metagfx_gpu_tests
     ${CMAKE_SOURCE_DIR}/src/renderer/SkyLight.cpp
     ${CMAKE_SOURCE_DIR}/src/renderer/TexturePages.cpp
     ${CMAKE_SOURCE_DIR}/src/scene/BVH.cpp
+    ${CMAKE_SOURCE_DIR}/src/scene/Camera.cpp
+    ${CMAKE_SOURCE_DIR}/src/scene/Light.cpp
     ${CMAKE_SOURCE_DIR}/src/scene/Material.cpp
     ${CMAKE_SOURCE_DIR}/src/scene/SceneBVH.cpp
 )
 
-target_link_libraries(metagfx_gpu_tests PRIVATE metagfx_rhi SDL3::SDL3)
+target_link_libraries(metagfx_gpu_tests PRIVATE metagfx_rhi SDL3::SDL3 Threads::Threads)
 
 # Dawn is a static library that does not bring its system frameworks
 if(METAGFX_USE_WEBGPU AND APPLE)

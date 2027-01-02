@@ -46,6 +46,7 @@ public:
     // For surface.glsl, where first is SURFACE_BINDING
     std::vector<rhi::DescriptorBindingDesc> GetBindings(rhi::ShaderStage stages, uint32 first) const;
 
+    bool HasGlass() const { return m_HasGlass; }
     uint64 GetMemory() const;  // Bytes on the GPU
 
 private:
@@ -57,6 +58,7 @@ private:
     Ref<rhi::Buffer> m_Records;  // Instances, materials and lights
     std::vector<glm::uvec4> m_MaterialRecords;
     std::vector<glm::mat4> m_Transforms;
+    bool m_HasGlass = false;
     std::unique_ptr<GlowingTriangles> m_Lights;  // Null without AddLights()
     std::shared_ptr<const TexturePages> m_Pages;
 };

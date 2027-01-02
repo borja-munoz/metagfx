@@ -207,6 +207,7 @@ std::unique_ptr<RayTracingMaterials> RayTracingMaterials::Create(Ref<GraphicsDev
     if (!result->m_Pages) return nullptr;
 
     for (const Material* material : materials) {
+        result->m_HasGlass |= material && material->IsTransmissive();
         AppendRecords(result->m_MaterialRecords, PackMaterial(material ? *material : Material(), *result->m_Pages));
     }
     const std::vector<uint32> triangles = PackTriangles(meshes);

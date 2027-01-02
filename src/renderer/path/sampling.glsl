@@ -39,9 +39,11 @@ uint randomSeed(uvec2 pixel, uint index) {
     return randomUint(state);
 }
 
-// From a space where z is the normal (Duff et al., "Building an Orthonormal Basis, Revisited")
+// From a space where z is the normal (Duff et al., "Building an Orthonormal Basis, Revisited"). Both signs work here, so
+// they change where few surfaces are. At 0, rounding would decide for every upright wall, and the GPU and the CPU would
+// follow different paths.
 vec3 fromNormalSpace(vec3 v, vec3 normal) {
-    const float s = normal.z >= 0.0f ? 1.0f : -1.0f;
+    const float s = normal.z >= -0.6f ? 1.0f : -1.0f;
     const float a = -1.0f / (s + normal.z);
     const float b = normal.x * normal.y * a;
     const vec3 tangent = vec3(1.0f + s * normal.x * normal.x * a, s * b, -s * normal.x);

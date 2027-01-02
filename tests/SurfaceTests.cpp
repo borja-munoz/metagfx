@@ -4,6 +4,7 @@
 // ============================================================================
 #include "GPUTest.h"
 #include "TestGeometry.h"
+#include "TestScenes.h"
 
 #include "metagfx/renderer/GlowingTriangles.h"
 #include "metagfx/renderer/HitSurface.h"
@@ -192,24 +193,7 @@ void CheckMaterial(const Ref<GraphicsDevice>& device, const Material& material, 
     SceneBVH bvh;
     bvh.Build(meshes, transforms);
 
-    std::vector<std::unique_ptr<RayTracingScene>> scenes;
-    scenes.push_back(ComputeRayTracingScene::Create(device, bvh));
-    if (device->GetDeviceInfo().rayTracing == RayTracingSupport::Hardware) {
-        std::vector<HardwareRayTracingScene::MeshBuffers> buffers;
-        for (const Geometry* geometry : { &moved, &square }) {
-            BufferDesc desc{};
-            desc.usage = BufferUsage::AccelerationStructureInput;
-            desc.memoryUsage = MemoryUsage::CPUToGPU;
-            desc.size = geometry->vertices.size() * sizeof(Vertex);
-            auto vertices = device->CreateBuffer(desc);
-            vertices->CopyData(geometry->vertices.data(), desc.size);
-            desc.size = geometry->indices.size() * sizeof(uint32);
-            auto indices = device->CreateBuffer(desc);
-            indices->CopyData(geometry->indices.data(), desc.size);
-            buffers.push_back({ vertices, 4, indices, 6 });
-        }
-        scenes.push_back(HardwareRayTracingScene::Create(device, buffers, transforms));
-    }
+    const auto scenes = MakeScenes(device, bvh, meshes, transforms);
     auto materials = RayTracingMaterials::Create(device, meshes, { nullptr, &material }, transforms);
     CHECK(materials != nullptr && materials->GetMemory() > 0);
     if (!materials) return;
@@ -218,10 +202,7 @@ void CheckMaterial(const Ref<GraphicsDevice>& device, const Material& material, 
     lights.SetTransforms(transforms);
 
     std::vector<std::vector<Result>> versions = { TraceOnCPU(bvh, meshes, material, lights) };
-    for (const auto& scene : scenes) {
-        CHECK(scene != nullptr);
-        if (scene) versions.push_back(Trace(device, *scene, *materials));
-    }
+    for (const auto& scene : scenes) versions.push_back(Trace(device, *scene, *materials));
     for (const std::vector<Result>& results : versions) {
         uint32 misses = 0, colors = 0, values = 0, normals = 0, positions = 0, kinds = 0;
         for (uint32 i = 0; i < results.size(); ++i) {

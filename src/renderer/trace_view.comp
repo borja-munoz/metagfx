@@ -4,6 +4,7 @@
 // Traces one ray per pixel and writes its color, for trace_view.frag to draw (RayTracingView.cpp)
 
 #include "trace.glsl"
+#include "camera_rays.glsl"
 #define SURFACE_BINDING 12
 #include "surface.glsl"
 #include "shading.glsl"
@@ -21,20 +22,13 @@ const uint MODE_ALBEDO = 5u;
 const uint MODE_ROUGHNESS = 6u;
 const uint MODE_METALLIC = 7u;
 
-// The start of the rays on the near plane, and the way from there to the far plane. Both change
-// evenly from pixel to pixel, so the CPU only computes them at the corners.
 layout(binding = 4) uniform samplerCube irradianceMap;
 layout(binding = 6) uniform samplerCube prefilteredMap;
 layout(binding = 8) uniform samplerCube environmentMap;
 layout(binding = 10) uniform sampler2D brdfLUT;
 
 layout(std140, binding = 19) uniform View {
-    vec4 start;
-    vec4 startPerColumn;
-    vec4 startPerRow;
-    vec4 offset;
-    vec4 offsetPerColumn;
-    vec4 offsetPerRow;
+    CameraRays camera;
     uvec2 size;
     uint mode;
     float distanceScale;  // Shown as medium gray
@@ -116,20 +110,13 @@ void main() {
     const uvec2 pixel = gl_GlobalInvocationID.xy;
     if (pixel.x >= view.size.x || pixel.y >= view.size.y) return;
 
-    const vec2 position = vec2(pixel) + 0.5;
-    const vec3 offset = view.offset.xyz + position.x * view.offsetPerColumn.xyz + position.y * view.offsetPerRow.xyz;
-    Ray cameraRay;
-    cameraRay.origin = view.start.xyz + position.x * view.startPerColumn.xyz + position.y * view.startPerRow.xyz;
-    cameraRay.tMin = 0.0;
-    cameraRay.tMax = length(offset);
-    cameraRay.direction = offset / cameraRay.tMax;
-
+    const Ray fromCamera = cameraRay(view.camera, vec2(pixel) + 0.5);
     Hit hit;
     vec3 color = vec3(0.0);
-    if (traceClosest(cameraRay, hit)) {
-        color = shade(cameraRay, hit, pixel);
+    if (traceClosest(fromCamera, hit)) {
+        color = shade(fromCamera, hit, pixel);
     } else if (view.mode == MODE_COLORS && view.showSkybox != 0u) {
-        color = displayColor(textureLod(environmentMap, cameraRay.direction, view.skyboxLOD).rgb, view.exposure);
+        color = displayColor(textureLod(environmentMap, fromCamera.direction, view.skyboxLOD).rgb, view.exposure);
     }
     pixels[pixel.y * view.size.x + pixel.x] = packUnorm4x8(vec4(color, 1.0));
 }

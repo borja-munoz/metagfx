@@ -3,6 +3,7 @@
 // ============================================================================
 #include "metagfx/renderer/RayTracingView.h"
 
+#include "CameraRays.h"
 #include "metagfx/core/Logger.h"
 #include "metagfx/renderer/RayTracingMaterials.h"
 #include "metagfx/renderer/RayTracingScene.h"
@@ -14,7 +15,6 @@
 #include "metagfx/rhi/Sampler.h"
 #include "metagfx/rhi/Shader.h"
 #include "metagfx/rhi/Texture.h"
-#include "metagfx/scene/Camera.h"
 
 namespace metagfx {
 
@@ -39,8 +39,7 @@ constexpr uint32 WORKGROUP_SIZE = 8;  // In both directions, set in the shader
 
 // Must match trace_view.comp
 struct ViewUniforms {
-    glm::vec4 start, startPerColumn, startPerRow;
-    glm::vec4 offset, offsetPerColumn, offsetPerRow;
+    CameraRays camera;
     glm::uvec2 size;
     uint32 mode;
     float distanceScale;
@@ -174,18 +173,8 @@ bool RayTracingView::CreatePipelines(bool hardware) {
 void RayTracingView::Trace(CommandBuffer& cmd, uint32 frameIndex, const Camera& camera,
                            const RayTracingViewSettings& settings) {
     Frame& frame = m_Frames[frameIndex];
-    const Ray corner = camera.GetRay({ 0.0f, 0.0f });
-    const Ray right = camera.GetRay({ 1.0f, 0.0f }), down = camera.GetRay({ 0.0f, 1.0f });
-    const float width = static_cast<float>(m_Width), height = static_cast<float>(m_Height);
-    auto offset = [](const Ray& ray) { return ray.tMax * ray.direction; };
-
     ViewUniforms uniforms{};
-    uniforms.start = glm::vec4(corner.origin, 0.0f);
-    uniforms.startPerColumn = glm::vec4((right.origin - corner.origin) / width, 0.0f);
-    uniforms.startPerRow = glm::vec4((down.origin - corner.origin) / height, 0.0f);
-    uniforms.offset = glm::vec4(offset(corner), 0.0f);
-    uniforms.offsetPerColumn = glm::vec4((offset(right) - offset(corner)) / width, 0.0f);
-    uniforms.offsetPerRow = glm::vec4((offset(down) - offset(corner)) / height, 0.0f);
+    uniforms.camera = CameraRays(camera, m_Width, m_Height);
     uniforms.size = { m_Width, m_Height };
     uniforms.mode = static_cast<uint32>(settings.mode);
     uniforms.distanceScale = settings.distanceScale;

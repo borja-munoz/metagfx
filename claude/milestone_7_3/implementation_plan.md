@@ -79,6 +79,20 @@ One sample can take longer than a frame, mainly on the compute path. Windows res
 
 **Exit criteria**: nearly all pixels match the CPU with one sample, and the averages match within the noise with many. Paths that pass very close to an edge may differ.
 
+**Result**: in the test scenes, at most 2 of 2,700 single paths differ from the CPU, on every backend and path, and averages by less than 0.02%. In the three real scenes, averages are within 0.4% (WebGPU in the bathroom) and mostly within 0.1%.
+
+- The first comparison of the Cornell box and the classroom was only right on average. `fromNormalSpace()` switched formula at z = 0, where every upright wall is, so rounding decided which path was followed. It now switches at z = −0.6.
+
+Time per sample on an Apple M3. The CPU is a Release build with 8 cores:
+
+| Scene | Size | CPU | Metal hardware | Metal compute | Vulkan compute | WebGPU compute |
+|---|---|---|---|---|---|---|
+| Cornell box | 512×512 | 56 ms | 11 ms | 10 ms | 10 ms | 13 ms |
+| Classroom | 1280×720 | 1077 ms | 117 ms | 255 ms | 256 ms | 374 ms |
+| Bathroom | 1280×720 | 893 ms | 111 ms | 218 ms | 225 ms | 327 ms |
+
+So large scenes need the coarser image while the camera moves (decision 2) on hardware too. None comes close to the 2 seconds after which Windows resets the driver, but slower GPUs could.
+
 ## Phase 3 – The Interactive View
 
 - **New mode, Path Traced**, in the ray-traced view, and `--view path`.
