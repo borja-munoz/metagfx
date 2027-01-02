@@ -12,7 +12,9 @@
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <optional>
 #include <glm/glm.hpp>
+#include <glm/gtc/packing.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
 namespace metagfx {
@@ -405,15 +407,20 @@ Ref<rhi::Texture> LoadDDS2DTexture(
     return texture;
 }
 
-Ref<rhi::Texture> LoadDDSCubemap(
-    rhi::GraphicsDevice* device,
-    const std::string& filepath
-) {
+namespace {
+
+struct DDSCubemap {
+    uint32 width, height, mipLevels;
+    rhi::Format format;
+    std::vector<uint8> data;  // Every face with its mip levels
+};
+
+std::optional<DDSCubemap> ReadDDSCubemap(const std::string& filepath) {
     // Open file
     std::ifstream file(filepath, std::ios::binary);
     if (!file.is_open()) {
         METAGFX_ERROR << "Failed to open DDS file: " << filepath;
-        return nullptr;
+        return std::nullopt;
     }
 
     // Read magic number
@@ -421,7 +428,7 @@ Ref<rhi::Texture> LoadDDSCubemap(
     file.read(reinterpret_cast<char*>(&magic), sizeof(magic));
     if (magic != DDS_MAGIC) {
         METAGFX_ERROR << "Invalid DDS file (bad magic number): " << filepath;
-        return nullptr;
+        return std::nullopt;
     }
 
     // Read DDS header
@@ -430,20 +437,20 @@ Ref<rhi::Texture> LoadDDSCubemap(
 
     if (header.size != 124) {
         METAGFX_ERROR << "Invalid DDS header size: " << filepath;
-        return nullptr;
+        return std::nullopt;
     }
 
     // Check if this is a cubemap
     bool isCubemap = (header.caps2 & DDSCAPS2_CUBEMAP) != 0;
     if (!isCubemap) {
         METAGFX_ERROR << "DDS file is not a cubemap: " << filepath;
-        return nullptr;
+        return std::nullopt;
     }
 
     // Verify all 6 faces are present
     if ((header.caps2 & DDSCAPS2_CUBEMAP_ALLFACES) != DDSCAPS2_CUBEMAP_ALLFACES) {
         METAGFX_ERROR << "DDS cubemap does not contain all 6 faces: " << filepath;
-        return nullptr;
+        return std::nullopt;
     }
 
     // Determine format
@@ -467,11 +474,11 @@ Ref<rhi::Texture> LoadDDSCubemap(
                 bytesPerPixel = 16; // 4 channels * 4 bytes (float32)
             } else {
                 METAGFX_ERROR << "Unsupported DXGI format in DDS file: " << dx10Header.dxgiFormat;
-                return nullptr;
+                return std::nullopt;
             }
         } else {
             METAGFX_ERROR << "Compressed DDS formats (DXT1/3/5) not yet supported for cubemaps";
-            return nullptr;
+            return std::nullopt;
         }
     } else if (header.ddspf.flags & DDPF_RGB) {
         // Uncompressed RGB/RGBA
@@ -480,7 +487,7 @@ Ref<rhi::Texture> LoadDDSCubemap(
             bytesPerPixel = 4;
         } else {
             METAGFX_ERROR << "Unsupported RGB bit count: " << header.ddspf.RGBBitCount;
-            return nullptr;
+            return std::nullopt;
         }
     }
 
@@ -509,7 +516,7 @@ Ref<rhi::Texture> LoadDDSCubemap(
 
     if (!file) {
         METAGFX_ERROR << "Failed to read DDS cubemap data from: " << filepath;
-        return nullptr;
+        return std::nullopt;
     }
 
     file.close();
@@ -526,25 +533,87 @@ Ref<rhi::Texture> LoadDDSCubemap(
         }
     }
 
+    return DDSCubemap{ width, height, mipLevels, format, std::move(imageData) };
+}
+
+} // namespace
+
+Ref<rhi::Texture> LoadDDSCubemap(
+    rhi::GraphicsDevice* device,
+    const std::string& filepath
+) {
+    const std::optional<DDSCubemap> cubemap = ReadDDSCubemap(filepath);
+    if (!cubemap) return nullptr;
+
     // Create texture descriptor
     rhi::TextureDesc desc;
     desc.type = rhi::TextureType::TextureCube;
-    desc.width = width;
-    desc.height = height;
-    desc.mipLevels = mipLevels;
+    desc.width = cubemap->width;
+    desc.height = cubemap->height;
+    desc.mipLevels = cubemap->mipLevels;
     desc.arrayLayers = 6; // Cubemap has 6 faces
-    desc.format = format;
+    desc.format = cubemap->format;
     desc.usage = rhi::TextureUsage::Sampled;
 
     // Create texture
     auto texture = device->CreateTexture(desc);
 
     // Upload data
-    texture->UploadData(imageData.data(), totalSize);
+    texture->UploadData(cubemap->data.data(), cubemap->data.size());
 
     METAGFX_INFO << "Successfully loaded DDS cubemap: " << filepath;
 
     return texture;
+}
+
+CubemapPixels LoadDDSCubemapPixels(const std::string& filepath) {
+    const std::optional<DDSCubemap> cubemap = ReadDDSCubemap(filepath);
+    if (!cubemap) return {};
+    if (cubemap->format != rhi::Format::R16G16B16A16_SFLOAT || cubemap->width != cubemap->height) {
+        METAGFX_ERROR << "Only square DDS cubemaps with 16-bit floats can be read: " << filepath;
+        return {};
+    }
+    CubemapPixels result;
+    result.size = cubemap->width;
+    const size_t texels = static_cast<size_t>(result.size) * result.size;
+    const size_t faceSize = cubemap->data.size() / 6;  // With the mip levels, which are left out
+    result.colors.resize(6 * texels);
+    for (size_t face = 0; face < 6; ++face) {
+        for (size_t i = 0; i < texels; ++i) {
+            glm::uint64 packed;
+            std::memcpy(&packed, &cubemap->data[face * faceSize + 8 * i], sizeof(packed));
+            result.colors[face * texels + i] = glm::vec3(glm::unpackHalf4x16(packed));
+        }
+    }
+    return result;
+}
+
+// Chooses the face and the place on it as the GPU does. Does not filter across edges.
+glm::vec3 CubemapPixels::Sample(const glm::vec3& d) const {
+    const glm::vec3 length = glm::abs(d);
+    size_t face;
+    glm::vec2 place;
+    float largest;
+    if (length.x >= length.y && length.x >= length.z) {
+        face = d.x > 0.0f ? 0 : 1;
+        place = { d.x > 0.0f ? -d.z : d.z, -d.y };
+        largest = length.x;
+    } else if (length.y >= length.z) {
+        face = d.y > 0.0f ? 2 : 3;
+        place = { d.x, d.y > 0.0f ? d.z : -d.z };
+        largest = length.y;
+    } else {
+        face = d.z > 0.0f ? 4 : 5;
+        place = { d.z > 0.0f ? d.x : -d.x, -d.y };
+        largest = length.z;
+    }
+    const float last = static_cast<float>(size - 1);
+    const glm::vec2 position = glm::clamp((0.5f * place / largest + 0.5f) * static_cast<float>(size) - 0.5f, 0.0f, last);
+    const glm::uvec2 corner(position), next = glm::min(corner + 1u, size - 1u);
+    const glm::vec2 weight = position - glm::vec2(corner);
+    const auto texel = [&](uint32 x, uint32 y) { return colors[(face * size + y) * size + x]; };
+    return glm::mix(glm::mix(texel(corner.x, corner.y), texel(next.x, corner.y), weight.x),
+                    glm::mix(texel(corner.x, next.y), texel(next.x, next.y), weight.x), weight.y);
 }
 
 // ============================================================================

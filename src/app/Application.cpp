@@ -1785,6 +1785,12 @@ void Application::Render() {
         m_RayTracingPathChanged = false;
         ReleaseRayTracingScene();
     }
+    if (!m_PendingPathTracedImage.empty() && m_PathTracedView) {
+        const glm::uvec2 size = m_PathTracedView->GetSize();
+        const bool saved = SaveHDRImage(m_PendingPathTracedImage, m_PathTracedView->Read(), size.x, size.y);
+        m_RayTracingStatus = (saved ? "Saved " : "Could not save ") + m_PendingPathTracedImage;
+    }
+    m_PendingPathTracedImage.clear();
     if (m_CompareRayTracing) {
         m_CompareRayTracing = false;
         CompareRayTracing();

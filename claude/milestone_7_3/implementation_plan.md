@@ -113,7 +113,8 @@ So large scenes need the coarser image while the camera moves (decision 2) on ha
 
 The Cornell box keeps its full size while moving, at 21 ms per frame.
 
-- Models without a PBRT sky are lit by the default lights only, in front of a black background, as with the CPU path tracer.
+- Models without a PBRT sky were lit by the default lights only, in front of a black background. Phase 4 changes this.
+- The coarse image bothered the user a bit, so Phase 4 allows longer frames while moving: 1/2 of the width and height on Metal hardware (27 ms), 1/3 on Metal compute (25 ms), 1/4 on WebGPU (22 ms).
 
 ## Phase 4 – Stills
 
@@ -123,6 +124,11 @@ The Cornell box keeps its full size while moving, at 21 ms per frame.
 - **Full check**: classroom and bathroom, GPU against CPU.
 
 **Exit criteria**: stills match the CPU version in all three scenes.
+
+**Result**: averages are within 0.1% of the CPU in all three scenes, except for 0.4% in the bathroom on WebGPU at 8 samples, which is a single very bright pixel (0.01% without it). The Cornell box still matches with 1024 samples, so the sum stays precise. In the classroom, 1 to 2% of the paths separate from those of the CPU, as many in each sample, without changing the average.
+
+- **Environment as sky**: models without lights and a sky of their own are lit by the application's environment instead of the default lights, on the GPU and the CPU. A checkbox in the view turns this off.
+- **Found**: `tools/ibl_precompute` stores every face of the environment maps upside down, so the sky has visible edges, in the normal views too. Not fixed.
 
 ## Phase 5 – Documentation
 

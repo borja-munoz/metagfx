@@ -145,21 +145,30 @@ bool Application::CreateRayTracingView() {
     return m_RayTracingView != nullptr;
 }
 
-bool Application::CreatePathTracedView() {
-    if (m_PathTracedView) return true;
+// What the path tracer needs: the scene, its materials and what glows
+bool Application::EnsureRayTracingLights() {
     if (!EnsureRayTracingMaterials()) return false;
+    if (m_RayTracingMaterials->HasLights()) return true;
     m_Device->WaitIdle();  // The other view may be using the buffer that gets the lights
     if (!m_RayTracingMaterials->AddLights(GetMeshViews(), GetMeshMaterials())) return false;
     if (m_RayTracingView) m_RayTracingView->SetScene(*m_RayTracingScene, *m_RayTracingMaterials);
-    m_PathTracedView = PathTracedView::Create(m_Device, *m_RayTracingScene, *m_RayTracingMaterials, MakePathTracerLighting());
+    return true;
+}
+
+bool Application::CreatePathTracedView() {
+    const PathTracerLighting lighting = MakePathTracerLighting();
+    if (m_PathTracedView && m_PathTracedView->GetSky() == lighting.sky) return true;
+    if (!EnsureRayTracingLights()) return false;
+    m_Device->WaitIdle();  // There may be one with another sky
+    m_PathTracedView = PathTracedView::Create(m_Device, *m_RayTracingScene, *m_RayTracingMaterials, lighting);
     m_Device->SetActiveDescriptorSetLayout(m_DescriptorSet[0]);
     return m_PathTracedView != nullptr;
 }
 
-PathTracerLighting Application::MakePathTracerLighting() const {
+PathTracerLighting Application::MakePathTracerLighting() {
     PathTracerLighting lighting;
-    lighting.sky = m_SkyLight;
-    if (m_HasDefaultLights && m_SkyLight) return lighting;  // They stand in for a sky that the other views cannot use
+    lighting.sky = GetPathTracerSky();
+    if (m_HasDefaultLights && lighting.sky) return lighting;  // They stand in for a sky that the other views cannot use
     for (const auto& light : m_Scene->GetLights()) {
         lighting.lights.push_back(light->ToGPUData());
         lighting.shapes.push_back(light->ToGPUShape());
@@ -345,6 +354,20 @@ void Application::DrawPathTracerControls() {
         ImGui::Text("%u samples per pixel, one in %.0f ms", m_PathTracedView->GetSamples(), m_PathTracedView->GetSampleMs());
         ImGui::SameLine();
         if (ImGui::SmallButton("Restart")) m_PathTracedView->Restart();
+        ImGui::BeginDisabled(m_PathTracedView->GetSamples() == 0);
+        const std::string name = "path_traced_" + std::to_string(m_PathTracedView->GetSamples());
+        if (ImGui::Button("Save PNG")) m_PendingPathTracedImage = name + ".png";
+        ImGui::SameLine();
+        if (ImGui::Button("Save HDR")) m_PendingPathTracedImage = name + ".pfm";
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("Linear colors without exposure, as a PFM file.\n"
+                              "Both go to the folder that the application runs in.");
+        }
+    }
+    if (m_HasDefaultLights && !m_SkyLight) {
+        ImGui::Checkbox("Environment", &m_UseDefaultSky);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Light from the skybox. Off: from the default lights");
     }
     int bounces = static_cast<int>(settings.maxBounces);
     if (ImGui::SliderInt("Max Bounces", &bounces, 0, 64, "%d", ImGuiSliderFlags_AlwaysClamp)) settings.maxBounces = static_cast<uint32>(bounces);

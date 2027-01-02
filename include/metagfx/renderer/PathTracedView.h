@@ -35,6 +35,10 @@ public:
     void Draw(rhi::CommandBuffer& cmd, uint32 frame, float exposure);
 
     void Restart() { m_Restart = true; }
+    const Ref<const SkyLight>& GetSky() const { return m_Sky; }
+    // The linear colors so far, in the size given to Prepare(). Waits for the GPU. Only complete after the first sample.
+    std::vector<glm::vec3> Read() const { return m_Tracer->Read(*m_Image); }
+    glm::uvec2 GetSize() const { return { m_Width, m_Height }; }
     uint32 GetSamples() const { return m_Samples; }  // That all pixels have
     float GetSampleMs() const { return m_SampleMs; }  // Between the last two
     uint64 GetMemory() const;  // Bytes on the GPU
@@ -45,10 +49,11 @@ private:
 
     PathTracedView();
     void UpdateBudget();
-    uint32 ChooseReduction();
+    void ChooseReduction();
 
     Ref<rhi::GraphicsDevice> m_Device;
     std::unique_ptr<GPUPathTracer> m_Tracer;
+    Ref<const SkyLight> m_Sky;
     std::unique_ptr<Inputs> m_Inputs;  // Of the image
 
     uint32 m_Width = 0, m_Height = 0;
@@ -65,6 +70,7 @@ private:
     uint32 m_Samples = 0;
     uint32 m_NextRow = 0;  // Of the sample after those
     uint32 m_Reduction = 1;  // Of the width and height while moving
+    uint32 m_StillFrames = 0;  // Since the last change
     bool m_ShowCoarse = false;
 
     double m_Budget = 0.0;  // Pixels per frame

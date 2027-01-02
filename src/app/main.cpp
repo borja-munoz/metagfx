@@ -63,7 +63,8 @@ const char* USAGE =
     "                                  roughness, metallic or path. Screenshots of path have 64 samples per pixel\n"
     "  --ray-tracing compute|hardware  Instead of hardware where the device has it\n"
     "  --screenshot <file.png>         Saves an image without the UI and exits\n"
-    "  --path-trace <samples>          Path-traced screenshot, on the CPU. Name it .pfm to save HDR colors\n"
+    "  --path-trace <samples>          Path-traced screenshot. Name it .pfm to save HDR colors\n"
+    "  --cpu                           Path tracer: on the CPU, as the reference for the GPU\n"
     "  --exact-glass                   Path tracer: glass also bends the light of lamps. Much noisier\n";
 
 // Returns false if there is something wrong with them
@@ -75,6 +76,10 @@ bool ParseArguments(int argc, char* argv[], metagfx::ApplicationConfig& config) 
         const std::string option = argv[i];
         if (option == "--exact-glass") {
             config.exactGlass = true;
+            continue;
+        }
+        if (option == "--cpu") {
+            config.pathTraceOnCPU = true;
             continue;
         }
         if (i + 1 == argc) return false;  // All others need a value

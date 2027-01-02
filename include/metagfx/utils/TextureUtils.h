@@ -83,6 +83,15 @@ Ref<rhi::Texture> LoadDDSCubemap(
     const std::string& filepath
 );
 
+// The colors of a cubemap on the CPU
+struct CubemapPixels {
+    uint32 size = 0;  // Width and height of a face, 0 if it could not be read
+    std::vector<glm::vec3> colors;  // Face by face, in the order of the GPU
+
+    glm::vec3 Sample(const glm::vec3& direction) const;
+};
+CubemapPixels LoadDDSCubemapPixels(const std::string& filepath);  // Only 16-bit floats
+
 // Load a PFM (Portable Float Map) image as RGBA float data.
 // Supports color PFM ("PF") only. Free with FreeHDRImage().
 HDRImageData LoadPFMImage(const std::string& filepath);

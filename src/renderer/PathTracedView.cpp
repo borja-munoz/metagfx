@@ -37,6 +37,7 @@ static_assert(sizeof(DrawUniforms) == 32);
 // Each frame traces as many pixels as fit in this time, up to one sample of the image. Above one frame of a
 // 60 Hz screen, since the time between frames is a multiple of those.
 constexpr double TARGET_MS = 22.0;
+constexpr double TARGET_MOVING_MS = 32.0;  // More, since a sharper image is worth it
 constexpr double SMALLEST_BUDGET = 1.0 / 64.0;  // Of the image. Other things can make frames slow too.
 constexpr uint32 MAX_REDUCTION = 8;
 
@@ -57,6 +58,7 @@ std::unique_ptr<PathTracedView> PathTracedView::Create(Ref<GraphicsDevice> devic
                                                        const RayTracingMaterials& materials, const PathTracerLighting& lighting) {
     std::unique_ptr<PathTracedView> view(new PathTracedView());
     view->m_Device = device;
+    view->m_Sky = lighting.sky;
     view->m_Tracer = GPUPathTracer::Create(device, scene, materials, lighting);
     if (!view->m_Tracer) return nullptr;
     for (Frame& frame : view->m_Frames) {
@@ -116,19 +118,21 @@ void PathTracedView::UpdateBudget() {
     if (m_Traced == 0.0) return;
 
     const double pixels = static_cast<double>(m_Width) * m_Height;
-    if (ms > TARGET_MS) m_Budget *= std::max(std::sqrt(TARGET_MS / ms), 0.5);
-    else if (m_Traced > 0.5 * m_Budget) m_Budget *= 1.1;  // Otherwise it was not put to the test
+    const double most = m_ShowCoarse && m_StillFrames == 0 ? TARGET_MOVING_MS : TARGET_MS;
+    if (ms > most) m_Budget *= std::max(std::sqrt(most / ms), 0.5);
+    else if (ms < TARGET_MS && m_Traced > 0.5 * m_Budget) m_Budget *= 1.1;  // Otherwise it was not put to the test
     m_Budget = std::clamp(m_Budget, SMALLEST_BUDGET * pixels, pixels);
 }
 
 // How much smaller the image has to be for a whole sample per frame
-uint32 PathTracedView::ChooseReduction() {
+void PathTracedView::ChooseReduction() {
     const double pixels = static_cast<double>(m_Width) * m_Height;
-    const auto fits = [&](uint32 reduction, double budget) { return pixels / (reduction * reduction) <= budget; };
-    while (m_Reduction < MAX_REDUCTION && !fits(m_Reduction, 1.3 * m_Budget)) ++m_Reduction;
-    // Not back and forth between two
-    while (m_Reduction > 1 && fits(m_Reduction - 1, m_Reduction == 2 ? 1.01 * m_Budget : 0.8 * m_Budget)) --m_Reduction;
-    return m_Reduction;
+    const auto fits = [&](double budget) { return pixels / (m_Reduction * m_Reduction) <= budget; };
+    // During a movement it only gets coarser, so that it does not go back and forth between two
+    constexpr uint32 PAUSE = 15;
+    if (m_StillFrames >= PAUSE) m_Reduction = 1;
+    const double tolerance = m_StillFrames >= PAUSE ? TARGET_MOVING_MS / TARGET_MS : 2.0;
+    while (m_Reduction < MAX_REDUCTION && !fits((m_Reduction == 1 ? 1.01 : tolerance) * m_Budget)) ++m_Reduction;
 }
 
 void PathTracedView::Trace(CommandBuffer& cmd, uint32 frame, const Camera& camera, const PathTracerSettings& settings,
@@ -151,7 +155,9 @@ void PathTracedView::Trace(CommandBuffer& cmd, uint32 frame, const Camera& camer
         m_Samples = 0;
         m_NextRow = 0;
         m_LastSample = Clock::now();
-        const uint32 reduction = ChooseReduction();
+        ChooseReduction();
+        m_StillFrames = 0;
+        const uint32 reduction = m_Reduction;
         if (reduction > 1) {
             part.width = (m_Width + reduction - 1) / reduction;
             part.height = (m_Height + reduction - 1) / reduction;
@@ -162,8 +168,9 @@ void PathTracedView::Trace(CommandBuffer& cmd, uint32 frame, const Camera& camer
             m_Traced = static_cast<double>(part.width) * part.height;
             return;
         }
-    } else if (settings.samples > 0 && m_Samples >= settings.samples) {
-        return;
+    } else {
+        ++m_StillFrames;
+        if (settings.samples > 0 && m_Samples >= settings.samples) return;
     }
 
     uint32 rows = m_Height;

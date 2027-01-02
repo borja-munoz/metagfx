@@ -46,6 +46,7 @@ public:
     // For surface.glsl, where first is SURFACE_BINDING
     std::vector<rhi::DescriptorBindingDesc> GetBindings(rhi::ShaderStage stages, uint32 first) const;
 
+    bool HasLights() const { return m_Lights != nullptr; }  // After AddLights(), also if nothing glows
     bool HasGlass() const { return m_HasGlass; }
     uint64 GetMemory() const;  // Bytes on the GPU
 

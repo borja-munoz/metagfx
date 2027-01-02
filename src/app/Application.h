@@ -60,6 +60,7 @@ struct ApplicationConfig {
     std::optional<RayTracingViewMode> view;  // Ray-traced view to show instead of the usual image
     std::string screenshot;  // PNG to save before exiting, empty for the usual interactive mode
     bool exactGlass = false;  // See PathTracerSettings
+    bool pathTraceOnCPU = false;  // Instead of the GPU, for a path-traced screenshot
     uint32 pathTracedSamples = 0;  // Per pixel, for a path-traced screenshot. 0 = the usual image. Can also be a PFM.
 };
 
@@ -209,6 +210,7 @@ private:
 
     // PBRT scene environment (ApplicationEnvironment.cpp)
     void RestoreDefaultEnvironment();
+    Ref<const SkyLight> GetPathTracerSky();
     void EnterPbrtView();
     void LeavePbrtView();
     void ApplyPbrtCamera(const PbrtCameraParams& camera);
@@ -222,6 +224,9 @@ private:
     void CopyScreenshot(rhi::CommandBuffer& cmd);
     void SaveScreenshot();
     void SavePathTracedImage();  // Instead of a screenshot
+    std::vector<glm::vec3> RenderPathsOnGPU(const Camera& camera, const PathTracerSettings& settings,
+                                            const std::function<void(float)>& progress);
+    bool SaveHDRImage(const std::string& path, const std::vector<glm::vec3>& colors, uint32 width, uint32 height) const;
     Ref<rhi::Texture> m_ScreenshotTexture;
     Ref<rhi::Buffer> m_ScreenshotBuffer;
 
@@ -266,7 +271,8 @@ private:
     bool CreateRayTracingView();
     bool CreatePathTracedView();
     bool ShowsPathTracedView() const { return m_RayTracingViewMode == RayTracingViewMode::PathTraced; }  // If any
-    PathTracerLighting MakePathTracerLighting() const;
+    PathTracerLighting MakePathTracerLighting();
+    bool EnsureRayTracingLights();
     void DrawPathTracerControls();
     RayTracingViewSettings MakeRayTracingViewSettings() const;
     void UpdateSceneBVHInstances();
@@ -391,6 +397,7 @@ private:
     PathTracerSettings m_PathTracedViewSettings{ .samples = 0 };  // No limit
     bool m_ShowRayTracedView = false;
     RayTracingViewMode m_RayTracingViewMode = RayTracingViewMode::Colors;
+    std::string m_PendingPathTracedImage;  // File to save the view to, also at the start of the next frame
     bool m_CompareRayTracing = false;  // At the start of the next frame, since it waits for the GPU
 
     // Model management
@@ -463,6 +470,9 @@ private:
     bool m_EnableIBL = false;  // Disable IBL by default for shadow visualization
     bool m_HasDefaultLights = true;  // The scene brings none of its own
     Ref<const SkyLight> m_SkyLight;  // The PBRT scene's sky for the path tracer
+    Ref<const SkyLight> m_DefaultSkyLight;  // Made from the default skybox when it is first needed
+    bool m_DefaultSkyFailed = false;
+    bool m_UseDefaultSky = true;  // In the path tracer, instead of the default lights
     glm::vec3 m_SkyColor{ 0.0f };  // Average color of the PBRT scene's sky
     bool m_HasSkyAmbient = false;  // Use it as ambient light instead of the default 3%
     float m_SkyAmbientStrength = 0.5f;  // Walls block part of the sky indoors

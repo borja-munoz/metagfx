@@ -15,13 +15,41 @@
 #include "metagfx/utils/TextureUtils.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <filesystem>
+#include <thread>
+#include <vector>
 
 namespace metagfx {
 
 namespace {
+
+// From the light of each direction
+template <typename Radiance>
+Ref<const SkyLight> MakeSkyLight(uint32 size, const Radiance& radiance) {
+    constexpr uint32 STEPS = 4;
+    std::vector<glm::vec3> pixels(static_cast<size_t>(size) * size);
+    std::atomic<uint32> nextRow{ 0 };
+    const auto work = [&]() {
+        for (uint32 y = nextRow++; y < size; y = nextRow++) {
+            for (uint32 x = 0; x < size; ++x) {
+                glm::vec3 sum(0.0f);
+                for (uint32 i = 0; i < STEPS * STEPS; ++i) {
+                    const glm::vec2 inside = (glm::vec2(i % STEPS, i / STEPS) + 0.5f) / static_cast<float>(STEPS);
+                    sum += radiance(SkyLight::GetDirection((glm::vec2(x, y) + inside) / static_cast<float>(size)));
+                }
+                pixels[static_cast<size_t>(y) * size + x] = sum / static_cast<float>(STEPS * STEPS);
+            }
+        }
+    };
+    std::vector<std::thread> threads;
+    for (uint32 i = 1; i < std::thread::hardware_concurrency(); ++i) threads.emplace_back(work);
+    work();
+    for (std::thread& thread : threads) thread.join();
+    return CreateRef<SkyLight>(size, pixels, glm::mat3(1.0f));
+}
 
 Ref<const SkyLight> MakeSkyLight(const utils::HDRImageData& image, const glm::mat3& worldToLight) {
     std::vector<glm::vec3> pixels;
@@ -33,23 +61,26 @@ Ref<const SkyLight> MakeSkyLight(const utils::HDRImageData& image, const glm::ma
         return CreateRef<SkyLight>(image.width, pixels, worldToLight);
     }
     // Equirectangular: to the layout of the path tracer, with about as many pixels
-    constexpr uint32 STEPS = 4;
     const uint32 size = static_cast<uint32>(std::ceil(std::sqrt(static_cast<double>(image.width) * image.height)));
-    for (uint32 y = 0; y < size; ++y) {
-        for (uint32 x = 0; x < size; ++x) {
-            glm::vec3 sum(0.0f);
-            for (uint32 i = 0; i < STEPS * STEPS; ++i) {
-                const glm::vec2 inside = (glm::vec2(i % STEPS, i / STEPS) + 0.5f) / static_cast<float>(STEPS);
-                const glm::vec2 position = (glm::vec2(x, y) + inside) / static_cast<float>(size);
-                sum += utils::SampleEnvironment(image, glm::mat3(1.0f), SkyLight::GetDirection(position));
-            }
-            pixels.push_back(sum / static_cast<float>(STEPS * STEPS));
-        }
-    }
-    return CreateRef<SkyLight>(size, pixels, glm::mat3(1.0f));
+    return MakeSkyLight(size, [&](const glm::vec3& direction) { return utils::SampleEnvironment(image, glm::mat3(1.0f), direction); });
 }
 
 } // namespace
+
+// What lights the scene in the path tracer. Without lights of its own, that is the application's environment, unless it
+// is turned off. Null if there is no sky.
+Ref<const SkyLight> Application::GetPathTracerSky() {
+    if (m_SkyLight || !m_HasDefaultLights || !m_UseDefaultSky) return m_SkyLight;
+    if (!m_DefaultSkyLight && !m_DefaultSkyFailed) {
+        const utils::CubemapPixels environment = utils::LoadDDSCubemapPixels(METAGFX_ASSETS_DIR "/envmaps/environment.dds");
+        m_DefaultSkyFailed = environment.size == 0;  // The default lights are used then
+        if (!m_DefaultSkyFailed) {
+            // About as many pixels per angle
+            m_DefaultSkyLight = MakeSkyLight(2 * environment.size, [&](const glm::vec3& direction) { return environment.Sample(direction); });
+        }
+    }
+    return m_DefaultSkyLight;
+}
 
 void Application::RestoreDefaultEnvironment() {
     m_HasSkyAmbient = false;
