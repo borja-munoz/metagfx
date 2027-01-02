@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iostream>
 #include <glm/gtc/matrix_transform.hpp>
 
 using namespace metagfx;

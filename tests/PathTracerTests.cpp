@@ -9,6 +9,7 @@
 #include "metagfx/scene/Camera.h"
 #include "metagfx/scene/Material.h"
 
+#include <algorithm>
 #include <cmath>
 
 using namespace metagfx;

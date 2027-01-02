@@ -14,7 +14,9 @@
 #include "metagfx/scene/Camera.h"
 #include "metagfx/scene/Material.h"
 
+#include <algorithm>
 #include <cmath>
+#include <iostream>
 #include <glm/gtc/matrix_transform.hpp>
 
 using namespace metagfx;

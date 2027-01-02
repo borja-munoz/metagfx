@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <SDL3/SDL.h>
 #include <cctype>
+#include <cstdio>
 #include <filesystem>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
