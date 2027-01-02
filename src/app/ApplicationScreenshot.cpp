@@ -34,7 +34,11 @@ uint32 GetRowSize(uint32 width) {
 } // namespace
 
 bool Application::IsScreenshotFrame() const {
-    return !m_Config.screenshot.empty() && m_FrameNumber == SCREENSHOT_FRAME;
+    if (m_Config.screenshot.empty()) return false;
+    if (m_ShowRayTracedView && ShowsPathTracedView() && m_Config.pathTracedSamples == 0) {
+        return m_PathTracedView && m_PathTracedView->GetSamples() == m_PathTracedViewSettings.samples;
+    }
+    return m_FrameNumber == SCREENSHOT_FRAME;
 }
 
 // Before recording the frame, since it creates resources
@@ -124,16 +128,7 @@ void Application::SavePathTracedImage() {
         METAGFX_ERROR << "Path tracer: there is nothing to trace";
         return;
     }
-    std::vector<const Material*> materials;
-    for (const auto& mesh : m_Model->GetMeshes()) materials.push_back(mesh ? mesh->GetMaterial() : nullptr);
-    PathTracerLighting lighting;
-    for (const auto& light : m_Scene->GetLights()) {
-        if (m_HasDefaultLights && m_SkyLight) break;  // They stand in for a sky that the other views cannot use
-        lighting.lights.push_back(light->ToGPUData());
-        lighting.shapes.push_back(light->ToGPUShape());
-    }
-    lighting.sky = m_SkyLight;
-    const PathTracer tracer(*m_SceneBVH, GetMeshViews(), materials, m_InstanceTransforms, lighting);
+    const PathTracer tracer(*m_SceneBVH, GetMeshViews(), GetMeshMaterials(), m_InstanceTransforms, MakePathTracerLighting());
 
     PathTracerSettings settings;
     settings.width = m_Config.width;

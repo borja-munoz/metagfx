@@ -103,6 +103,18 @@ So large scenes need the coarser image while the camera moves (decision 2) on ha
 
 **Exit criteria**: smooth to move in, and no traces of the previous view. Checked on Metal, Vulkan and WebGPU, and by the user.
 
+**Result**: the time between frames decides how many pixels a frame traces. After moving the camera for two seconds and back, the image is identical to one that never moved, on every backend. Switching views, copies, ray tracing path, backend, model, window size and lights while path tracing works without errors. Bathroom at 1280×720 on an Apple M3 with a 120 Hz screen:
+
+| | Metal hardware | Metal compute | Vulkan compute | WebGPU compute |
+|---|---|---|---|---|
+| One sample while still | 107 ms | 213 ms | 227 ms | 320 ms |
+| Time per frame while moving | 12 ms | 14 ms | 14 ms | 21 ms |
+| Width and height while moving | 1/3 | 1/4 | 1/4 | 1/4 |
+
+The Cornell box keeps its full size while moving, at 21 ms per frame.
+
+- Models without a PBRT sky are lit by the default lights only, in front of a black background, as with the CPU path tracer.
+
 ## Phase 4 – Stills
 
 - **Command line**: `--path-trace <samples>` uses the GPU, at any `--size` (decision 1).

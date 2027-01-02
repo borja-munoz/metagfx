@@ -5,9 +5,12 @@ set(RENDERER_SOURCES
     BufferUpload.cpp
     BufferUpload.h
     CameraRays.h
+    FullscreenPipeline.cpp
+    FullscreenPipeline.h
     GPUPathTracer.cpp
     GlowingTriangles.cpp
     HitSurface.cpp
+    PathTracedView.cpp
     PathTracer.cpp
     SkyBuffer.cpp
     SkyBuffer.h
@@ -22,6 +25,7 @@ set(RENDERER_SOURCES
 )
 
 set(RENDERER_HEADERS
+    ${CMAKE_SOURCE_DIR}/include/metagfx/renderer/PathTracedView.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/renderer/PathTracer.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/renderer/GPUPathTracer.h
     ${CMAKE_SOURCE_DIR}/include/metagfx/renderer/GlowingTriangles.h

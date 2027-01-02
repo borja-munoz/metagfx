@@ -4,6 +4,7 @@
 #include "metagfx/renderer/RayTracingView.h"
 
 #include "CameraRays.h"
+#include "FullscreenPipeline.h"
 #include "metagfx/core/Logger.h"
 #include "metagfx/renderer/RayTracingMaterials.h"
 #include "metagfx/renderer/RayTracingScene.h"
@@ -27,9 +28,6 @@ const std::vector<uint8> TRACE_SHADER = {
 };
 const std::vector<uint8> TRACE_HARDWARE_SHADER = {
 #include "trace_view_hardware.comp.spv.inl"
-};
-const std::vector<uint8> VERTEX_SHADER = {
-#include "trace_view.vert.spv.inl"
 };
 const std::vector<uint8> FRAGMENT_SHADER = {
 #include "trace_view.frag.spv.inl"
@@ -141,32 +139,16 @@ void RayTracingView::CreateDescriptorSets() {
 }
 
 bool RayTracingView::CreatePipelines(bool hardware) {
-    auto createShader = [this](ShaderStage stage, const std::vector<uint8>& code) {
-        ShaderDesc desc{};
-        desc.stage = stage;
-        desc.code = code;
-        desc.entryPoint = "main";
-        return m_Device->CreateShader(desc);
-    };
-
+    ShaderDesc shaderDesc{};
+    shaderDesc.stage = ShaderStage::Compute;
+    shaderDesc.code = hardware ? TRACE_HARDWARE_SHADER : TRACE_SHADER;
     ComputePipelineDesc traceDesc;
-    traceDesc.shader = createShader(ShaderStage::Compute, hardware ? TRACE_HARDWARE_SHADER : TRACE_SHADER);
+    traceDesc.shader = m_Device->CreateShader(shaderDesc);
     traceDesc.descriptorSetLayout = m_Frames[0].traceSet;
     traceDesc.debugName = "Ray-traced view";
     m_TracePipeline = m_Device->CreateComputePipeline(traceDesc);
 
-    PipelineDesc drawDesc{};
-    drawDesc.vertexShader = createShader(ShaderStage::Vertex, VERTEX_SHADER);
-    drawDesc.fragmentShader = createShader(ShaderStage::Fragment, FRAGMENT_SHADER);
-    drawDesc.rasterization.cullMode = CullMode::None;
-    // Changes nothing, but tells the backends that there is a depth buffer
-    drawDesc.depthStencil.depthTestEnable = true;
-    drawDesc.depthStencil.depthWriteEnable = false;
-    drawDesc.depthStencil.depthCompareOp = CompareOp::Always;
-    drawDesc.colorAttachments = { ColorAttachmentState{} };
-    drawDesc.descriptorSetLayout = m_Frames[0].drawSet;
-    m_Device->SetActiveDescriptorSetLayout(m_Frames[0].drawSet);
-    m_DrawPipeline = m_Device->CreateGraphicsPipeline(drawDesc);
+    m_DrawPipeline = CreateFullscreenPipeline(*m_Device, FRAGMENT_SHADER, m_Frames[0].drawSet);
     return m_TracePipeline && m_DrawPipeline;
 }
 

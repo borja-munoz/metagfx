@@ -105,26 +105,66 @@ RayTracingScene* Application::EnsureRayTracingScene() {
 
 // Before recording a frame. Returns false to draw the usual image instead.
 bool Application::PrepareRayTracedView() {
-    const RayTracingScene* scene = EnsureRayTracingScene();
-    if (scene && !m_RayTracingView) {
-        std::vector<const Material*> materials;
-        for (const auto& mesh : m_Model->GetMeshes()) materials.push_back(mesh ? mesh->GetMaterial() : nullptr);
-        m_RayTracingMaterials = RayTracingMaterials::Create(m_Device, GetMeshViews(), materials, m_InstanceTransforms);
-        // Without a skybox, something has to take its place
-        const RayTracingLighting lighting{ m_Scene->GetLightBuffer(), m_IrradianceMap, m_PrefilteredMap,
-                                           m_EnvironmentMap ? m_EnvironmentMap : m_IrradianceMap, m_BRDF_LUT, m_CubemapSampler };
-        if (m_RayTracingMaterials) {
-            m_RayTracingView = RayTracingView::Create(m_Device, *scene, *m_RayTracingMaterials, lighting);
-        }
-        m_Device->SetActiveDescriptorSetLayout(m_DescriptorSet[0]);  // Changed to create the pipelines
-    }
     const auto swapChain = m_Device->GetSwapChain();
-    if (m_RayTracingView && m_RayTracingView->Prepare(swapChain->GetWidth(), swapChain->GetHeight())) return true;
-
+    const uint32 width = swapChain->GetWidth(), height = swapChain->GetHeight();
+    if (ShowsPathTracedView()) {
+        if (CreatePathTracedView() && m_PathTracedView->Prepare(width, height)) return true;
+    } else {
+        if (CreateRayTracingView() && m_RayTracingView->Prepare(width, height)) return true;
+    }
     m_ShowRayTracedView = false;  // Trying again every frame would be slow
     m_RayTracingStatus = "The GPU cannot trace this model";
     METAGFX_WARN << "Ray-traced view: " << m_RayTracingStatus;
     return false;
+}
+
+std::vector<const Material*> Application::GetMeshMaterials() const {
+    std::vector<const Material*> materials;
+    for (const auto& mesh : m_Model->GetMeshes()) materials.push_back(mesh ? mesh->GetMaterial() : nullptr);
+    return materials;
+}
+
+// Both views use the same one. False if the GPU cannot do it.
+bool Application::EnsureRayTracingMaterials() {
+    if (!EnsureRayTracingScene()) return false;
+    if (!m_RayTracingMaterials) {
+        m_RayTracingMaterials = RayTracingMaterials::Create(m_Device, GetMeshViews(), GetMeshMaterials(), m_InstanceTransforms);
+    }
+    return m_RayTracingMaterials != nullptr;
+}
+
+// If it does not exist yet
+bool Application::CreateRayTracingView() {
+    if (m_RayTracingView) return true;
+    if (!EnsureRayTracingMaterials()) return false;
+    // Without a skybox, something has to take its place
+    const RayTracingLighting lighting{ m_Scene->GetLightBuffer(), m_IrradianceMap, m_PrefilteredMap,
+                                       m_EnvironmentMap ? m_EnvironmentMap : m_IrradianceMap, m_BRDF_LUT, m_CubemapSampler };
+    m_RayTracingView = RayTracingView::Create(m_Device, *m_RayTracingScene, *m_RayTracingMaterials, lighting);
+    m_Device->SetActiveDescriptorSetLayout(m_DescriptorSet[0]);  // Changed to create the pipelines
+    return m_RayTracingView != nullptr;
+}
+
+bool Application::CreatePathTracedView() {
+    if (m_PathTracedView) return true;
+    if (!EnsureRayTracingMaterials()) return false;
+    m_Device->WaitIdle();  // The other view may be using the buffer that gets the lights
+    if (!m_RayTracingMaterials->AddLights(GetMeshViews(), GetMeshMaterials())) return false;
+    if (m_RayTracingView) m_RayTracingView->SetScene(*m_RayTracingScene, *m_RayTracingMaterials);
+    m_PathTracedView = PathTracedView::Create(m_Device, *m_RayTracingScene, *m_RayTracingMaterials, MakePathTracerLighting());
+    m_Device->SetActiveDescriptorSetLayout(m_DescriptorSet[0]);
+    return m_PathTracedView != nullptr;
+}
+
+PathTracerLighting Application::MakePathTracerLighting() const {
+    PathTracerLighting lighting;
+    lighting.sky = m_SkyLight;
+    if (m_HasDefaultLights && m_SkyLight) return lighting;  // They stand in for a sky that the other views cannot use
+    for (const auto& light : m_Scene->GetLights()) {
+        lighting.lights.push_back(light->ToGPUData());
+        lighting.shapes.push_back(light->ToGPUShape());
+    }
+    return lighting;
 }
 
 // The same as for the rasterizer
@@ -146,8 +186,9 @@ RayTracingViewSettings Application::MakeRayTracingViewSettings() const {
 }
 
 void Application::ReleaseRayTracingScene() {
-    if (m_RayTracingScene || m_RayTracingView) m_Device->WaitIdle();  // Frames in flight may use them
+    if (m_RayTracingScene) m_Device->WaitIdle();  // Frames in flight may use them
     m_RayTracingView.reset();
+    m_PathTracedView.reset();
     m_RayTracingMaterials.reset();
     m_RayTracingScene.reset();
     m_TraceBindingsChanged = UsesTracedShadows();  // Those still in use keep their buffers until then
@@ -170,9 +211,10 @@ void Application::UpdateSceneBVHInstances() {
         updated = compute->SetInstances(*m_SceneBVH);
     }
     if (!updated) ReleaseRayTracingScene();
-    if (m_RayTracingView) {
+    if (m_RayTracingMaterials) {
         if (m_RayTracingMaterials->SetTransforms(m_InstanceTransforms)) {
-            m_RayTracingView->SetScene(*m_RayTracingScene, *m_RayTracingMaterials);
+            if (m_RayTracingView) m_RayTracingView->SetScene(*m_RayTracingScene, *m_RayTracingMaterials);
+            if (m_PathTracedView) m_PathTracedView->SetScene(*m_RayTracingScene, *m_RayTracingMaterials);
         } else {
             ReleaseRayTracingScene();
         }
@@ -297,6 +339,23 @@ void Application::CompareRayTracing() {
     METAGFX_INFO << (hardware ? "Hardware" : "Compute") << " ray tracing compared with the CPU:\n" << m_RayTracingStatus;
 }
 
+void Application::DrawPathTracerControls() {
+    PathTracerSettings& settings = m_PathTracedViewSettings;
+    if (m_PathTracedView) {
+        ImGui::Text("%u samples per pixel, one in %.0f ms", m_PathTracedView->GetSamples(), m_PathTracedView->GetSampleMs());
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Restart")) m_PathTracedView->Restart();
+    }
+    int bounces = static_cast<int>(settings.maxBounces);
+    if (ImGui::SliderInt("Max Bounces", &bounces, 0, 64, "%d", ImGuiSliderFlags_AlwaysClamp)) settings.maxBounces = static_cast<uint32>(bounces);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("0: only what glows. 1: direct light");
+    int limit = static_cast<int>(settings.samples);
+    if (ImGui::InputInt("Stop After", &limit, 64, 512)) settings.samples = static_cast<uint32>(std::max(limit, 0));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Samples per pixel. 0: never");
+    ImGui::Checkbox("Exact Glass", &settings.exactGlass);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Glass also bends the light of lamps. Much noisier");
+}
+
 void Application::DrawRayQueryControls() {
     ImGui::TextWrapped("Click the model to pick a surface.");
     if (ImGui::Button("Save Ray-Cast Normals")) {
@@ -319,15 +378,17 @@ void Application::DrawRayQueryControls() {
     }
     ImGui::Checkbox("Ray-Traced View", &m_ShowRayTracedView);
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Traces one ray per pixel on the GPU every frame.\n"
+        ImGui::SetTooltip("Traces one ray per pixel on the GPU every frame, or whole\n"
+                          "paths of light with Path Traced.\n"
                           "Only the model is traced, at full detail.");
     }
     if (m_ShowRayTracedView) {
-        const char* modes[] = { "Colors", "Normals", "Distance", "Meshes", "Instances", "Albedo", "Roughness", "Metallic" };
+        const char* modes[] = { "Colors", "Normals", "Distance", "Meshes", "Instances", "Albedo", "Roughness", "Metallic", "Path Traced" };
         int mode = static_cast<int>(m_RayTracingViewMode);
         if (ImGui::Combo("Show", &mode, modes, IM_ARRAYSIZE(modes))) {
             m_RayTracingViewMode = static_cast<RayTracingViewMode>(mode);
         }
+        if (ShowsPathTracedView()) DrawPathTracerControls();
     }
     if (ImGui::Button("Compare GPU with CPU")) {
         m_CompareRayTracing = true;
@@ -342,8 +403,9 @@ void Application::DrawRayQueryControls() {
 
     if (m_RayTracingScene) {
         ImGui::Text("GPU memory:    %.1f MB", static_cast<double>(m_RayTracingScene->GetMemory()) / 1e6);
-        if (m_RayTracingView) {
-            ImGui::Text("  and the view: %.1f MB", static_cast<double>(m_RayTracingView->GetMemory() + m_RayTracingMaterials->GetMemory()) / 1e6);
+        if (m_RayTracingMaterials) {
+            const uint64 views = (m_RayTracingView ? m_RayTracingView->GetMemory() : 0) + (m_PathTracedView ? m_PathTracedView->GetMemory() : 0);
+            ImGui::Text("  and the view: %.1f MB", static_cast<double>(views + m_RayTracingMaterials->GetMemory()) / 1e6);
         }
         ImGui::Text("GPU build:     %.0f ms", m_RayTracingBuildMs);
     }

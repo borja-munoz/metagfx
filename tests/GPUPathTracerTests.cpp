@@ -231,16 +231,17 @@ GPU_TEST(PathTracer_Rows) {
     });
     CHECK(finished == 1.0f);
 
-    // Over what is there
+    const auto image = tracer->CreateImage(WIDTH, HEIGHT);
+    CHECK(image != nullptr);
     for (uint32 sample = 0; sample < settings.samples; ++sample) {
         for (const auto& [first, count] : { std::pair(0u, 24u), std::pair(24u, 100u) }) {
             auto cmd = device->CreateCommandBuffer();
             cmd->Begin();
-            tracer->Trace(*cmd, sample % GPUPathTracer::FRAMES_IN_FLIGHT, camera, settings, sample, first, count);
+            tracer->Trace(*cmd, sample % GPUPathTracer::FRAMES_IN_FLIGHT, *image, camera, settings, sample, first, count);
             cmd->End();
             device->SubmitAndWait(cmd);
         }
     }
-    CHECK(tracer->Read() == expected);
-    CHECK(!tracer->Resize(0, 10));
+    CHECK(tracer->Read(*image) == expected);
+    CHECK(!tracer->CreateImage(0, 10));
 }

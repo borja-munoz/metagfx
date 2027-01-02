@@ -35,7 +35,8 @@ enum class RayTracingViewMode : uint32 {
     Instances,
     Albedo,
     Roughness,
-    Metallic
+    Metallic,
+    PathTraced  // Shown by PathTracedView instead of this class
 };
 
 // Lights and environment for RayTracingViewMode::Colors. All are needed, also for the other modes.

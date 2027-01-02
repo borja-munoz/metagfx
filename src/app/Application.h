@@ -12,6 +12,7 @@
 #include "metagfx/scene/Model.h"
 #include "metagfx/scene/Scene.h"
 #include "metagfx/renderer/RayTracingScene.h"
+#include "metagfx/renderer/PathTracedView.h"
 #include "metagfx/renderer/RayTracingMaterials.h"
 #include "metagfx/renderer/RayTracingView.h"
 #include "metagfx/scene/SceneBVH.h"
@@ -215,7 +216,8 @@ private:
     void LoadPbrtEnvironment(const PbrtLoadResult& scene);
 
     // Screenshot for the image tests (ApplicationScreenshot.cpp)
-    bool IsScreenshotFrame() const;
+    bool IsScreenshotFrame() const;  // Only at the start of a frame, which then sets m_IsScreenshotFrame
+    bool m_IsScreenshotFrame = false;
     void PrepareScreenshot();
     void CopyScreenshot(rhi::CommandBuffer& cmd);
     void SaveScreenshot();
@@ -259,6 +261,13 @@ private:
     RayTracingScene* EnsureRayTracingScene();
     void ReleaseRayTracingScene();
     bool PrepareRayTracedView();
+    std::vector<const Material*> GetMeshMaterials() const;
+    bool EnsureRayTracingMaterials();
+    bool CreateRayTracingView();
+    bool CreatePathTracedView();
+    bool ShowsPathTracedView() const { return m_RayTracingViewMode == RayTracingViewMode::PathTraced; }  // If any
+    PathTracerLighting MakePathTracerLighting() const;
+    void DrawPathTracerControls();
     RayTracingViewSettings MakeRayTracingViewSettings() const;
     void UpdateSceneBVHInstances();
     void ReleaseSceneBVH();
@@ -375,9 +384,11 @@ private:
     float m_RayTracingBuildMs = 0.0f;
     std::string m_RayTracingStatus;
     bool m_RayTracingPathChanged = false;
-    // Both belong to m_RayTracingScene, and exist once the view was shown
+    // These belong to m_RayTracingScene, and exist once their view was shown
     std::unique_ptr<RayTracingMaterials> m_RayTracingMaterials;
     std::unique_ptr<RayTracingView> m_RayTracingView;
+    std::unique_ptr<PathTracedView> m_PathTracedView;
+    PathTracerSettings m_PathTracedViewSettings{ .samples = 0 };  // No limit
     bool m_ShowRayTracedView = false;
     RayTracingViewMode m_RayTracingViewMode = RayTracingViewMode::Colors;
     bool m_CompareRayTracing = false;  // At the start of the next frame, since it waits for the GPU

@@ -148,6 +148,8 @@ void Application::Init() {
     m_UseHardwareRayTracing = m_Config.rayTracing != rhi::RayTracingSupport::Compute;
     m_ShowRayTracedView = m_Config.view.has_value();
     m_RayTracingViewMode = m_Config.view.value_or(m_RayTracingViewMode);
+    m_PathTracedViewSettings.exactGlass = m_Config.exactGlass;
+    if (!m_Config.screenshot.empty()) m_PathTracedViewSettings.samples = 64;
 
     InitGPUResources();
     if (m_Config.rayTracing == rhi::RayTracingSupport::Hardware && !HasHardwareRayTracing()) {
@@ -1641,7 +1643,8 @@ void Application::DrawMainPass(Ref<rhi::CommandBuffer> cmd, const Ref<rhi::Textu
     cmd->SetScissor(scissor);
 
     if (showRayTracedView) {
-        m_RayTracingView->Draw(*cmd, m_CurrentFrame);
+        if (ShowsPathTracedView()) m_PathTracedView->Draw(*cmd, m_CurrentFrame, m_Exposure);
+        else m_RayTracingView->Draw(*cmd, m_CurrentFrame);
         m_Metrics.drawCalls++;
     }
 
@@ -1801,7 +1804,8 @@ void Application::Render() {
         }
     }
 
-    if (IsScreenshotFrame()) PrepareScreenshot();
+    m_IsScreenshotFrame = IsScreenshotFrame();
+    if (m_IsScreenshotFrame) PrepareScreenshot();
 
     auto swapChain = m_Device->GetSwapChain();
     auto backBuffer = swapChain->GetCurrentBackBuffer();
@@ -1849,7 +1853,9 @@ void Application::Render() {
     // =============================================================================
     // Shadow Pass: Render scene depth from each shadow-casting light
     // =============================================================================
-    if (showRayTracedView) {
+    if (showRayTracedView && ShowsPathTracedView()) {
+        m_PathTracedView->Trace(*cmd, m_CurrentFrame, *m_Camera, m_PathTracedViewSettings, MakePathTracerLighting());
+    } else if (showRayTracedView) {
         m_RayTracingView->Trace(*cmd, m_CurrentFrame, *m_Camera, MakeRayTracingViewSettings());
     } else {
         RenderShadowPass(cmd);
@@ -1866,7 +1872,7 @@ void Application::Render() {
     // Main Pass: Render scene with shadow sampling
     // =============================================================================
 
-    if (IsScreenshotFrame()) {
+    if (m_IsScreenshotFrame) {
         DrawMainPass(cmd, m_ScreenshotTexture, mirror, ubo, showRayTracedView);
         cmd->EndRendering();
         CopyScreenshot(*cmd);
@@ -1896,7 +1902,7 @@ void Application::Render() {
 
     // Present (advances VulkanSwapChain's internal frame counter)
     swapChain->Present();
-    if (IsScreenshotFrame()) SaveScreenshot();
+    if (m_IsScreenshotFrame) SaveScreenshot();
     ++m_FrameNumber;
 
     // Synchronize Application's frame counter with swap chain's frame counter

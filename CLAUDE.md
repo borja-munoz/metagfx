@@ -94,7 +94,7 @@ Shaders that include `src/renderer/trace.glsl` are compiled twice, once per ray 
 - `trace*.glsl`, `surface.glsl`: `path_trace.comp`, `trace_view.comp`, `tests/surface_test.comp`, `tests/path_scene_test.comp` (one version only). `trace*.glsl` also `trace_rays.comp`
 - `path_scene.glsl`, `path/sampling.glsl`: `path_trace.comp`, `tests/path_scene_test.comp`
 - Other files in `path/`: `path_trace.comp`
-- `camera_rays.glsl`, `shading.glsl`: `path_trace.comp`, `trace_view.comp`
+- `camera_rays.glsl`, `shading.glsl`: `path_trace.comp`, `trace_view.comp`. `shading.glsl` also `tone_map.frag`
 - `light_shadow.glsl`: `trace_view.comp`
 
 
@@ -113,6 +113,7 @@ glslangValidator -V --target-env vulkan1.2 -DTRACE_HARDWARE name.comp -o name_ha
 - `src/renderer/trace_rays.comp` - Traces a list of rays, to compare the GPU with the CPU
 - `src/renderer/trace_view.comp/vert/frag` - Ray-traced view
 - `src/renderer/path_trace.comp` - Path tracer on the GPU, one sample per pixel
+- `src/renderer/tone_map.frag` - Shows the HDR image of the path tracer
 - `src/renderer/surface.glsl`, `shading.glsl`, `light_shadow.glsl` - Shared functions: material at a hit, lighting, ray-traced shadows
 - `src/renderer/path/*.glsl` - Path tracer. Also compiled as C++ by `PathTracer.cpp`: follow the rules at the top of `sampling.glsl`
 

@@ -60,7 +60,7 @@ const char* USAGE =
     "  --shadows maps|traced|both      both: side by side\n"
     "  --rays 0|1|4|16                 Traced shadow rays per light, 0 = hard edges\n"
     "  --view <mode>                   Ray-traced view: colors, normals, distance, meshes, instances, albedo,\n"
-    "                                  roughness or metallic\n"
+    "                                  roughness, metallic or path. Screenshots of path have 64 samples per pixel\n"
     "  --ray-tracing compute|hardware  Instead of hardware where the device has it\n"
     "  --screenshot <file.png>         Saves an image without the UI and exits\n"
     "  --path-trace <samples>          Path-traced screenshot, on the CPU. Name it .pfm to save HDR colors\n"
@@ -102,7 +102,7 @@ bool ParseArguments(int argc, char* argv[], metagfx::ApplicationConfig& config) 
             config.shadowRays = std::atoi(value.c_str());
         } else if (option == "--view") {
             // In the order of RayTracingViewMode
-            const char* modes[] = { "colors", "normals", "distance", "meshes", "instances", "albedo", "roughness", "metallic" };
+            const char* modes[] = { "colors", "normals", "distance", "meshes", "instances", "albedo", "roughness", "metallic", "path" };
             const auto mode = std::find(std::begin(modes), std::end(modes), value);
             if (mode == std::end(modes)) return false;
             config.view = static_cast<metagfx::RayTracingViewMode>(mode - std::begin(modes));
