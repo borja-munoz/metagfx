@@ -128,7 +128,8 @@ The Cornell box keeps its full size while moving, at 21 ms per frame.
 **Result**: averages are within 0.1% of the CPU in all three scenes, except for 0.4% in the bathroom on WebGPU at 8 samples, which is a single very bright pixel (0.01% without it). The Cornell box still matches with 1024 samples, so the sum stays precise. In the classroom, 1 to 2% of the paths separate from those of the CPU, as many in each sample, without changing the average.
 
 - **Environment as sky**: models without lights and a sky of their own are lit by the application's environment instead of the default lights, on the GPU and the CPU. A checkbox in the view turns this off.
-- **Found**: `tools/ibl_precompute` stores every face of the environment maps upside down, so the sky has visible edges, in the normal views too. Not fixed.
+- **Environment maps fixed**: `tools/ibl_precompute` stored every face upside down, so the sky had visible edges, in the normal views too. The three maps were made again.
+- **Found, not fixed**: the irradiance and prefiltered maps have bright dots. The sun fills 59 pixels of the sky but gives 64% of its light, and the tool's 1024 random directions only hit it by chance.
 
 ## Phase 5 – Documentation
 

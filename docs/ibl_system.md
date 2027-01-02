@@ -24,7 +24,9 @@ IBL textures are generated offline using the `ibl_precompute` tool:
 - `irradiance.dds` - 64×64 cubemap, 1 mip level, R16G16B16A16_FLOAT
 - `prefiltered.dds` - 512×512 cubemap, 6 mip levels, R16G16B16A16_FLOAT
 - `brdf_lut.dds` - 512×512 2D texture, 1 mip level, R16G16_FLOAT
-- `environment.dds` - Original HDR environment (for debugging/reference)
+- `environment.dds` - 1024×1024 cubemap of the original HDR environment, for the [skybox](skybox_system.md) and as the sky of the [path tracer](path_tracing.md#lights)
+
+Faces are stored as GPUs expect them: +X, -X, +Y, -Y, +Z, -Z, with the top row first. If they are upside down, the sky has visible edges.
 
 ### Texture Loading
 

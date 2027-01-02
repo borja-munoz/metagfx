@@ -61,6 +61,7 @@ private:
 
     // Helper: Get cubemap direction from UV and face
     static glm::vec3 GetCubemapDirection(uint32 face, float u, float v);
+    static glm::vec3 SampleCubemap(const CubemapData& cubemap, const glm::vec3& direction);
 
     // Helper: Hammersley sequence for low-discrepancy sampling
     static glm::vec2 Hammersley(uint32 i, uint32 N);

@@ -93,15 +93,40 @@ glm::vec3 IBLPrecompute::GetCubemapDirection(uint32 face, float u, float v) {
     float uc = 2.0f * u - 1.0f;
     float vc = 2.0f * v - 1.0f;
 
+    // Rows go from top to bottom, as the GPU expects
     switch (face) {
-        case 0: return glm::normalize(glm::vec3( 1.0f,   vc,   -uc)); // +X
-        case 1: return glm::normalize(glm::vec3(-1.0f,   vc,    uc)); // -X
-        case 2: return glm::normalize(glm::vec3(   uc, 1.0f,   -vc)); // +Y
-        case 3: return glm::normalize(glm::vec3(   uc, -1.0f,   vc)); // -Y
-        case 4: return glm::normalize(glm::vec3(   uc,   vc,  1.0f)); // +Z
-        case 5: return glm::normalize(glm::vec3(  -uc,   vc, -1.0f)); // -Z
+        case 0: return glm::normalize(glm::vec3( 1.0f,  -vc,   -uc)); // +X
+        case 1: return glm::normalize(glm::vec3(-1.0f,  -vc,    uc)); // -X
+        case 2: return glm::normalize(glm::vec3(   uc, 1.0f,    vc)); // +Y
+        case 3: return glm::normalize(glm::vec3(   uc, -1.0f,  -vc)); // -Y
+        case 4: return glm::normalize(glm::vec3(   uc,  -vc,  1.0f)); // +Z
+        case 5: return glm::normalize(glm::vec3(  -uc,  -vc, -1.0f)); // -Z
         default: return glm::vec3(0.0f, 1.0f, 0.0f);
     }
+}
+
+// The opposite of GetCubemapDirection(): nearest texel, without interpolation
+glm::vec3 IBLPrecompute::SampleCubemap(const CubemapData& cubemap, const glm::vec3& direction) {
+    const glm::vec3 size = glm::abs(direction);
+    uint32 face;
+    glm::vec2 uv;
+
+    if (size.x >= size.y && size.x >= size.z) {
+        face = direction.x > 0.0f ? 0 : 1;
+        uv = glm::vec2(direction.x > 0.0f ? -direction.z : direction.z, -direction.y) / size.x;
+    } else if (size.y >= size.z) {
+        face = direction.y > 0.0f ? 2 : 3;
+        uv = glm::vec2(direction.x, direction.y > 0.0f ? direction.z : -direction.z) / size.y;
+    } else {
+        face = direction.z > 0.0f ? 4 : 5;
+        uv = glm::vec2(direction.z > 0.0f ? direction.x : -direction.x, -direction.y) / size.z;
+    }
+    uv = glm::clamp(uv * 0.5f + 0.5f, 0.0f, 1.0f);
+
+    const uint32 x = std::min(static_cast<uint32>(uv.x * cubemap.width), cubemap.width - 1);
+    const uint32 y = std::min(static_cast<uint32>(uv.y * cubemap.height), cubemap.height - 1);
+    const size_t index = cubemap.GetOffset(face, 0) + (static_cast<size_t>(y) * cubemap.width + x) * 4;
+    return glm::vec3(cubemap.data[index + 0], cubemap.data[index + 1], cubemap.data[index + 2]);
 }
 
 CubemapData IBLPrecompute::ConvertEquirectToCubemap(uint32 size) {
@@ -187,58 +212,7 @@ CubemapData IBLPrecompute::GenerateIrradianceMap(const CubemapData& envMap, uint
                         // Transform to world space
                         glm::vec3 sampleDir = tangent * tangentSample.x + bitangent * tangentSample.y + normal * tangentSample.z;
 
-                        // Sample environment map (we need to sample from envMap cubemap, not equirect)
-                        // For now, sample from the input cubemap at mip 0
-                        // This is a simplified approach; for better quality, interpolate between faces
-                        glm::vec3 envColor(0.0f);
-
-                        // Determine which cubemap face to sample
-                        glm::vec3 absDir = glm::abs(sampleDir);
-                        uint32 sampleFace;
-                        glm::vec2 sampleUV;
-
-                        if (absDir.x >= absDir.y && absDir.x >= absDir.z) {
-                            // X-axis dominant
-                            if (sampleDir.x > 0.0f) {
-                                sampleFace = 0; // +X
-                                sampleUV = glm::vec2(-sampleDir.z / absDir.x, sampleDir.y / absDir.x);
-                            } else {
-                                sampleFace = 1; // -X
-                                sampleUV = glm::vec2(sampleDir.z / absDir.x, sampleDir.y / absDir.x);
-                            }
-                        } else if (absDir.y >= absDir.z) {
-                            // Y-axis dominant
-                            if (sampleDir.y > 0.0f) {
-                                sampleFace = 2; // +Y
-                                sampleUV = glm::vec2(sampleDir.x / absDir.y, -sampleDir.z / absDir.y);
-                            } else {
-                                sampleFace = 3; // -Y
-                                sampleUV = glm::vec2(sampleDir.x / absDir.y, sampleDir.z / absDir.y);
-                            }
-                        } else {
-                            // Z-axis dominant
-                            if (sampleDir.z > 0.0f) {
-                                sampleFace = 4; // +Z
-                                sampleUV = glm::vec2(sampleDir.x / absDir.z, sampleDir.y / absDir.z);
-                            } else {
-                                sampleFace = 5; // -Z
-                                sampleUV = glm::vec2(-sampleDir.x / absDir.z, sampleDir.y / absDir.z);
-                            }
-                        }
-
-                        // Convert to [0,1] range and sample
-                        sampleUV = sampleUV * 0.5f + 0.5f;
-                        sampleUV = glm::clamp(sampleUV, 0.0f, 1.0f);
-
-                        uint32 sx = static_cast<uint32>(sampleUV.x * (envMap.width - 1));
-                        uint32 sy = static_cast<uint32>(sampleUV.y * (envMap.height - 1));
-                        size_t sampleIndex = envMap.GetOffset(sampleFace, 0) + (sy * envMap.width + sx) * 4;
-
-                        envColor = glm::vec3(
-                            envMap.data[sampleIndex + 0],
-                            envMap.data[sampleIndex + 1],
-                            envMap.data[sampleIndex + 2]
-                        );
+                        const glm::vec3 envColor = SampleCubemap(envMap, sampleDir);
 
                         // Accumulate with cosine weighting
                         float NdotL = std::max(std::cos(theta), 0.0f);
@@ -380,52 +354,7 @@ CubemapData IBLPrecompute::GeneratePrefilteredMap(const CubemapData& envMap, uin
                         float NdotL = std::max(glm::dot(N, L), 0.0f);
 
                         if (NdotL > 0.0f) {
-                            // Sample environment map in direction L
-                            glm::vec3 envColor(0.0f);
-
-                            // Determine face and UV for L
-                            glm::vec3 absL = glm::abs(L);
-                            uint32 sampleFace;
-                            glm::vec2 sampleUV;
-
-                            if (absL.x >= absL.y && absL.x >= absL.z) {
-                                if (L.x > 0.0f) {
-                                    sampleFace = 0;
-                                    sampleUV = glm::vec2(-L.z / absL.x, L.y / absL.x);
-                                } else {
-                                    sampleFace = 1;
-                                    sampleUV = glm::vec2(L.z / absL.x, L.y / absL.x);
-                                }
-                            } else if (absL.y >= absL.z) {
-                                if (L.y > 0.0f) {
-                                    sampleFace = 2;
-                                    sampleUV = glm::vec2(L.x / absL.y, -L.z / absL.y);
-                                } else {
-                                    sampleFace = 3;
-                                    sampleUV = glm::vec2(L.x / absL.y, L.z / absL.y);
-                                }
-                            } else {
-                                if (L.z > 0.0f) {
-                                    sampleFace = 4;
-                                    sampleUV = glm::vec2(L.x / absL.z, L.y / absL.z);
-                                } else {
-                                    sampleFace = 5;
-                                    sampleUV = glm::vec2(-L.x / absL.z, L.y / absL.z);
-                                }
-                            }
-
-                            sampleUV = sampleUV * 0.5f + 0.5f;
-                            sampleUV = glm::clamp(sampleUV, 0.0f, 1.0f);
-
-                            uint32 sx = static_cast<uint32>(sampleUV.x * (envMap.width - 1));
-                            uint32 sy = static_cast<uint32>(sampleUV.y * (envMap.height - 1));
-                            size_t sampleIndex = envMap.GetOffset(sampleFace, 0) + (sy * envMap.width + sx) * 4;
-
-                            envColor = glm::vec3(
-                                envMap.data[sampleIndex + 0],
-                                envMap.data[sampleIndex + 1],
-                                envMap.data[sampleIndex + 2]
-                            );
+                            const glm::vec3 envColor = SampleCubemap(envMap, L);
 
                             prefilteredColor += envColor * NdotL;
                             totalWeight += NdotL;
